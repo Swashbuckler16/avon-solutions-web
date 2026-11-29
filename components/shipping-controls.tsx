@@ -14,9 +14,13 @@ type QuoteResult = ReturnType<typeof quoteShipment>;
 export function BookingPanel({
   orderId,
   parentId,
+  returnWarehouses = [],
+  originalWarehouseId = "",
 }: {
   orderId: string;
   parentId?: string;
+  returnWarehouses?: { id: string; name: string }[];
+  originalWarehouseId?: string;
 }) {
   const router = useRouter(),
     [result, setResult] = useState<QuoteResult | null>(null),
@@ -30,6 +34,7 @@ export function BookingPanel({
       scenario: string;
     } | null>(null),
     [booking, setBooking] = useState<BookingResult | null>(null);
+  const [returnWarehouse, setReturnWarehouse] = useState(returnWarehouses.some(w => w.id === originalWarehouseId) ? originalWarehouseId : "");
   const lock = useRef(false);
   async function fetchQuotes() {
     if (lock.current) return;
@@ -44,6 +49,7 @@ export function BookingPanel({
       const response = await operation<QuoteResult>("shipping_quote", {
         order_id: orderId,
         parent_id: parentId,
+        return_warehouse_id: parentId ? returnWarehouse : undefined,
       });
       setResult(response);
       setSelected(
@@ -98,10 +104,16 @@ export function BookingPanel({
         All packages travel together. Prices below are fictional test rates, not
         quotations from the named carriers.
       </p>
+      {parentId && <label className="op-field">Return warehouse
+        <select value={returnWarehouse} disabled={busy || !!attempt} onChange={e => { setReturnWarehouse(e.target.value); setResult(null); setSelected(""); }}>
+          <option value="">Choose an active return warehouse</option>
+          {returnWarehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+        </select>
+      </label>}
       <button
         type="button"
         className="button button-secondary"
-        disabled={busy || !!attempt}
+        disabled={busy || !!attempt || (!!parentId && !returnWarehouse)}
         onClick={fetchQuotes}
       >
         Fetch simulated services

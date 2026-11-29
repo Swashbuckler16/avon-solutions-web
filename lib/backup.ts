@@ -1,7 +1,6 @@
 import { backup, DatabaseSync } from "node:sqlite";
 import {
-  constants,
-  copyFileSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -11,7 +10,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 
 // A SQLite snapshot includes POD images and report files, which are stored as blobs.
-// Publish only a checked snapshot; COPYFILE_EXCL never replaces existing data.
+// Publish only a checked snapshot; a hard link publishes atomically and never replaces existing data.
 export async function copyDatabase(
   source: string,
   destination: string,
@@ -39,7 +38,7 @@ export async function copyDatabase(
       const versions = check
         .prepare("SELECT version FROM schema_migrations ORDER BY version")
         .all();
-      if (versions.map((v) => v.version).join(",") !== "1,2,3,4,5,6,7,8")
+      if (versions.map((v) => v.version).join(",") !== "1,2,3,4,5,6,7,8,9")
         throw new Error(
           "Backup schema does not match this release. Use the matching source version.",
         );
@@ -55,10 +54,10 @@ export async function copyDatabase(
       check.close();
     }
     // The staging directory is private. Set the file mode before publishing;
-    // copyFile preserves it. Windows access remains governed by folder ACLs.
+    // The hard link preserves it. Windows access remains governed by folder ACLs.
     if (process.platform !== "win32")
       chmodSync(snapshot, statSync(source).mode & 0o600);
-    copyFileSync(snapshot, target, constants.COPYFILE_EXCL);
+    linkSync(snapshot, target);
     return target;
   } finally {
     db.close();

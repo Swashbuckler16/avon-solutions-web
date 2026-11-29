@@ -5,6 +5,7 @@ import {
   InputError,
   record,
   text,
+  multilineText,
   writable,
   transaction,
   getOrder,
@@ -61,7 +62,7 @@ export function openException(db: DatabaseSync, user: User, input: unknown) {
   const v = record(input),
     id = text(v.shipment_id, "Shipment"),
     kind = text(v.kind, "Kind"),
-    reason = text(v.reason, "Reason", 250);
+    reason = multilineText(v.reason, "Reason", 250);
   if (!["ndr", "npr"].includes(kind))
     throw new InputError("Choose NDR or NPR.");
   return transaction(db, () => {
@@ -131,7 +132,7 @@ export function exceptionAction(db: DatabaseSync, user: User, input: unknown) {
   writable(user);
   const v = record(input),
     action = text(v.action, "Action"),
-    note = text(v.note, "Reason", 500),
+    note = multilineText(v.note, "Reason", 500),
     followUp = v.follow_up_date ? date(v.follow_up_date, "Follow-up date") : "";
   if (
     !["reattempt", "contact", "return_request", "resolve", "reopen"].includes(
@@ -563,7 +564,7 @@ export function saveFeedback(db: DatabaseSync, user: User, input: unknown) {
   const v = record(input),
     id = text(v.shipment_id, "Shipment"),
     score = integer(v.score, "Score", 0, 10),
-    note = text(v.note ?? "", "Feedback", 500, false);
+    note = multilineText(v.note ?? "", "Feedback", 500, false);
   return transaction(db, () => {
     const s = getShipment(db, user, id);
     if (

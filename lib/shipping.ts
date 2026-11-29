@@ -5,6 +5,7 @@ import {
   InputError,
   record,
   text,
+  multilineText,
   writable,
   transaction,
   getOrder,
@@ -21,6 +22,8 @@ import { trackingStatuses, type TrackingStatus } from "./shipping-format.ts";
 export type ShippingSnapshot = {
   pricing_source?: string;
   order: OrderData;
+  pickup_country?: string;
+  recipient_country?: string;
   pickup: Address;
   recipient: Address;
   total_paise: number;
@@ -156,16 +159,19 @@ export function quoteShipment(
     parentId = v.parent_id ? text(v.parent_id, "Parent shipment") : null;
   return transaction(db, () => {
     const order = eligibility(db, user, orderId, parentId);
-    const { data, total } = validateOrder(db, user, order.details);
+    const original = parentId ? getShipment(db, user, parentId).snapshot : null;
+    const { data, total } = validateOrder(db, user, original ? {
+      ...original.order,
+      warehouse_id: v.return_warehouse_id || original.order.warehouse_id,
+    } : order.details);
     const warehouse = db
       .prepare("SELECT details,revision FROM warehouses WHERE id=?")
-      .get(order.warehouse_id)!;
+      .get(data.warehouse_id)!;
     let pickup = address(JSON.parse(String(warehouse.details))),
       recipient = data.recipient;
     if (parentId) {
-      const original = getShipment(db, user, parentId).snapshot;
-      pickup = original.recipient;
-      recipient = original.pickup;
+      recipient = pickup;
+      pickup = original!.recipient;
     }
     const snapshot: ShippingSnapshot = {
       order: {
@@ -174,6 +180,8 @@ export function quoteShipment(
       },
       pickup,
       recipient,
+      pickup_country: parentId ? original!.recipient_country || original!.order.shipping?.country || "IN" : "IN",
+      recipient_country: parentId ? "IN" : data.shipping?.country || "IN",
       total_paise: total,
       reference: order.reference,
       customer: order.customer,
@@ -185,11 +193,11 @@ export function quoteShipment(
       : manualServices(db, data, fictional[0].chargeable_kg);
     const services = manual.length
       ? manual
-      : !parentId && data.shipping?.country && data.shipping.country !== "IN"
+      : snapshot.pickup_country !== "IN" || snapshot.recipient_country !== "IN"
         ? fictional.slice(0, 1).map((s) => ({
             ...s,
             carrier: "Local simulator",
-            service: "Simulated international",
+            service: parentId ? "Simulated international return" : "Simulated international",
             eta_days: 10,
             reason:
               "Fictional international service; no customs clearance or carrier availability verified.",
@@ -308,10 +316,11 @@ export function bookShipment(
     if (quote.expires_at <= now)
       throw new InputError("Quote expired. Fetch services again.", 409);
     const order = eligibility(db, user, quote.order_id, quote.parent_id);
-    validateOrder(db, user, order.details);
+    const bookingData = quote.parent_id ? quote.snapshot.order : order.details;
+    validateOrder(db, user, bookingData);
     const warehouse = db
       .prepare("SELECT revision FROM warehouses WHERE id=?")
-      .get(order.warehouse_id)!;
+      .get(bookingData.warehouse_id)!;
     if (
       order.revision !== quote.order_revision ||
       Number(warehouse.revision) !== quote.warehouse_revision
@@ -352,8 +361,9 @@ export function bookShipment(
       now,
       now,
     );
-    db.prepare("UPDATE shipments SET expected_delivery_at=? WHERE id=?").run(
+    db.prepare("UPDATE shipments SET expected_delivery_at=?,last_scan_at=? WHERE id=?").run(
       now + quote.eta_days * 86400000,
+      now,
       id,
     );
     db.prepare(
@@ -406,7 +416,7 @@ export function cancelShipment(db: DatabaseSync, user: User, input: unknown) {
   writable(user);
   const v = record(input),
     id = text(v.id, "Shipment ID"),
-    note = text(v.note, "Cancellation reason", 250);
+    note = multilineText(v.note, "Cancellation reason", 250);
   return transaction(db, () => {
     const s = getShipment(db, user, id);
     simulatorOnly(s);
@@ -459,7 +469,7 @@ export function replayTracking(
     eventKey = text(v.event_key, "Event ID", 80),
     status = text(v.status, "Status", 30) as TrackingStatus,
     location = text(v.location ?? "", "Location", 100, false),
-    note = text(v.note ?? "", "Note", 250, false);
+    note = multilineText(v.note ?? "", "Note", 250, false);
   if (!(trackingStatuses as readonly string[]).includes(status))
     throw new InputError("Unknown tracking status.");
   const occurred = Date.parse(text(v.occurred_at, "Event time", 40));
@@ -529,6 +539,8 @@ export function replayTracking(
       db.prepare(
         "UPDATE shipments SET status=?,last_event_at=?,revision=revision+1,qa_status=CASE WHEN direction='reverse' AND ?='delivered' THEN 'pending' ELSE qa_status END WHERE id=?",
       ).run(status, occurred, status, id);
+    if (applied || (disposition === "no_progress" && status === s.status))
+      db.prepare("UPDATE shipments SET last_scan_at=MAX(last_scan_at,?) WHERE id=?").run(occurred, id);
     audit(db, user, id, "tracking_replayed", eventKey + ": " + disposition);
     if (
       applied &&
@@ -572,7 +584,7 @@ export function reviewReturn(db: DatabaseSync, user: User, input: unknown) {
   const v = record(input),
     id = text(v.id, "Shipment ID"),
     decision = text(v.decision, "QA decision", 20),
-    note = text(v.note, "QA note", 500);
+    note = multilineText(v.note, "QA note", 500);
   if (!["accepted", "rejected"].includes(decision))
     throw new InputError("Choose accepted or rejected.");
   return transaction(db, () => {
@@ -679,7 +691,7 @@ export function reviewProof(db: DatabaseSync, user: User, input: unknown) {
   const v = record(input),
     id = text(v.id, "Proof ID"),
     decision = text(v.decision, "Decision", 20),
-    note = text(v.note, "Review note", 500);
+    note = multilineText(v.note, "Review note", 500);
   if (!["verified", "rejected"].includes(decision))
     throw new InputError("Choose verified or rejected.");
   return transaction(db, () => {

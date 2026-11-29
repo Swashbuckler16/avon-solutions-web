@@ -77,3 +77,26 @@ On Windows, Turbopack needs permission to create junctions. If build reports acc
 - Synthetic benchmark data exercises list/query volume, not realistic attachment storage, all mixed write workloads, or a live carrier. Accessibility validation covers selected keyboard and responsive workflows, not a WCAG certification.
 
 Stage 5 does not authorize hosting, external bookings or Git publication.
+
+
+### Medium-priority audit fixes (29 November 2026)
+
+Schema version 9 scopes order references to each customer and preserves existing
+order/shipment links. The application migrates automatically on startup. Backups
+must match this release's schema; use the matching older release to restore older
+snapshots before upgrading the restored database.
+
+Backup publication uses an atomic, no-overwrite hard link in the destination
+filesystem. Use a filesystem supporting hard links (such as NTFS or ext4).
+Unsupported destinations fail without publishing a partial backup. The snapshot
+is verified before publication; existing destination files are never replaced.
+
+On POSIX systems, new database directories/files use owner-only modes 700/600.
+Existing storage with group/other access is rejected with the affected path;
+an administrator should restrict that directory to 700 and database/WAL/SHM
+files to 600 before retrying. The application does not change existing file
+permissions automatically. Windows access continues to use folder ACLs.
+
+Returns let you select an active warehouse belonging to the shipment customer,
+including when the original warehouse is archived. International returns stay
+explicitly simulated; document countries follow each address's direction.

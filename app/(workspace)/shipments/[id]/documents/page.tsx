@@ -58,9 +58,9 @@ export default async function Documents({
         </p>
         <div className="shipping-addresses">
           {[
-            ["FROM", d.pickup],
-            ["TO", d.recipient],
-          ].map(([label, entry]) => {
+            ["FROM", d.pickup, d.pickup_country || (s.direction === "reverse" ? d.order.shipping?.country || "IN" : "IN")],
+            ["TO", d.recipient, d.recipient_country || (s.direction === "forward" ? d.order.shipping?.country || "IN" : "IN")],
+          ].map(([label, entry, country]) => {
             const a = entry as typeof d.pickup;
             return (
               <section key={String(label)}>
@@ -72,7 +72,7 @@ export default async function Documents({
                   <br />
                   {a.city}, {a.state} {a.pincode}
                   <br />
-                  India · {a.phone}
+                  {new Intl.DisplayNames(["en"], { type: "region" }).of(String(country))} · {a.phone}
                 </address>
               </section>
             );

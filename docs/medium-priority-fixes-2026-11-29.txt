@@ -1,0 +1,59 @@
+Medium-priority audit fixes — 29 November 2026
+
+Scope: F03–F09 and conditional medium risks R01/R02 from the functionality
+ audit of d21bff6's predecessor. Low-priority items and capability gaps were
+ not part of this batch.
+
+F03: Separate last_scan_at from last_event_at. Fresh same-status scans refresh
+stale analytics without changing shipment transition ordering. Migration 9
+also recovers valid same-status scan times already stored in the timeline.
+F04: Address-specific country snapshots and legacy direction-aware fallbacks
+print the correct countries on labels and invoice summaries.
+F05: Returns offer active warehouses for the shipment's customer. Booking
+validates the selected warehouse and its revision; archived original pickups
+no longer prevent returning to an active replacement. Original orders remain
+unchanged and cross-customer warehouse selections are rejected.
+F06: International reverse journeys use an explicitly international simulator
+service. No real carrier booking, rate, customs or pickup integration was added.
+F07: Narrative validation permits normalized line breaks while keeping other
+control characters and oversized values invalid. Identifier validation remains
+strict. Feedback, exception notes and shipping review notes use this validator.
+F08: Customer rankings aggregate by customer ID and display an identifying label,
+so customers with identical names remain distinct in analytics and reports.
+F09: Customer-scoped, case-insensitive reference uniqueness is enforced in the
+schema and order/import validation. Migration 9 preserves records, child links,
+indexes and foreign keys; legacy customer-less references remain unique.
+R01: Verified backups are published with an atomic no-overwrite hard link.
+Filesystems without hard-link support fail instead of publishing partial files.
+R02: POSIX database creation uses private directory/file permissions. Unsafe
+existing database storage is rejected with correction instructions. Windows
+continues to use folder ACLs; this change does not claim to audit those ACLs.
+
+Validation
+- npm.cmd test: 50 tests; 48 passed, 2 POSIX-only tests skipped on Windows.
+- npm.cmd run build: passed production compilation and TypeScript checking.
+- npm.cmd run test:http: all existing acceptance journeys passed, including
+  isolation, authorization, shipping, returns, reports and customer sessions.
+- Regression coverage exercises same-status scan freshness, overlapping
+  references across customers, identical customer names, archived original
+  warehouses, forbidden foreign warehouses, international reverse snapshots,
+  multiline feedback and retained strict identifier/control validation.
+- Version-8-to-9 migration test preserves seeded orders and shipment links,
+  verifies foreign keys, and checks enforcement remains enabled after migration.
+- Browser on the synthetic audit database: an older GB label displays India
+  for pickup and United Kingdom for destination; return selection fetches
+  Simulated international return; two-line feedback saves as revision 1.
+- Existing backup tests passed: verified restore, session revocation, paused
+  schedules, invalid input rejection and no overwrite of existing destinations.
+  No abrupt-process-kill injection or POSIX runtime check was performed here.
+
+Required review
+Ponytail applied: targeted shared validation, existing simulator and SQLite
+boundaries, standard-library atomic publication, no new dependency.
+CodeRabbit CLI 0.9.3 authenticated successfully. Completed uncommitted review
+of all 16 implementation/test/release-guide files: 0 issues. The service used
+the free CLI allowance because this repository has no accessible connected
+CodeRabbit organization plan. This report was added after that review.
+
+The historical functionality-audit-2026-11-28.txt remains a separate untracked
+local report. No credentials, session tokens or database files are committed.

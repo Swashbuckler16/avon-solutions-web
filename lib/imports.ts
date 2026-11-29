@@ -78,8 +78,8 @@ export function importOrders(
       validateOrder(db, user, data);
       if (
         db
-          .prepare("SELECT id FROM orders WHERE lower(reference)=lower(?)")
-          .get(reference)
+          .prepare("SELECT id FROM orders WHERE lower(reference)=lower(?) AND customer_id IS ?")
+          .get(reference, customerId)
       )
         throw new InputError(
           "Reference already exists; skipped without overwriting.",

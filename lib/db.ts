@@ -1,12 +1,22 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, openSync, closeSync, statSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 let connection: DatabaseSync | undefined;
 
 export function openDatabase(path: string) {
-  if (path !== ":memory:")
-    mkdirSync(dirname(resolve(path)), { recursive: true });
+  if (path !== ":memory:") {
+    const directory = dirname(resolve(path));
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    if (process.platform !== "win32") {
+      for (const entry of [directory, path, path + "-wal", path + "-shm"]) {
+        if (existsSync(entry) && (statSync(entry).mode & 0o077))
+          throw new Error(`Database storage must be private. Restrict ${entry} to its owner (chmod 700 for directories, 600 for files).`);
+      }
+    }
+    try { closeSync(openSync(path, "wx", 0o600)); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  }
   const db = new DatabaseSync(path);
   db.exec(
     "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;",
@@ -23,6 +33,7 @@ export function openDatabase(path: string) {
     "006-exception-followup.sql",
     "007-dispatch.sql",
     "008-final-workspace.sql",
+    "009-customer-references.sql",
   ].entries()) {
     const version = index + 1;
     if (
@@ -31,6 +42,8 @@ export function openDatabase(path: string) {
         .get(version)
     )
       continue;
+    // Rebuild orders without cascading deletes; validate all links before commit.
+    if (version === 9) db.exec("PRAGMA foreign_keys=OFF");
     db.exec("BEGIN IMMEDIATE");
     try {
       // Recheck under the write lock: development workers can start together.
@@ -45,7 +58,10 @@ export function openDatabase(path: string) {
           Date.now(),
         );
       }
+      if (version === 9 && db.prepare("PRAGMA foreign_key_check").all().length)
+        throw new Error("Migration failed: invalid foreign keys.");
       db.exec("COMMIT");
+      if (version === 9) db.exec("PRAGMA foreign_keys=ON");
     } catch (error) {
       db.exec("ROLLBACK");
       db.close();

@@ -186,6 +186,13 @@ export function text(
     );
   return result;
 }
+// Narrative fields allow line breaks; identifiers still use strict text().
+export function multilineText(value: unknown, label: string, max = 500, required = true) {
+  if (typeof value !== "string") return text(value, label, max, required);
+  const result = value.replace(/\r\n?/g, "\n").trim();
+  text(result.replace(/\n/g, " "), label, max, required);
+  return result;
+}
 export function address(value: unknown, country = "IN"): Address {
   const v = record(value);
   const result = {
@@ -482,7 +489,7 @@ export function validateOrder(
     invoice_number: text(v.invoice_number, "Invoice number", 60),
     invoice_date: date(v.invoice_date, "Invoice date"),
     carrier,
-    notes: text(v.notes ?? "", "Notes", 500, false),
+    notes: multilineText(v.notes ?? "", "Notes", 500, false),
   };
   return { data, total };
 }
@@ -539,9 +546,9 @@ export function saveOrder(
     if (
       db
         .prepare(
-          "SELECT id FROM orders WHERE lower(reference)=lower(?) AND id<>?",
+          "SELECT id FROM orders WHERE lower(reference)=lower(?) AND customer_id IS ? AND id<>?",
         )
-        .get(data.reference, id || "")
+        .get(data.reference, data.customer_id, id || "")
     )
       throw new InputError(
         "That order reference already exists. Use a unique reference.",

@@ -1,6 +1,7 @@
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, readdirSync, chmodSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "../lib/db.ts";
@@ -54,7 +55,7 @@ test("migrations and seeding are repeatable; records and profile survive reopeni
           n: number;
         }
       ).n,
-      8,
+      9,
     );
     assert.throws(() =>
       db.prepare("UPDATE users SET role='superuser' WHERE id='admin'").run(),
@@ -151,4 +152,45 @@ test("dashboard metrics reconcile with records; literal search cannot broaden th
   } finally {
     db.close();
   }
+});
+
+
+test("version 9 preserves existing orders, child records and foreign keys", async () => {
+  const directory=mkdtempSync(join(tmpdir(),"avon-migrate-"));
+  const path=join(directory,"old.sqlite");
+  let db=new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA foreign_keys=ON; CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)");
+    for (const [index,file] of readdirSync("migrations").sort().slice(0,8).entries()) {
+      db.exec(readFileSync(join("migrations",file),"utf8"));
+      db.prepare("INSERT INTO schema_migrations VALUES (?,0)").run(index+1);
+    }
+    await seed(db);
+    if (process.platform !== "win32") chmodSync(path,0o600);
+    const before=db.prepare("SELECT * FROM orders ORDER BY id").all();
+    const shipments=db.prepare("SELECT id,order_id FROM shipments ORDER BY id").all();
+    db.close();
+    db=openDatabase(path);
+    assert.deepEqual(db.prepare("SELECT * FROM orders ORDER BY id").all(),before);
+    assert.deepEqual(db.prepare("SELECT id,order_id FROM shipments ORDER BY id").all(),shipments);
+    assert.equal(db.prepare("PRAGMA foreign_keys").get()?.foreign_keys,1);
+    assert.equal(db.prepare("PRAGMA foreign_key_check").all().length,0);
+    assert.throws(()=>db.prepare("DELETE FROM orders WHERE id=?").run(shipments[0].order_id));
+  } finally { db.close(); rmSync(directory,{recursive:true,force:true}); }
+});
+
+test("POSIX database creation is private and unsafe existing permissions are rejected", {skip:process.platform === "win32"}, () => {
+  const directory=mkdtempSync(join(tmpdir(),"avon-permissions-"));
+  const path=join(directory,"private","data.sqlite");
+  try {
+    openDatabase(path).close();
+    assert.equal(statSync(join(directory,"private")).mode & 0o777,0o700);
+    assert.equal(statSync(path).mode & 0o777,0o600);
+    chmodSync(path,0o644);
+    assert.throws(()=>openDatabase(path),/must be private/);
+    assert.equal(statSync(path).mode & 0o777,0o644);
+    chmodSync(path,0o600);
+    chmodSync(join(directory,"private"),0o755);
+    assert.throws(()=>openDatabase(path),/must be private/);
+  } finally { rmSync(directory,{recursive:true,force:true}); }
 });

@@ -1,9 +1,14 @@
 import test from "node:test";
+import { performance } from "../lib/performance.ts";
+import { reportRows } from "../lib/reports.ts";
+import { saveFeedback } from "../lib/operations.ts";
 import assert from "node:assert/strict";
 import sharp from "sharp";
 import { simulatedServices } from "../lib/carrier-simulator.ts";
 import { openDatabase } from "../lib/db.ts";
 import {
+  shippingDetails,
+  text,
   saveCustomer,
   saveWarehouse,
   saveOrder,
@@ -556,4 +561,49 @@ test("POD image validation, private access, duplicate uploads and review concurr
   } finally {
     x.db.close();
   }
+});
+
+
+test("medium regressions: fresh scans, scoped references, international returns and multiline feedback", () => {
+  const x = setup();
+  try {
+    const old = x.now - 9 * 86400000;
+    const q = quoteShipment(x.db, x.user, {order_id:x.order}, old).quotes[0];
+    const id = bookShipment(x.db,x.user,{quote_id:q.id,request_key:"medium-forward"},old).id!;
+    replayTracking(x.db,x.staff,{id:id,event_key:"transit",status:"in_transit",occurred_at:new Date(old+1000).toISOString()});
+    assert.equal(performance(reportRows(x.db,x.user,{}),x.now).stale,1);
+    replayTracking(x.db,x.staff,{id:id,event_key:"fresh",status:"in_transit",occurred_at:new Date(x.now).toISOString()});
+    assert.equal(performance(reportRows(x.db,x.user,{}),x.now).stale,0);
+    assert.equal(getShipment(x.db,x.user,id).last_event_at,old+1000);
+    const otherWarehouse = saveWarehouse(x.db,x.staff,{...x.data.recipient,customer_id:x.other.customer_id,code:"OTHER"});
+    const otherOrder = saveOrder(x.db,x.other,{...x.data,customer_id:x.other.customer_id,warehouse_id:otherWarehouse});
+    assert.throws(() => saveOrder(x.db,x.other,{...x.data,reference:"ship-1",customer_id:x.other.customer_id,warehouse_id:otherWarehouse}),/already exists/);
+    const otherQuote = quoteShipment(x.db,x.other,{order_id:otherOrder}).quotes[0];
+    bookShipment(x.db,x.other,{quote_id:otherQuote.id,request_key:"medium-other"});
+    const customers = performance(reportRows(x.db,x.staff,{})).customers;
+    assert.equal(customers.length,2);
+    assert.notEqual(customers[0][0],customers[1][0]);
+    assert.deepEqual(customers.map(c=>c[1]),[1,1]);
+    const international = saveOrder(x.db,x.user,{...x.data,reference:"MEDIUM-GB",recipient:{...x.data.recipient,pincode:"SW1A 1AA",city:"London",state:"London"},shipping:shippingDetails({country:"GB",currency:"GBP",declared_value:"50",description:"Shirts"})});
+    const iq=quoteShipment(x.db,x.user,{order_id:international},x.now).quotes[0];
+    const parent=bookShipment(x.db,x.user,{quote_id:iq.id,request_key:"medium-international"},x.now).id!;
+    replayTracking(x.db,x.staff,{id:parent,event_key:"delivered",status:"delivered",occurred_at:new Date(x.now+1000).toISOString()});
+    saveFeedback(x.db,x.user,{shipment_id:parent,score:9,note:"First line\r\nSecond line",revision:0});
+    assert.equal(x.db.prepare("SELECT note FROM shipment_feedback WHERE shipment_id=?").get(parent)?.note,"First line\nSecond line");
+    assert.throws(()=>saveFeedback(x.db,x.user,{shipment_id:parent,score:9,note:"Bad\x00note",revision:1}),/control/);
+    assert.throws(()=>text("bad\nidentifier","ID"),/control/);
+    x.db.prepare("UPDATE warehouses SET active=0,revision=revision+1 WHERE id=?").run(x.warehouse);
+    const replacement=saveWarehouse(x.db,x.user,{...x.data.recipient,code:"RETURN",customer_id:x.user.customer_id});
+    assert.throws(()=>quoteShipment(x.db,x.user,{order_id:international,parent_id:parent}),/warehouse|pickup/i);
+    assert.throws(()=>quoteShipment(x.db,x.user,{order_id:international,parent_id:parent,return_warehouse_id:otherWarehouse}),/warehouse|pickup/i);
+    const returns=quoteShipment(x.db,x.user,{order_id:international,parent_id:parent,return_warehouse_id:replacement});
+    assert.equal(returns.snapshot.pickup_country,"GB");
+    assert.equal(returns.snapshot.recipient_country,"IN");
+    assert.equal(returns.snapshot.recipient.city,x.data.recipient.city);
+    assert.equal(returns.quotes.length,1);
+    assert.equal(returns.quotes[0].service,"Simulated international return");
+    const returned=bookShipment(x.db,x.user,{quote_id:returns.quotes[0].id,request_key:"medium-return"});
+    assert.equal(getShipment(x.db,x.user,returned.id!).snapshot.order.warehouse_id,replacement);
+    assert.equal(getOrder(x.db,x.user,international).warehouse_id,x.warehouse);
+  } finally { x.db.close(); }
 });

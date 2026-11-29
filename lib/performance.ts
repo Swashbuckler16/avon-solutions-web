@@ -17,13 +17,14 @@ export function performance(
     unknown = 0,
     overdue = 0,
     stale = 0;
+  const customerNames = new Map<string, string>();
   const counted = new Set<string>();
   for (const r of rows) {
     const s = JSON.parse(
       String(r.snapshot || "{}"),
     ) as Partial<ShippingSnapshot>;
     const country =
-      r.direction === "reverse" ? "IN" : s.order?.shipping?.country || "IN";
+      s.recipient_country || (r.direction === "reverse" ? "IN" : s.order?.shipping?.country || "IN");
     const region = s.recipient?.state
       ? `${country} / ${s.recipient.state.trim().toLowerCase()}`
       : "Unknown destination";
@@ -53,8 +54,8 @@ export function performance(
       )
         overdue++;
       if (
-        Number(r.last_event_at) > 0 &&
-        now - Number(r.last_event_at) > 7 * 86400000
+        Number(r.last_scan_at || r.last_event_at) > 0 &&
+        now - Number(r.last_scan_at || r.last_event_at) > 7 * 86400000
       )
         stale++;
     }
@@ -74,10 +75,9 @@ export function performance(
     weights.set(slab, (weights.get(slab) || 0) + 1);
     if (r.direction === "forward" && !counted.has(String(r.order_id))) {
       counted.add(String(r.order_id));
-      customers.set(
-        String(r.customer),
-        (customers.get(String(r.customer)) || 0) + 1,
-      );
+      const customerId = String(r.customer_id || r.customer);
+      customerNames.set(customerId, String(r.customer));
+      customers.set(customerId, (customers.get(customerId) || 0) + 1);
       for (const item of s.order?.items || []) {
         const key = item.sku || item.name;
         products.set(key, (products.get(key) || 0) + item.quantity);
@@ -96,7 +96,9 @@ export function performance(
     regions: sorted(regions),
     days: [...days].sort(),
     products: sorted(products).slice(0, 20),
-    customers: sorted(customers).slice(0, 20),
+    customers: sorted(customers).slice(0, 20).map(([id, count]): [string, number] => [
+      `${customerNames.get(id)} - ${id}`, count,
+    ]),
     payments: sorted(payments),
     weights: sorted(weights),
   };

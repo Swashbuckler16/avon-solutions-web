@@ -42,14 +42,16 @@ export default async function CreateReturn({
       <PageHeading
         eyebrow="REVERSE LOGISTICS"
         title="Create a return"
-        description="Return the full shipment from its delivery address to the original pickup address. No refund or credit note is created."
+        description="Return the full shipment from its delivery address to an active customer warehouse. No refund or credit note is created."
       >
         <Link className="button button-secondary" href="/returns">
           Back to returns
         </Link>
       </PageHeading>
       {shipment ? (
-        <BookingPanel orderId={shipment.order_id} parentId={shipment.id} />
+        <BookingPanel orderId={shipment.order_id} parentId={shipment.id}
+          originalWarehouseId={shipment.snapshot.order.warehouse_id}
+          returnWarehouses={db.prepare("SELECT id,name FROM warehouses WHERE customer_id=? AND active=1 ORDER BY name,id").all(shipment.customer_id).map(w => ({id: String(w.id), name: String(w.name)}))} />
       ) : (
         <section className="card op-panel">
           <form action="/returns/new" className="search-form">

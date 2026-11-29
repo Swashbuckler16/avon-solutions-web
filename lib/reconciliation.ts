@@ -5,6 +5,7 @@ import {
   InputError,
   record,
   text,
+  multilineText,
   money,
   transaction,
   writable,
@@ -133,7 +134,7 @@ export function resolveFreight(db: DatabaseSync, user: User, input: unknown) {
   const v = record(input),
     id = text(v.shipment_id, "Shipment"),
     resolution = text(v.resolution, "Resolution"),
-    note = text(v.note, "Resolution note", 500);
+    note = multilineText(v.note, "Resolution note", 500);
   if (!["open", "disputed", "resolved"].includes(resolution))
     throw new InputError("Invalid resolution.");
   return transaction(db, () => {
