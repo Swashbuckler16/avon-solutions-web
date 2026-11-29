@@ -792,3 +792,31 @@ test("Stage 7 larger local batches import 5000 orders and book 500 with safe ret
     x.db.close();
   }
 });
+
+
+test("channel replay rechecks both enablement flags for each event and retains earlier commits", () => {
+  for (const flag of ["active", "callbacks"]) {
+    const x=setup();
+    try {
+      const channel=saveChannel(x.db,x.staff,{customer_id:x.customer,name:"Disable during replay",active:1,callbacks:1});
+      // Deterministically change enablement after the first event, before the
+      // next transaction; no timing-dependent second process is needed.
+      x.db.exec(`CREATE TRIGGER disable_after_import AFTER INSERT ON channel_events
+        WHEN NEW.status='imported' BEGIN UPDATE channels SET ${flag}=0 WHERE id=NEW.channel_id; END`);
+      const result=syncChannel(x.db,x.user,{channel_id:channel.id,events:[
+        {event_key:"first",order:{...x.data,reference:"DISABLE-1"}},
+        {event_key:"second",order:{...x.data,reference:"DISABLE-2"}},
+      ]});
+      assert.deepEqual(result.results.map(r=>r.status),["imported","failed"]);
+      assert.match(result.results[1].message,/Enable this local channel/);
+      assert.equal(x.db.prepare("SELECT count(*) n FROM orders WHERE reference LIKE 'DISABLE-%'").get()?.n,1);
+      x.db.exec("DROP TRIGGER disable_after_import");
+      x.db.prepare(`UPDATE channels SET ${flag}=1 WHERE id=?`).run(channel.id);
+      const retried=syncChannel(x.db,x.user,{channel_id:channel.id,events:[
+        {event_key:"first",order:{...x.data,reference:"DISABLE-1"}},
+        {event_key:"second",order:{...x.data,reference:"DISABLE-2"}},
+      ]});
+      assert.deepEqual(retried.results.map(r=>r.status),["duplicate","imported"]);
+    } finally { x.db.close(); }
+  }
+});

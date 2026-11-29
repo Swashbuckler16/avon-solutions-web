@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge } from "./ui";
+import { visibleOrderSelection } from "@/lib/order-format";
 import { operation } from "./operations-forms";
 export type OrderRow = {
   id: string;
@@ -33,6 +34,8 @@ export function OrderList({
     [results, setResults] = useState<Result[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const visibleSelected = visibleOrderSelection(rows, selected);
+  const confirmationKey = JSON.stringify([action, note, visibleSelected]);
   const columns = [
     ["customer", "Customer"],
     ["destination", "Destination"],
@@ -65,9 +68,9 @@ export function OrderList({
             ))}
           </div>
         </details>
-        <span>{selected.length} selected · current page only</span>
+        <span>{visibleSelected.length} selected · current page only</span>
       </div>
-      {editable && selected.length > 0 && (
+      {editable && visibleSelected.length > 0 && (
         <form
           className="bulk-bar"
           onSubmit={async (e) => {
@@ -79,9 +82,7 @@ export function OrderList({
                 await operation<Result[]>("bulk", {
                   action,
                   note,
-                  orders: rows
-                    .filter((r) => selected.includes(r.id))
-                    .map((r) => ({ id: r.id, revision: r.revision })),
+                  orders: visibleSelected,
                 }),
               );
               setSelected([]);
@@ -115,8 +116,8 @@ export function OrderList({
             />
           </label>
           <label className="check-label">
-            <input required type="checkbox" key={action + selected.join(",")} />
-            Confirm for {selected.length} selected orders
+            <input required type="checkbox" key={confirmationKey} />
+            Confirm for {visibleSelected.length} selected orders
           </label>
           <button className="button" disabled={busy}>
             {busy ? "Applying…" : "Apply action"}
@@ -149,7 +150,7 @@ export function OrderList({
                   <input
                     aria-label="Select all orders on this page"
                     type="checkbox"
-                    checked={!!rows.length && selected.length === rows.length}
+                    checked={!!rows.length && visibleSelected.length === rows.length}
                     onChange={(e) =>
                       setSelected(e.target.checked ? rows.map((r) => r.id) : [])
                     }

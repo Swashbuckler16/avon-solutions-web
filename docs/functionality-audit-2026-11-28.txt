@@ -1,0 +1,219 @@
+AVON FUNCTIONALITY AUDIT — 28 November 2026 (Asia/Kolkata)
+Audited revision: bb8e858ca0a98dbd01cc0754879b6ebaebb76446
+
+Scope and method
+Repository review, CodeRabbit review from the pre-implementation commit 68a1f5a,
+Ponytail simplicity pass, automated tests, production build, HTTP acceptance
+checks, targeted database/API probes, and browser testing of an isolated local
+production instance. All mutations used synthetic audit data in a separate
+.local/audit-2026-11-28.sqlite database. The normal workspace database and
+application source were not changed. No hosting, carrier call, commit or push.
+
+Evidence
+- Existing tests: 45 total, 44 pass, one POSIX-only permissions test skipped on
+  Windows. These do not cover all the faults below.
+- Production build: passed after retry with normal Windows filesystem access;
+  initial sandbox attempt hit EPERM deleting generated .next output.
+- Existing HTTP acceptance suite: passed, including customer isolation,
+  permissions/origin checks, imports, shipping/recovery, POD, returns, rules,
+  channels, reports, reconciliation and preferences.
+- Browser: sign-in, navigation, theme persistence, feedback, dispatch preparation
+  and booking, shipment worklist, tracking replay. Orders page width did not
+  overflow at 390 pixels; this was not an exhaustive mobile/accessibility audit.
+- CodeRabbit raised 7 issues, all labeled major by the service. Dispositions below
+  distinguish actual reproductions, code-supported risks and policy questions.
+- Benchmark: first run failed the overview 500 ms warm-query assertion. A repeat
+  with timing output passed: 10,000 orders, 20,000 shipments, 100,000 events;
+  overview median 371 ms / maximum 463.4 ms; five-user dashboard maximum 585 ms,
+  analytics maximum 814 ms. One failed run is not proof of a fixed load ceiling.
+- Review/probe outputs and screenshot are ignored local artifacts, not committed
+  customer data. Files: .local/functionality-audit-review.jsonl,
+  .local/audit-probe-results.json, .local/audit-confirm-results.json,
+  .local/audit-feedback-fault.jpg. Probe scripts are synthetic, not production tools.
+
+CONFIRMED FAULTS AND PRODUCT CONSTRAINTS
+
+F01 — High: New tracking events reuse the first automatic timestamp.
+Location: components/shipping-controls.tsx:309-310.
+Reproduction: leave event time blank, submit E1 as out_for_delivery, then change
+the event ID to E2 and status to delivered without manually changing the time.
+Actual browser result: E1 was applied; E2 reused E1's timestamp and was recorded
+as out_of_order. The shipment did not become delivered.
+Impact: the normal sequential test-tracking workflow silently fails to progress.
+Fix: keep automatic time separate from an explicitly entered time; cache time
+per event ID so retries are stable but each new ID receives a fresh timestamp.
+Source: CodeRabbit + browser reproduction.
+
+F02 — High: Customer reactivation restores previously blocked sessions.
+Locations: lib/orders.ts:293; lib/auth-core.ts:60.
+Reproduction: create a customer session, archive the customer, reactivate it
+before the eight-hour session expires, then reuse the original token.
+Actual: sessionUser returns null while archived and the original user after
+reactivation. Archiving never deletes that customer's sessions.
+Impact: an old signed-in device regains access without a fresh login. This is
+not a bypass while the customer remains archived.
+Fix: revoke all customer-user sessions transactionally when archiving.
+Source: targeted database/auth reproduction.
+
+F03 — Medium: Fresh tracking scans can still be reported as stale.
+Locations: lib/shipping.ts:505-530; lib/performance.ts:56-57.
+Reproduction: apply in_transit ten days ago, then a fresh in_transit scan at a
+different location today.
+Actual: fresh scan is retained as no_progress, last_event_at remains ten days
+old, and analytics still reports one stale shipment.
+Impact: false stale-shipment alerts and an inaccurate operational activity clock.
+Fix: separate last valid scan time from status-transition time; preserve status
+ordering without discarding freshness of legitimate same-status scans.
+Source: targeted shipment/report reproduction.
+
+F04 — Medium: International label/invoice addresses always print India.
+Location: app/(workspace)/shipments/[id]/documents/page.tsx:75.
+Reproduction: book a GB destination with London / SW1A 1AA and open documents.
+Actual HTTP-rendered destination ends with India, while the order-country
+summary correctly says GB. Both address blocks hardcode India.
+Impact: contradictory and incorrect preparation documents, even though clearly
+marked simulation-only.
+Fix: store/render country for each address, including reversed return addresses.
+Source: source review + authenticated HTTP reproduction.
+
+F05 — Medium: Archiving an old pickup location blocks returns.
+Locations: lib/shipping.ts:159 and 311; lib/orders.ts validateOrder.
+Reproduction: deliver an order, archive its original warehouse, request a return.
+Actual: quote generation rejects with 'Choose an active pickup warehouse
+belonging to this customer.' Existing shipment address snapshots are available
+but forward-order validation runs first. Shipped orders cannot be edited to
+choose a replacement return location.
+Impact: staff must reactivate a closed location to process the return.
+Fix: validate a return from its parent snapshot with an explicit active return
+destination selection, instead of revalidating the original outbound order.
+Source: targeted return reproduction.
+
+F06 — Medium: International returns fall back to domestic simulator services.
+Location: lib/shipping.ts:185-198.
+Reproduction: deliver the GB shipment, then request its full return.
+Actual: London pickup receives Blue Dart/DTDC/Delhivery 'Simulated Surface' and
+'Simulated Express', 2/4-day estimates, reason 'Fictional domestic test service'.
+Forward international orders use a distinct international simulator path;
+reverse quotes bypass it and all manual rate cards.
+Impact: inconsistent international workflow and misleading simulated estimates.
+Fix: model origin/destination countries for both directions and use an explicitly
+international return simulator, or clearly disallow that route until supported.
+Source: targeted quote reproduction. No real carrier availability claim is made.
+
+F07 — Medium: Multiline feedback cannot be saved.
+Locations: lib/orders.ts:174-186; lib/operations.ts saveFeedback;
+components/operations-controls.tsx textarea rendering.
+Reproduction: enter score 9 and two ordinary sentences separated by Enter.
+Actual browser result: 'Feedback is required and must be at most 500 characters
+without control characters.' Removing the newline permits saving.
+Impact: a textarea invites valid-looking input that the server rejects. The
+same generic validator affects other narrative fields that use text().
+Fix: use a bounded multiline-text validator for narrative fields while retaining
+strict single-line validation for identifiers, names and references.
+Source: browser + validator reproduction.
+
+F08 — Medium: Customer analytics combine different customers sharing a name.
+Location: lib/performance.ts:77-79.
+Reproduction: book four forward orders across two customer IDs with the same
+display name. Actual: Top customers produces one row with four orders.
+Impact: wrong per-customer totals/rankings in analytics and Excel exports;
+customer isolation on individual customer accounts was not bypassed.
+Fix: aggregate by immutable customer_id and use name only as display text.
+Source: targeted report reproduction.
+
+F09 — Medium, documented design constraint: Order references are global.
+Locations: lib/orders.ts:538; lib/imports.ts duplicate lookup; schema uniqueness.
+Reproduction: customer B creates AUDIT-1 after customer A already owns AUDIT-1.
+Actual: valid B order is rejected with 'That order reference already exists'.
+Impact: independent merchants cannot use overlapping numbering schemes; a
+customer can also infer whether a guessed reference exists somewhere else.
+This behavior was explicitly documented in the local implementation, so it is
+a product/isolation design issue rather than a new regression.
+Fix: make external references unique per customer, retaining a separate globally
+unique internal ID; update import/replay lookups and migrations together.
+Source: CodeRabbit + cross-customer reproduction.
+
+ADDITIONAL REVIEW RISKS — NOT CLAIMED AS REPRODUCED FAILURES
+
+R01 — Medium: Backup publication is not atomic against abrupt interruption.
+Location: lib/backup.ts:61. The staged snapshot is checked, then copyFileSync
+copies it to its final name. COPYFILE_EXCL prevents overwrite but an abruptly
+killed process can leave a partial final file; subsequent retries refuse that
+path. Use atomic no-replace publication where supported, with integrity checks.
+CodeRabbit issue; source-supported interruption risk. No crash-injection test
+was performed and no existing backup was damaged.
+
+R02 — Medium on shared Unix hosts: New database paths lack owner-only mode.
+Location: lib/db.ts:9-10. mkdirSync uses default permissions, unlike the backup
+staging directory. Under a permissive umask in a traversable directory, another
+OS user could read the database outside application authorization. Use private
+creation permissions and validate existing/custom paths. CodeRabbit issue;
+POSIX scenario not reproduced on Windows. Windows ACLs need separate review.
+
+R03 — Low for the current single process, higher with multiple writers:
+Channel enablement is read before processing the whole batch.
+Location: lib/operations.ts:455-480. Another process can disable replay between
+per-event transactions while later events still use the old channel state.
+Recheck channel flags under each transaction. CodeRabbit issue. The synchronous
+single-process handler cannot interleave an ordinary second HTTP request inside
+this loop; that exact race was not reproduced and should not be represented as
+an observed normal-browser failure.
+
+R04 — Low: Bulk-selection counts can become stale if rows refresh in place.
+Location: components/order-list.tsx:68,82,118,152. Count/confirmation/select-all
+use selected.length while the request intersects selection with current rows.
+Use a single visible selection and reset confirmation on revision changes.
+CodeRabbit issue; source-supported, not browser-reproduced. Filter changes
+normally remount this component via its query-string key, and successful bulk
+actions explicitly clear selection, reducing the normal trigger surface.
+
+POLICY / CAPABILITY GAPS
+
+G01 — Tracking can regress after an exception.
+Location: lib/shipping.ts:508-510. Reproduced out_for_delivery -> exception ->
+in_transit with increasing timestamps; final status becomes in_transit. CodeRabbit
+calls this a major issue; the app otherwise blocks lower-ranked milestones.
+However, a parcel can legitimately return to a depot after a failed delivery.
+Decide the intended recovery transition policy before blindly enforcing monotonic
+rank. Add explicit recovery rules/tests and make UI descriptions consistent.
+
+G02 — Account administration is incomplete.
+The admin directory lists accounts and provisions customer logins, but has no
+supported password-reset/change, individual user deactivation, role-change or
+session-revocation workflow. Losing a generated password has no normal UI
+recovery path; archiving a whole customer is too broad for removing one user.
+This is a pre-existing local-release limitation, not a newly discovered exploit.
+Team & access also labels customer-scoped operator accounts simply 'Operations',
+without showing which customer they can access. Show scope and add reviewed
+account-management workflows before operational use.
+
+G03 — Performance headroom needs attention, not a guessed capacity promise.
+One official benchmark run failed its 500 ms overview query budget; the measured
+repeat passed close to the threshold. Investigate overview query plans and index
+use, repeat on the intended machine, and test concurrent writes/large exports.
+The observed five-user read benchmark does not certify production concurrency.
+
+CodeRabbit reconciliation
+7 issues raised: F01, F09, R01, R02, R03, R04, G01. F01 and F09 reproduced;
+G01 behavior reproduced but business-policy interpretation remains open;
+R01/R02/R03/R04 are conditional risks with explicit validation limits.
+Other confirmed faults above came from this audit's independent probes/browser
+inspection, not from CodeRabbit. No issue has been fixed in this audit.
+
+Ponytail outcome
+No broad rewrite or new dependency is needed to address these faults. Prefer
+targeted changes to validation, identity grouping, session revocation and tracking
+state. No correctness issue was reclassified as a reason to remove required
+features; no speculative code-deletion estimate is claimed.
+
+Intentionally excluded, not counted as faults
+Live carrier APIs, real pickup/settlement, outbound email/SMS, cloud synchronization,
+hosting, and verified parity with inaccessible eShipz functionality. The current
+SQLite/local-only decision remains in force.
+
+Suggested order
+First fix F01/F02, then F03/F04/F05/F06/F07/F08. Agree the reference scope and
+exception-recovery policies before F09/G01 changes. Add targeted regression
+tests for these reproductions, then handle backup publication, account lifecycle
+and deployment-specific permission/concurrency risks. Retest the affected browser
+flows and rerun CodeRabbit after implementation is separately authorized.

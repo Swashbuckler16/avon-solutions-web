@@ -1,0 +1,77 @@
+AUDIT RECONCILIATION — 29 November 2026
+
+Compared the original audit at bb8e858, its actual CodeRabbit JSONL output,
+the high-priority fix d21bff6, the medium-priority fix 721ffcb, and current code.
+The original service called all seven issues major. Local audit triage called
+R03/R04 conditional low risks and G01 a policy gap; that did not mean they were
+fixed. Earlier zero-issue reviews covered their particular change batches,
+not a closure check of all seven original issues.
+
+Original CodeRabbit issues: one-to-one disposition
+1. F01 automatic tracking timestamps — previously fixed in d21bff6.
+   Per-event automatic timestamps remain fresh for new keys, stable for retries.
+2. R04 current-page bulk selection — fixed in this batch.
+   Visible selected IDs/revisions now drive counts, confirmation, select-all
+   and requests. Confirmation resets when that snapshot, action or reason changes.
+3. R01 atomic backup publication — previously fixed in 721ffcb.
+   Verified snapshots publish with a no-overwrite hard link. Existing targets
+   remain untouched; unsupported filesystems fail. No crash-injection claim.
+4. R03 channel replay enablement — fixed in this batch.
+   Recheck active/callback flags and customer access within each event transaction
+   before order creation. Committed earlier events survive; blocked later events
+   report failures and can be retried after enablement is restored.
+5. R02 private database storage — previously fixed in 721ffcb.
+   Owner-only POSIX creation and existing-path permission checks remain present.
+   POSIX tests are skipped on this Windows machine; Windows ACLs were not audited.
+6. F09 customer-scoped references — previously fixed in 721ffcb.
+   Customer-scoped case-insensitive schema constraints and order/import lookups.
+7. G01 tracking recovery after exceptions — fixed in this batch.
+   An exception no longer erases the previous applied non-exception milestone.
+   Lower-ranked recovery scans are retained as no_progress without changing the
+   exception state. Recovery at the prior milestone, later progress, and terminal
+   protection are tested. Replay UI explains this policy. This changes future
+   replay decisions; existing historical events are not rewritten.
+
+Other audit items
+F02 archived-customer session revival — fixed in d21bff6; regression still passes.
+F03 fresh same-status scan freshness — fixed in 721ffcb; regression still passes.
+F04 country-correct documents — fixed in 721ffcb; direction-aware snapshots and
+    legacy fallbacks remain present; production compilation passed.
+F05 archived original warehouse blocking returns — fixed in 721ffcb; replacement
+    warehouse ownership/eligibility regression still passes.
+F06 domestic services for international returns — fixed in 721ffcb; explicit
+    international return simulator regression still passes.
+F07 multiline narrative validation — fixed in 721ffcb; feedback regression passes.
+F08 customers with identical names combined — fixed in 721ffcb; ID grouping passes.
+
+Still open: broader audit gaps, not among CodeRabbit's original seven
+G02: Full account administration is still incomplete: no supported password reset,
+     individual account deactivation, role editing or per-user session-revocation
+     UI. Directory scope labels also need improvement. This requires a separately
+     designed and security-tested account-management workflow, not merely closure
+     of the seven original issues. It is not claimed fixed in this batch.
+G03: Performance headroom remains conditional. The first benchmark in this pass
+     exceeded the 500 ms overview warm-query budget while HTTP tests also ran.
+     A subsequent isolated run passed: 10,000 orders, 20,000 shipments, 100,000
+     tracking events; overview median 348.2 ms / max 413.7 ms; five concurrent
+     customer dashboard max 545 ms and analytics max 804 ms. This repeats the
+     audit's variability and does not certify production capacity or fix headroom.
+     No performance implementation change was made in this batch.
+
+Validation
+- npm.cmd test: 53 tests, 51 passed, 2 POSIX-only skipped on Windows.
+- npm.cmd run build: passed compilation and TypeScript.
+- npm.cmd run test:http: all acceptance workflows passed.
+- Channel regression deterministically disables each flag after the first event
+  using a database trigger; the second event is blocked, and re-enabled replay
+  preserves the first order and imports only the previously blocked event.
+- Bulk regression replaces visible A/B rows with B/C and changes B's revision,
+  proving the shared request/confirmation snapshot follows current rows.
+- Tracking regression covers repeated exceptions, rejected lower recovery scans,
+  recovery at the previous milestone, delivery and terminal-state protection.
+- No new browser reproduction of the conditional bulk-refresh race is claimed.
+- Ponytail: existing transactions, timeline and shared formatting module reused;
+  no dependency, new schema, carrier connection or deployment added.
+
+CodeRabbit CLI 0.9.3 completed its uncommitted review of all eight code/test files: 0 issues. The authenticated service used the free CLI allowance. This reconciliation report and the unchanged historical audit are included for traceability; the review result applies to the code/test diff.
+

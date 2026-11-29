@@ -510,14 +510,19 @@ export function replayTracking(
       delivered: 3,
       rto: 3,
     };
+    // Exceptions do not erase the last reached milestone. Lower recovery scans
+    // remain in the timeline without moving the operational status backwards.
+    const milestone = s.status === "exception"
+      ? String(db.prepare(
+          "SELECT status FROM tracking_events WHERE shipment_id=? AND applied=1 AND status<>'exception' ORDER BY occurred_at DESC,id DESC LIMIT 1",
+        ).get(id)?.status || "info_received")
+      : s.status;
     if (["delivered", "rto", "cancelled"].includes(s.status))
       disposition = "terminal_state";
     else if (occurred <= s.last_event_at) disposition = "out_of_order";
     else if (
       status === s.status ||
-      (s.status !== "exception" &&
-        status !== "exception" &&
-        rank[status] < rank[s.status])
+      (status !== "exception" && rank[status] < rank[milestone])
     )
       disposition = "no_progress";
     const applied = disposition === "applied";

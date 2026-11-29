@@ -1,3 +1,4 @@
+import { visibleOrderSelection } from "../lib/order-format.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openDatabase } from "../lib/db.ts";
@@ -345,4 +346,17 @@ test("filters, literal search, paging and formula-safe CSV preserve expected rec
   } finally {
     db.close();
   }
+});
+
+
+test("bulk selection follows visible IDs and invalidates confirmation on revision changes", () => {
+  const selected=["a","b"];
+  const before=visibleOrderSelection([{id:"a",revision:1},{id:"b",revision:1}],selected);
+  const refreshed=visibleOrderSelection([{id:"b",revision:1},{id:"c",revision:1}],selected);
+  assert.equal(before.length,2);
+  assert.deepEqual(refreshed,[{id:"b",revision:1}]);
+  const changed=visibleOrderSelection([{id:"b",revision:2},{id:"c",revision:1}],selected);
+  assert.notEqual(JSON.stringify(refreshed),JSON.stringify(changed));
+  assert.deepEqual(changed,[{id:"b",revision:2}]);
+  assert.deepEqual(visibleOrderSelection([{id:"c",revision:1}],selected),[]);
 });

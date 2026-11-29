@@ -348,7 +348,7 @@ export function TrackingReplay({ shipment }: { shipment: Shipment }) {
       <h2>Replay a simulator event</h2>
       <p>
         Staff-only local test tool. Event IDs prevent duplicates; late events
-        remain in the timeline without moving the shipment backwards.
+        remain in the timeline without moving the shipment backwards. After an exception, recovery must reach the previous milestone or a later one.
       </p>
       <Field
         label="Unique event ID"

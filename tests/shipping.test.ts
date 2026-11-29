@@ -607,3 +607,28 @@ test("medium regressions: fresh scans, scoped references, international returns 
     assert.equal(getOrder(x.db,x.user,international).warehouse_id,x.warehouse);
   } finally { x.db.close(); }
 });
+
+
+test("exception recovery retains the last applied milestone and keeps rejected scans", () => {
+  const x = setup();
+  try {
+    const id=bookShipment(x.db,x.user,{quote_id:x.quote().id,request_key:"exception-recovery"},x.now).id!;
+    let sequence=0;
+    const replay=(status:string) => replayTracking(x.db,x.staff,{
+      id,event_key:`recovery-${++sequence}`,status,
+      occurred_at:new Date(x.now+sequence*100).toISOString(),
+    });
+    assert.equal(replay("out_for_delivery").applied,true);
+    assert.equal(replay("exception").applied,true);
+    assert.equal(replay("in_transit").disposition,"no_progress");
+    assert.equal(replay("info_received").disposition,"no_progress");
+    assert.equal(getShipment(x.db,x.user,id).status,"exception");
+    assert.equal(replay("out_for_delivery").applied,true);
+    assert.equal(replay("exception").applied,true);
+    assert.equal(replay("exception").disposition,"no_progress");
+    assert.equal(replay("in_transit").disposition,"no_progress");
+    assert.equal(replay("delivered").applied,true);
+    assert.equal(replay("in_transit").disposition,"terminal_state");
+    assert.equal(x.db.prepare("SELECT count(*) n FROM tracking_events WHERE shipment_id=? AND applied=0").get(id)?.n,5);
+  } finally { x.db.close(); }
+});

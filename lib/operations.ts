@@ -495,7 +495,11 @@ export function syncChannel(db: DatabaseSync, user: User, input: unknown) {
           message: "Existing order retained.",
         };
       try {
-        if (data.customer_id !== channel.customer_id)
+        const current = db.prepare("SELECT * FROM channels WHERE id=?").get(id);
+        if (!current || current.active !== 1 || current.callbacks !== 1)
+          throw new InputError("Enable this local channel and replay first.");
+        customerAccess(db, user, String(current.customer_id));
+        if (data.customer_id !== current.customer_id)
           throw new InputError("Order customer must match the channel.");
         const orderId = saveOrder(db, user, data);
         db.prepare(

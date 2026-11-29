@@ -52,3 +52,11 @@ export function businessDate(now = new Date()) {
   const part = (type: string) => parts.find((p) => p.type === type)!.value;
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
+
+// One current-page snapshot drives bulk counts, confirmation and submitted revisions.
+export function visibleOrderSelection<T extends { id: string; revision: number }>(
+  rows: T[], selected: string[],
+) {
+  const ids = new Set(selected);
+  return rows.filter(row => ids.has(row.id)).map(({ id, revision }) => ({ id, revision }));
+}
