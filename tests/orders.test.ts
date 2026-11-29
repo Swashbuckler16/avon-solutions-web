@@ -16,7 +16,7 @@ import {
 import { importOrders } from "../lib/imports.ts";
 import { csv, importFields, businessDate } from "../lib/order-format.ts";
 import { overview } from "../lib/overview.ts";
-import type { User } from "../lib/auth-core.ts";
+import { createSession, sessionUser, type User } from "../lib/auth-core.ts";
 const staff: User = {
   id: "staff",
   email: "staff@example.test",
@@ -31,6 +31,28 @@ const contact = {
   state: "Tamil Nadu",
   pincode: "600001",
 };
+
+test("archiving revokes all customer sessions permanently without affecting other users", () => {
+  const { db, a, b } = fixture();
+  try {
+    for (const [id, customer] of [["a1", a], ["a2", a], ["b1", b]])
+      db.prepare("INSERT INTO users(id,email,name,role,password_hash,created_at,customer_id) VALUES (?,?,?,'operator','unused',0,?)")
+        .run(id, `${id}@example.test`, id, customer);
+    const tokens = ["a1", "a1", "a2"].map(id => createSession(db, id));
+    const other = createSession(db, "b1"), staffToken = createSession(db, staff.id);
+    const customer = { ...contact, id: a, email: "a@example.test", active: 0 };
+    assert.throws(() => saveCustomer(db, staff, { ...customer, revision: 0 }), /changed/);
+    for (const token of tokens) assert.ok(sessionUser(db, token));
+    saveCustomer(db, staff, { ...customer, revision: 1 });
+    for (const token of tokens) assert.equal(sessionUser(db, token), null);
+    assert.equal(db.prepare("SELECT count(*) n FROM sessions").get()!.n, 2);
+    saveCustomer(db, staff, { ...customer, active: 1, revision: 2 });
+    for (const token of tokens) assert.equal(sessionUser(db, token), null);
+    assert.ok(sessionUser(db, other));
+    assert.ok(sessionUser(db, staffToken));
+    assert.ok(sessionUser(db, createSession(db, "a1")));
+  } finally { db.close(); }
+});
 
 test("India business date crosses midnight correctly", () => {
   assert.equal(businessDate(new Date("2026-11-18T20:30:00Z")), "2026-11-19");

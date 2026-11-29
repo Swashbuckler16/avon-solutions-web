@@ -306,6 +306,10 @@ export function saveCustomer(db: DatabaseSync, user: User, input: unknown) {
         );
       if (!result.changes)
         throw new InputError("Customer changed. Reload before saving.", 409);
+      if (!active)
+        db.prepare(
+          "DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE customer_id=?)",
+        ).run(id);
     } else
       db.prepare(
         "INSERT INTO customers(id,name,email,phone,address,city,state,pincode,active) VALUES (?,?,?,?,?,?,?,?,?)",

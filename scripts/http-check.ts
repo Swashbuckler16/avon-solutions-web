@@ -969,6 +969,12 @@ try {
         200,
       );
       assert.equal((await customerGet("/orders", ca)).status, 307);
+      assert.equal((await op("customer", {
+        ...contact, id: a, email: "shop-a@example.test", revision: 2, active: 1,
+      })).status, 200);
+      assert.equal((await customerGet("/orders", ca)).status, 307,
+        "Reactivation must not restore the old customer session");
+      assert.equal((await customerGet("/orders", cb)).status, 200);
       console.log(
         "PASS customer provisioning, isolation on all read surfaces, ownership forgery, revision conflicts, partial bulk results and archive/session invalidation",
       );

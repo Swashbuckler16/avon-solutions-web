@@ -1,0 +1,23 @@
+High-priority audit fixes — 29 November 2026
+
+Scope: F01 and F02 only. Medium-priority faults and other audit risks remain open.
+
+F01: The tracking form keeps an automatic timestamp per shipment/event ID for
+the lifetime of the form. Retries reuse that timestamp; a new event ID receives
+a fresh timestamp. Explicit event times remain supported and the automatic time
+field stays blank. Reloading the page clears this in-memory cache.
+
+F02: Saving a customer as archived deletes every session belonging to its users
+inside the same transaction as the revision-checked update. Reactivation cannot
+restore those tokens. Other customers' and staff sessions are unaffected.
+
+Validation: 47 automated tests, 46 passed and one POSIX-only test skipped on
+Windows. Production build and HTTP acceptance suite passed. Added regressions
+cover automatic timestamps/retries/explicit times and multi-user session
+revocation, stale archive rejection, reactivation and unaffected sessions.
+Browser verification used the synthetic audit database: first event applied,
+same event retried as duplicate, second event applied with a fresh timestamp.
+CodeRabbit reviewed the six changed implementation/test files and raised 0
+issues. Ponytail applied; no dependency or database migration was needed.
+
+No live carrier connection, deployment or normal-workspace data changes.

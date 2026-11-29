@@ -26,6 +26,21 @@ import {
 } from "../lib/shipping.ts";
 import { overview } from "../lib/overview.ts";
 import type { User } from "../lib/auth-core.ts";
+import { trackingEventTime } from "../lib/shipping-format.ts";
+
+test("automatic tracking times are fresh per event and stable on retries", () => {
+  const times = new Map<string, string>();
+  const first = trackingEventTime(times, "shipment:E1", "", 1000);
+  assert.equal(first, new Date(1000).toISOString());
+  const second = trackingEventTime(times, "shipment:E2", "", 2000);
+  assert.equal(second, new Date(2000).toISOString());
+  assert.equal(trackingEventTime(times, "shipment:E1", "", 3000), first);
+  assert.equal(trackingEventTime(times, "shipment:E2", "", 4000), second);
+  assert.equal(trackingEventTime(times, "other:E1", "", 5000), new Date(5000).toISOString());
+  const explicit = "2026-11-29T01:00:00.000Z";
+  assert.equal(trackingEventTime(times, "shipment:E1", explicit, 6000), explicit);
+  assert.equal(trackingEventTime(times, "shipment:E1", "", 7000), first);
+});
 
 test("simulator keeps exact weight boundaries and rounds fractional volume up", () => {
   const address = { name: "Test", phone: "9999999999", address: "Test road", city: "Test", state: "Test", pincode: "600001" };

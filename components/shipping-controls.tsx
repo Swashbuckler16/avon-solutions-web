@@ -7,6 +7,7 @@ import {
   formatINR,
   simulationNotice,
   trackingStatuses,
+  trackingEventTime,
 } from "@/lib/shipping-format";
 import type { Shipment, BookingResult, quoteShipment } from "@/lib/shipping";
 type QuoteResult = ReturnType<typeof quoteShipment>;
@@ -291,6 +292,7 @@ export function ShipmentCancel({ shipment }: { shipment: Shipment }) {
   );
 }
 export function TrackingReplay({ shipment }: { shipment: Shipment }) {
+  const automaticTimes = useRef(new Map<string, string>());
   const router = useRouter(),
     [status, setStatus] = useState("in_transit"),
     [key, setKey] = useState(""),
@@ -306,8 +308,11 @@ export function TrackingReplay({ shipment }: { shipment: Shipment }) {
         e.preventDefault();
         setBusy(true);
         try {
-          const eventTime = time || new Date().toISOString();
-          setTime(eventTime);
+          const eventTime = trackingEventTime(
+            automaticTimes.current,
+            `${shipment.id}:${key.trim()}`,
+            time,
+          );
           const response = await operation<{ message: string }>(
             "tracking_replay",
             {
