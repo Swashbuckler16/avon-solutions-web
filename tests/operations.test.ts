@@ -287,7 +287,7 @@ test("Stage 7 feedback imports enforce ownership, eligibility and optimistic rev
       );
     const input = {
       kind: "feedback",
-      rows: [{ awb, score: "9", note: "Good delivery", revision: 0 }],
+      rows: [{ awb, score: "9", note: "Good delivery\r\nThank you", revision: 0 }],
     };
     assert.equal(reconcileFile(x.db, x.user, input).results[0].status, "error");
     replayTracking(x.db, x.staff, {
@@ -313,6 +313,9 @@ test("Stage 7 feedback imports enforce ownership, eligibility and optimistic rev
       reconcileFile(x.db, x.user, input, true).results[0].status,
       "duplicate",
     );
+    const feedback = x.db.prepare("SELECT note,revision FROM shipment_feedback WHERE shipment_id=?").get(id)!;
+    assert.equal(feedback.note, "Good delivery\nThank you");
+    assert.equal(feedback.revision, 1);
     assert.equal(
       reconcileFile(
         x.db,

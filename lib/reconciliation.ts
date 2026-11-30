@@ -44,6 +44,7 @@ export function reconcileFile(
           if (!found) throw new InputError("Shipment not found.", 404);
           const s = getShipment(db, user, String(found.id));
           if (kind === "feedback") {
+            const note = multilineText(r.note ?? "", "Feedback", 500, false);
             const old = db
               .prepare(
                 "SELECT revision,score,note FROM shipment_feedback WHERE shipment_id=?",
@@ -52,7 +53,7 @@ export function reconcileFile(
             if (
               old &&
               Number(r.score) === old.score &&
-              String(r.note || "").trim() === old.note
+              note === old.note
             )
               return {
                 id,
@@ -63,7 +64,7 @@ export function reconcileFile(
               shipment_id: s.id,
               revision: r.revision || 0,
               score: r.score,
-              note: r.note || "",
+              note,
             });
           } else {
             const key = text(r.event_key, "Unique invoice row key", 120),

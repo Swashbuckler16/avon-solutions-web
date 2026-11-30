@@ -265,6 +265,10 @@ export function DirectoryEditor({
     password: string;
   } | null>(null);
   function choose(id: string) {
+    if (id !== selected) {
+      setLoginName("");
+      setLoginEmail("");
+    }
     setSelected(id);
     setMessage("");
     setCredentials(null);

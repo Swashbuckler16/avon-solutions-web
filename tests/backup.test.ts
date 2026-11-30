@@ -7,12 +7,35 @@ import {
   writeFileSync,
   chmodSync,
   statSync,
+  existsSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openDatabase } from "../lib/db.ts";
 import { copyDatabase } from "../lib/backup.ts";
+
+test("backup and restore reject missing tables, columns and indexes despite a complete migration ledger", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "avon-schema-test-"));
+  try {
+    for (const [name, mutation] of [
+      ["table", "DROP TABLE sessions"],
+      ["column", "ALTER TABLE sessions RENAME COLUMN expires_at TO wrong_expiry"],
+      ["index", "DROP INDEX order_customer_reference"],
+    ]) {
+      const source = join(directory, name + ".sqlite");
+      const db = openDatabase(source);
+      try { db.exec(mutation); } finally { db.close(); }
+      for (const restore of [false, true]) {
+        const target = join(directory, name + "-" + restore + ".sqlite");
+        await assert.rejects(copyDatabase(source, target, restore), /Backup schema does not match/);
+        assert.equal(existsSync(target), false);
+      }
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test("WAL backup restores records, revokes sessions, pauses schedules and never overwrites files", async () => {
   const directory = mkdtempSync(join(tmpdir(), "avon-backup-test-"));

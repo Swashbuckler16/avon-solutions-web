@@ -1,0 +1,53 @@
+HIGH AND MEDIUM AUDIT FIXES — 30 November 2026
+
+Scope: A01–A05 from docs/functionality-audit-2026-11-30.txt.
+The historical audit is retained unchanged. A06 (low-priority customer labels)
+and the previously documented broader capability gaps are outside this batch.
+
+A01: Changing the selected customer now clears the login name and email draft.
+Reselecting the same customer preserves it; failed submissions do not clear it.
+Browser verification: filled both fields for A, reselected A (draft retained),
+then selected B (both fields empty). No account was provisioned in this check.
+
+A02: Changing order selection now resets both replacement references, both
+packages, quantities and both declared values along with the existing plans and
+quotes. Browser verification: references and package measurements entered for A
+were empty after switching to B. No split was submitted during this check.
+
+A03: Backup/restore compares required schema object definitions with a clean
+in-memory database built from this release's migrations before publishing.
+This verifies tables, columns, constraints and indexes rather than trusting only
+the migration ledger. Existing integrity checks, no-overwrite publication,
+session revocation and schedule pausing are preserved.
+Regression: missing table, renamed required column and missing unique index each
+fail both backup and restore without creating a destination file. Healthy backup
+and restore still pass. Matching migration-generated definitions are required;
+manually rewritten equivalent schemas are not guaranteed to be accepted.
+
+A04: Bulk row parsing is inside the existing per-row InputError handler.
+Malformed entries now return errors alongside successful committed rows instead
+of aborting the response and hiding successes. HTTP regression includes a valid
+row followed by null, a missing-ID object and an inaccessible order; the response
+contains one success and three errors, and the successful change persists.
+
+A05: Feedback import normalizes/validates the note before duplicate comparison
+and passes that same normalized value to saving. The existing ownership, delivery
+eligibility and optimistic-revision checks remain in place.
+Regression: CRLF multiline input saves as LF; an identical stale-revision retry
+returns duplicate, leaving revision 1 unchanged. A changed-score stale retry
+still returns an error.
+
+Validation
+- npm.cmd test: 54 tests, 52 passed, 2 POSIX-only skipped on Windows, 0 failures.
+- npm.cmd run build: production compilation and TypeScript passed.
+- npm.cmd run test:http: all acceptance checks passed, including malformed bulk
+  inputs, customer isolation and shipment/return/report workflows.
+- Browser checks used the isolated synthetic audit database, not normal records.
+- git diff --check passed.
+- Ponytail: reused existing handlers, validation and migration code; no new
+  dependency, schema migration, external carrier connection or deployment.
+
+CodeRabbit CLI 0.9.3 completed its authenticated uncommitted review of all eight
+changed code/test files: 0 issues. The service used its free CLI allowance.
+The review did not include this completion report. Raw output remains ignored
+at .local/high-medium-fixes-2026-11-30-review.jsonl.

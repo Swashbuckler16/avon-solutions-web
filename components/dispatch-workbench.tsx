@@ -90,6 +90,12 @@ export function DispatchWorkbench({
     setAttempts([]);
     setPlan(null);
     setQuantities([]);
+    setA("");
+    setB("");
+    setBoxA({ ...emptyBox });
+    setBoxB({ ...emptyBox });
+    setDeclaredA("");
+    setDeclaredB("");
     setResults([]);
   }
   async function transform(kind: string) {

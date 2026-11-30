@@ -308,6 +308,8 @@ try {
           note: "Test cancellation",
           orders: [
             { id, revision: 2 },
+            null,
+            { revision: 1 },
             { id: "sample-1", revision: 1 },
           ],
         },
@@ -316,7 +318,7 @@ try {
       assert.equal(bulk.status, 200);
       assert.deepEqual(
         (await bulk.json()).map((r: { status: string }) => r.status),
-        ["saved", "error"],
+        ["saved", "error", "error", "error"],
       );
       assert.equal(
         (await op("order", { ...data, revision: 3 }, ca, id)).status,

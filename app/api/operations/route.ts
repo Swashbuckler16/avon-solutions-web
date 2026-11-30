@@ -220,9 +220,10 @@ export async function POST(request: Request) {
         const action = text(v.action, "Action"),
           note = text(v.note, "Reason", 250);
         result = v.orders.map((raw) => {
-          const item = record(raw),
-            id = text(item.id, "Order ID");
+          let id = "Invalid row";
           try {
+            const item = record(raw);
+            id = text(item.id, "Order ID");
             changeOrder(db, user, id, action, Number(item.revision), note);
             return { id, status: "saved", message: "Updated" };
           } catch (error) {

@@ -8,6 +8,7 @@ import {
   statSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { openDatabase } from "./db.ts";
 
 // A SQLite snapshot includes POD images and report files, which are stored as blobs.
 // Publish only a checked snapshot; a hard link publishes atomically and never replaces existing data.
@@ -42,6 +43,23 @@ export async function copyDatabase(
         throw new Error(
           "Backup schema does not match this release. Use the matching source version.",
         );
+      // Compare with this release's migrations, including columns, constraints
+      // and indexes. The ledger alone does not prove the schema is complete.
+      const expected = openDatabase(":memory:");
+      try {
+        const objects = expected.prepare(
+          "SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'",
+        ).all();
+        const actual = check.prepare(
+          "SELECT sql FROM sqlite_schema WHERE type=? AND name=?",
+        );
+        for (const object of objects) {
+          if (actual.get(object.type, object.name)?.sql !== object.sql)
+            throw new Error(`Backup schema does not match this release: ${object.name}.`);
+        }
+      } finally {
+        expected.close();
+      }
       if (restore) {
         check.exec(
           "BEGIN IMMEDIATE; DELETE FROM sessions; UPDATE report_definitions SET interval_hours=0,next_run=0; COMMIT;",
