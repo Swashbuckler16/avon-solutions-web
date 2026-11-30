@@ -1,0 +1,257 @@
+AVON SOLUTIONS — FUNCTIONALITY AUDIT
+30 November 2026 — Asia/Kolkata
+
+Audited revision: 348697dcf1f650df9f1e5e0f90daf1f4ffda397b (main)
+Purpose: repeat the functionality audit after the previous fixes, including
+the eShipz-inspired shipping workflows and an independent CodeRabbit review.
+This report records findings; it does not fix application code.
+
+RESULT
+Six newly confirmed findings: 1 high, 4 medium, 1 low.
+CodeRabbit reported three major issues; all three were independently verified.
+Those service labels are preserved below, separately from local prioritization.
+The previous regression suite passes. This does not establish complete eShipz
+parity, production readiness, or absence of other defects.
+
+SCOPE AND SAFETY
+- Reviewed source, prior audit/reconciliation reports, regression tests and the
+  documented reference inventory in docs/reference-audit.md.
+- Ran production compilation, automated unit/integration tests, HTTP acceptance
+  checks, the performance benchmark, browser workflows and targeted fault probes.
+- Used isolated test databases and a dedicated synthetic browser-audit database.
+  The ordinary local application database was not used for audit mutations.
+- No deployment, real carrier connection, payment or external message was made.
+- Synthetic probes and service output remain ignored under .local; databases,
+  credentials and session tokens are not part of this report or commit.
+- The reference inventory comes from the authenticated 18 November inspection.
+  No fresh authenticated eShipz inspection was performed in this audit.
+
+CONFIRMED FINDINGS
+
+A01 — HIGH: Customer login draft survives a change of selected customer
+Source: components/operations-forms.tsx:267; submission at lines 449–450.
+CodeRabbit: major. Independently reproduced in the browser and traced in source.
+Reproduction:
+1. As staff with provisioning permission, select customer A in the directory.
+2. Enter a login name and email without submitting.
+3. Select customer B.
+Actual: the customer selection changes but loginName/loginEmail remain from A.
+The submission uses the newly selected customer ID with the old login draft.
+Expected: a draft must be reset or explicitly bound to its original customer.
+Impact: an administrator can accidentally provision A's intended user into B's
+customer account. This is an operator-triggered wrong-account risk, not evidence
+that existing customer sessions can bypass tenant authorization.
+Evidence boundary: the browser demonstrated retained fields and changed selected
+row; no wrong-customer account was actually created. The submit target was
+verified in source.
+Recommendation: clear login fields on customer change and show an unambiguous
+target identity beside provisioning. Preserve failed drafts only for that same
+customer. Add a regression for switching customers before submission.
+
+A02 — MEDIUM: Split-order draft survives a change of source order
+Source: components/dispatch-workbench.tsx:85–98.
+CodeRabbit: major. Independently reproduced in the browser.
+Reproduction:
+1. Select order A and open Split.
+2. Enter a split reference and change the first package weight to 7.
+3. Unselect A and select order B.
+Actual: the old reference and package weight remain. The source selection is B.
+The selection handler clears quantities/plans/quotes but retains split reference,
+package and declared-value state used by the transformation submission.
+Expected: the split draft belongs to a specific source and resets when it changes.
+Impact: staff can create split orders with measurements, values or references
+intended for another order, affecting service estimates and downstream records.
+Evidence boundary: retained reference/weight were observed; a wrong split was
+not submitted. Other retained fields were confirmed through source inspection.
+Recommendation: reset all source-dependent split state together; keep retry
+preservation only while the source identity is unchanged.
+
+A03 — MEDIUM: Restore validation accepts an incomplete application schema
+Source: lib/backup.ts:39–49.
+CodeRabbit: major. Independently reproduced using a deliberately incomplete DB.
+Reproduction: create a valid SQLite file with migration ledger versions 1–9,
+sessions and report_definitions, but without orders or the other application
+tables. Pass it to copyDatabase with restore=true, targeting a new file.
+Actual: validation publishes the destination successfully. Opening it through
+the application and querying orders fails with "no such table: orders".
+Expected: an incompatible/incomplete application schema is rejected before
+publication, even when SQLite integrity and migration-ledger checks pass.
+Impact: the restore command can advertise success for an unusable application
+database. The migration ledger is treated as proof of schema completeness.
+This does not demonstrate damage to ordinary healthy backups, and the existing
+atomic no-overwrite publication fix remains effective.
+Recommendation: verify the required application schema before publication,
+including required tables/columns and essential constraints/indexes. Retain the
+existing snapshot, integrity checks and atomic no-overwrite behavior.
+
+A04 — MEDIUM: Malformed bulk row hides already committed updates
+Source: app/api/operations/route.ts:212–240, especially parsing at line 223.
+Independent HTTP reproduction; not one of CodeRabbit's three findings.
+Reproduction: submit a bulk hold request containing one valid order/revision
+followed by null, with a valid action and reason.
+Actual: HTTP 400 with "Expected an object."; the first order has nevertheless
+changed to unprocessed, revision 2. No per-row success result is returned.
+Cause: record(raw) and order-ID parsing occur outside the per-row try/catch,
+after earlier rows may already have committed their independent updates.
+Expected: either reject the whole malformed input before mutations, or return
+per-row errors alongside the successes already committed.
+Impact: a caller sees overall failure and cannot reliably determine what changed;
+a retry may then encounter changed revisions. Normal UI-generated rows are valid,
+so this is a malformed API-input path, not a demonstrated everyday UI failure.
+Recommendation: validate the whole request before changes, or include row parsing
+in the existing per-row error handling and preserve the partial-results contract.
+
+A05 — MEDIUM: Identical CRLF feedback import retry is rejected
+Source: lib/reconciliation.ts:55.
+Independent reconciliation-import probe; not a CodeRabbit finding.
+Reproduction: import a delivery-feedback row at revision 0 containing a two-line
+note separated by CRLF; then import that identical row again.
+Actual: the first import saves revision 1 with LF-normalized text. The retry
+reports "Record changed. Reload before saving." instead of recognizing a
+duplicate. The duplicate comparison trims raw text without normalizing CRLF.
+Expected: identical logical input remains an idempotent retry after normalization.
+Impact: repeat file imports misleadingly report conflicts for already saved
+feedback. No duplicate record or overwrite was observed.
+Recommendation: use the same validated, normalized note for comparison and save.
+The earlier general multiline-feedback validation fix still works; this finding
+concerns duplicate detection for Windows-style line endings specifically.
+
+A06 — LOW: Same-name customers are indistinguishable in key selectors
+Source: app/(workspace)/orders/page.tsx:90–91 and customer labels in
+components/operations-forms.tsx (directory entries and dispatch customer options).
+Independent browser observation; not a CodeRabbit finding.
+Reproduction: create two customers with the same name and city, then inspect the
+order customer filter, dispatch selector and customer directory.
+Actual: options use only the customer name; directory labels add city/status,
+which are also identical for these records. Staff cannot distinguish targets
+from those labels without opening and inspecting additional details.
+Expected: include a stable distinguishing identifier or business email.
+Impact: wrong-target selection and avoidable operator uncertainty; this increases
+the practical risk of A01. IDs remain distinct and tenant isolation still holds.
+This is different from the previously fixed same-name analytics grouping bug.
+Recommendation: add concise distinguishing customer details to these labels and
+show the selected identity clearly beside sensitive actions.
+
+AUTOMATED VALIDATION
+- npm.cmd test: 53 tests; 51 passed, 2 POSIX-only tests skipped on Windows;
+  zero failures. Includes authentication/isolation, orders/imports, shipping,
+  tracking/returns, dispatch, reconciliation, reports, migrations and backups.
+- npm.cmd run build: production compilation and TypeScript checks passed.
+- npm.cmd run test:http: all acceptance workflows passed, including roles,
+  invalid-origin rejection, customer isolation, provisioning, archived-customer
+  sessions, booking recovery, tracking deduplication, private document/proof
+  ownership, returns/QA, routing, channels, exports, schedules and reconciliation.
+- Passing existing tests did not cover the six fault cases above. Targeted probes
+  exposed the gaps; no application or permanent regression-test edits were made.
+
+BROWSER VALIDATION
+- Synthetic staff sign-in and order filtering/selection.
+- Bulk confirmation clears when the reason changes; reconfirmed submission works
+  and clears the selection. No full browser refresh-race reproduction is claimed.
+- International local-simulator quote, injected one-time booking failure, retry
+  and successful booking recovery.
+- Fresh automatic tracking timestamps for separate events; exception followed by
+  lower-ranked recovery is retained as no_progress; delivery then succeeds.
+- International label shows India pickup and United Kingdom destination.
+- Theme preference survives reload; no browser errors were recorded on that check.
+- At a 390-pixel viewport, the inspected orders document had no horizontal page
+  overflow. Screenshot capture failed; this is a DOM measurement, not a complete
+  visual, responsive or accessibility certification.
+- Independently reproduced A01/A02 and observed A06 as described above.
+
+PERFORMANCE EVIDENCE AND LIMITS
+Isolated npm.cmd run test:performance passed on this run, using Node 26.13.0,
+10,000 orders, 20,000 shipments, 100,000 tracking events and five concurrent users.
+The recorded UTC timestamp was 2026-11-29T18:32:44.711Z, which is 30 November IST.
+Warm query timings, milliseconds (median / maximum):
+  Orders:         0.6 / 0.7
+  Shipments:     12.2 / 13.5
+  Overview:     380.3 / 486.3
+  Insights:      20.2 / 21.6
+  Customer report:137.4 / 173.2
+Five-user HTTP maximums, milliseconds:
+  Dashboard 793; orders 59; shipments 214; insights 275; analytics 1126.
+Overview maximum remains close to the 500 ms warm-query budget. The prior audit
+also documented a failed run under competing work followed by an isolated pass.
+These are synthetic local measurements, not a sustained-load or production
+capacity guarantee. No performance implementation change was made here.
+
+PRIOR AUDIT RECONCILIATION
+The earlier seven CodeRabbit issues are not the three newly reported issues.
+The fixes documented in docs/audit-reconciliation-2026-11-29.txt remain present,
+and their automated regressions pass in the current suite:
+- F01 fresh per-event tracking timestamps / stable retry timestamps.
+- F02 archive revokes sessions rather than reviving them on customer reactivation.
+- F03 same-status scan freshness; F04 country-correct document snapshots.
+- F05 replacement return warehouses; F06 international return simulation.
+- F07 multiline narrative handling; F08 analytics grouped by customer ID.
+- F09 customer-scoped references.
+- R01 atomic no-overwrite backup publication; R03 per-event channel enablement;
+  R04 visible order/revision bulk snapshots and confirmation resets.
+- G01 recovery from exceptions must meet or advance the last applied milestone.
+- R02 POSIX private-storage safeguards remain in source, but their two tests are
+  skipped on this Windows host. Windows ACLs were not independently audited.
+This is not a claim that every previous fix received a new manual browser test.
+
+EXISTING OPEN CAPABILITY/LIMITATION ITEMS
+G02: Full account administration remains incomplete: no supported password
+reset/change, individual account deactivation, role editing or per-user session
+revocation UI. Existing customer archive/session controls do not replace these
+workflows. Team/account wording and customer-scope identification need attention.
+G03: Performance headroom remains conditional as detailed above.
+Neither is counted again among the six newly confirmed findings.
+
+ESHIPZ-INSPIRED WORKFLOW COVERAGE
+Assessment basis: docs/reference-audit.md, not a fresh reference-site test.
+Local capability                         Evidence / remaining boundary
+Orders, customer/staff roles, imports     Automated + browser checks; richer
+                                        reference filters/multi-ID search and
+                                        all column controls not established.
+Rates, booking, recovery, bulk dispatch  Local simulator and acceptance checks;
+                                        actual carrier behavior unverified.
+Tracking, exceptions and documents       Automated + selected browser lifecycle;
+                                        no real scans or carrier documents.
+Returns, reverse delivery, QA and POD    Automated local workflows; actual pickup
+                                        and external POD retrieval excluded.
+Packing/routing, splitting and merging  Automated coverage; split draft defect A02.
+Analytics, freight, feedback, reports   Local reporting/imports; simplified shipment
+                                        cohorts are not a claim of all-order or
+                                        every reference analytics view parity.
+Channels, preferences and scheduling    Local replay/export/scheduler workflows;
+                                        real marketplace and delivery excluded.
+Warehouses and order-document details  Basic local workflows; full reference
+                                        primary/receiver/RTO distinctions and
+                                        richer tax/e-way bill/multiple-invoice
+                                        parity are incomplete or unverified.
+Account administration                  Existing G02 gap and new A01/A06 findings.
+
+Intentional scope exclusions remain: live carrier APIs and authentic labels,
+pickup/tracking/POD integrations, real settlements, customs processing, external
+email/SMS delivery, cloud synchronization and hosting. Premium AI/HawkEye and
+reference screens blocked during the original inspection are not validated.
+These exclusions are not newly discovered implementation defects. A working local
+shipping model should not be described as an exact functional replica of eShipz.
+
+REVIEW PROVENANCE
+CodeRabbit CLI 0.9.3 completed an authenticated committed review from baseline
+68a1f5a through the audited revision using AGENTS.md. The service reviewed source,
+tests, configuration and documentation; tests/fixtures/import.xlsx was excluded
+as binary. Final status: review_completed, three findings, all labeled major.
+Local triage maps them to A01 (high), A02 (medium), A03 (medium). None was fixed
+during this audit. The CLI used its free allowance; no service blocker remained.
+Ignored evidence: .local/functionality-audit-2026-11-30-review.jsonl,
+.local/audit-2026-11-30-probe-results.json,
+.local/audit-2026-11-30-http-results.json,
+.local/audit-2026-11-30-backup-probe.json and corresponding synthetic probe scripts.
+
+Ponytail review applied: recommend narrowly scoped state resets, consistent input
+normalization, existing per-row error handling and schema validation. No rewrite,
+new dependency, database replacement or abstraction layer is needed for these
+findings. No simplification changes were made during this report-only task.
+
+LIMITATIONS
+This is a bounded functionality audit, not an exhaustive security penetration
+test, real-carrier certification, sustained-load test or complete accessibility
+audit. Passing checks cover tested inputs and environments. The targeted probes
+show concrete remaining faults despite the passing baseline suite. Fixes and
+regressions for A01–A06 remain future work; only this report is committed.
