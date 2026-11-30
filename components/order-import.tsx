@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Customer, Warehouse } from "@/lib/orders";
-import { csv, importFields, businessDate } from "@/lib/order-format";
+import { csv, importFields, businessDate, customerLabel } from "@/lib/order-format";
 import { operation } from "./operations-forms";
 type Result = {
   row: number;
@@ -106,7 +106,7 @@ export function OrderImport({
                 .filter((c) => c.active)
                 .map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}
+                    {customerLabel(c)}
                   </option>
                 ))}
             </select>

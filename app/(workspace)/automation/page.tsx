@@ -1,3 +1,4 @@
+import { customerLabel } from "@/lib/order-format";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { customers, warehouses } from "@/lib/orders";
@@ -26,7 +27,7 @@ export default async function Automation() {
       name: "customer_id",
       label: "Customer",
       value: r ? String(r.customer_id) : undefined,
-      options: cs.map((c) => ({ value: c.id, label: c.name })),
+      options: cs.map((c) => ({ value: c.id, label: customerLabel(c) })),
     },
     {
       name: "priority",

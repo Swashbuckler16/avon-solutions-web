@@ -1,3 +1,4 @@
+import { customerLabel } from "@/lib/order-format";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -207,7 +208,7 @@ export default async function Dispatch({
           <select name="customer" defaultValue={customer}>
             {cs.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}
+                {customerLabel(c)}
               </option>
             ))}
           </select>

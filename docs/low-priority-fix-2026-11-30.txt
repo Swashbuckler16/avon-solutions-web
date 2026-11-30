@@ -1,0 +1,20 @@
+LOW-PRIORITY AUDIT FIX — 30 November 2026
+
+A06 from docs/functionality-audit-2026-11-30.txt is addressed.
+Customer choices now display name, business email and full stable customer ID.
+Even records sharing both name and email remain distinguishable. Option values
+remain the original IDs, and the existing customer-scoped queries are unchanged.
+
+The same formatter is used by the customer directory and the customer selectors
+for orders, dispatch, analytics, order entry/import, warehouse assignment,
+shipping rules and local integrations. No dependency or schema change was needed;
+this follows the standing Ponytail guidance to reuse a small shared formatter.
+
+Validation: production build and TypeScript passed; all HTTP acceptance checks
+passed, including customer isolation. A direct formatter assertion confirmed that
+two customers sharing name/email produce different labels through their IDs.
+git diff --check passed. No fresh visual/responsive browser audit is claimed.
+
+CodeRabbit CLI completed its uncommitted review of all eight changed code files:
+0 issues. This completion report was not part of the reviewed code diff.
+Raw service output remains ignored at .local/low-fix-2026-11-30-review.jsonl.

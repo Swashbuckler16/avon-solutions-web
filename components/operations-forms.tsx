@@ -12,7 +12,7 @@ import type {
   Parcel,
   ShippingDetails,
 } from "@/lib/orders";
-import { carriers, businessDate } from "@/lib/order-format";
+import { carriers, businessDate, customerLabel } from "@/lib/order-format";
 
 export async function operation<T>(
   action: string,
@@ -324,7 +324,7 @@ export function DirectoryEditor({
               disabled={busy}
               onClick={() => choose(entry.id)}
             >
-              <strong>{entry.name}</strong>
+              <strong>{"email" in entry ? customerLabel(entry) : entry.name}</strong>
               <span>
                 {entry.city} · {entry.active ? "Active" : "Archived"}
               </span>
@@ -395,7 +395,7 @@ export function DirectoryEditor({
                       .filter((c) => c.active)
                       .map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.name}
+                          {customerLabel(c)}
                         </option>
                       ))}
                   </select>
@@ -596,7 +596,7 @@ export function OrderEditor({
                   .filter((c) => c.active)
                   .map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name}
+                      {customerLabel(c)}
                     </option>
                   ))}
               </select>

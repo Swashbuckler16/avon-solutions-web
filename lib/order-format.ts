@@ -4,6 +4,9 @@ export const carriers = [
   "DTDC",
   "Delhivery",
 ] as const;
+export function customerLabel(customer: { id: string; name: string; email: string }) {
+  return `${customer.name} — ${customer.email} · ID: ${customer.id}`;
+}
 export const importFields = [
   "reference",
   "recipient_name",

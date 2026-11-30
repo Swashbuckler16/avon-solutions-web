@@ -1,3 +1,4 @@
+import { customerLabel } from "@/lib/order-format";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/auth-core";
@@ -88,7 +89,7 @@ export default async function Orders({
                 <option value="">All customers</option>
                 {customers(db, user).map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}
+                    {customerLabel(c)}
                   </option>
                 ))}
               </select>

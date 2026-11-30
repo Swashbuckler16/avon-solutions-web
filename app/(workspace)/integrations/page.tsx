@@ -1,3 +1,4 @@
+import { customerLabel } from "@/lib/order-format";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -24,7 +25,7 @@ export default async function Integrations() {
       name: "customer_id",
       label: "Customer",
       value: c ? String(c.customer_id) : undefined,
-      options: cs.map((x) => ({ value: x.id, label: x.name })),
+      options: cs.map((x) => ({ value: x.id, label: customerLabel(x) })),
     },
     {
       name: "active",
