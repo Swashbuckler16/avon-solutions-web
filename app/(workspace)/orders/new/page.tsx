@@ -1,15 +1,16 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/auth-core";
 import { getDb } from "@/lib/db";
 import { customers, warehouses, getOrder, InputError } from "@/lib/orders";
-import { notFound } from "next/navigation";
 import { PageHeading } from "@/components/ui";
-import { OrderEditor } from "@/components/operations-forms";
+import { CreateOrderWorkspace } from "@/components/create-order-tabs";
+
 export default async function NewOrder({
   searchParams,
 }: {
-  searchParams: Promise<{ clone?: string }>;
+  searchParams: Promise<{ clone?: string; mode?: string }>;
 }) {
   const user = await requireUser(),
     db = getDb();
@@ -30,20 +31,36 @@ export default async function NewOrder({
     if (error instanceof InputError && error.status === 404) notFound();
     throw error;
   }
+  const mappings = db
+    .prepare(
+      "SELECT name,mapping FROM import_mappings WHERE user_id=? ORDER BY name",
+    )
+    .all(user.id)
+    .map((r) => ({
+      name: String(r.name),
+      mapping: JSON.parse(String(r.mapping)),
+    }));
+  const initialMode = params.mode === "bulk" && !source ? "bulk" : "single";
   return (
     <>
       <PageHeading
-        eyebrow="ORDERS"
-        title={source ? "Clone order" : "Create order"}
+        eyebrow="FULFILLMENT · ORDERS"
+        title={source ? "Clone order" : "Create New Order"}
         description={
           source
-            ? "A new reference creates a separate order. No shipment or booking is copied."
-            : "Customer, recipient, products and parcels—all in one place."
+            ? "A new reference creates a separate order with a fresh parcel reference. No shipment or waybill is copied."
+            : "Create and submit a single order manually or upload multiple orders in bulk using the Excel template."
         }
-      />
-      <OrderEditor
+      >
+        <Link className="button button-secondary" href="/orders">
+          Back to orders
+        </Link>
+      </PageHeading>
+      <CreateOrderWorkspace
+        initialMode={initialMode}
         customers={customers(db, user)}
         warehouses={warehouses(db, user)}
+        mappings={mappings}
         order={source}
         clone={!!source}
       />

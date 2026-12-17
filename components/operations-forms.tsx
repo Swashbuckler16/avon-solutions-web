@@ -520,10 +520,23 @@ export function OrderEditor({
     existing = order?.details as OrderData | undefined;
   const [value, setValue] = useState<OrderData>(() =>
     existing?.items
-      ? { ...existing, reference: clone ? "" : existing.reference }
+      ? {
+          ...existing,
+          reference: clone ? "" : existing.reference,
+          parcel_reference: clone ? "" : order?.parcel_reference || "",
+          external_awb: clone ? "" : existing.external_awb,
+          ewaybill_no: clone ? "" : existing.ewaybill_no,
+          ewaybill_date: clone ? "" : existing.ewaybill_date,
+        }
       : {
           reference: "",
-          customer_id: customers[0]?.id || "",
+          parcel_reference: "",
+          store_name: "",
+          shipment_type: "parcel",
+          ewaybill_no: "",
+          ewaybill_date: "",
+          external_awb: "",
+          customer_id: customers.find((c) => c.active)?.id || "",
           warehouse_id: "",
           payment_mode: "prepaid",
           recipient: emptyAddress,
@@ -536,6 +549,7 @@ export function OrderEditor({
         },
   );
   const [busy, setBusy] = useState(false),
+    [generating, setGenerating] = useState(false),
     [error, setError] = useState("");
   const set = (key: keyof OrderData, v: unknown) =>
     setValue((old) => ({ ...old, [key]: v }));
@@ -577,6 +591,13 @@ export function OrderEditor({
               value={value.reference}
               onChange={(v) => set("reference", v)}
               maxLength={60}
+            />
+            <Field
+              label="Parcel reference (auto-generated if blank)"
+              value={value.parcel_reference || ""}
+              onChange={(v) => set("parcel_reference", v)}
+              maxLength={60}
+              required={false}
             />
             <label className="op-field">
               Customer *
@@ -630,10 +651,59 @@ export function OrderEditor({
                 <option value="cod">Cash on delivery</option>
               </select>
             </label>
+            <label className="op-field">
+              Shipment type
+              <select
+                value={value.shipment_type || "parcel"}
+                onChange={(e) => set("shipment_type", e.target.value)}
+              >
+                <option value="parcel">Parcel</option>
+                <option value="document">Document</option>
+              </select>
+            </label>
+            <Field
+              label="Store / channel name"
+              value={value.store_name || ""}
+              onChange={(v) => set("store_name", v)}
+              maxLength={80}
+              required={false}
+            />
           </div>
-          <Link className="text-link" href="/warehouses">
-            Manage pickup locations →
-          </Link>
+          <div className="op-actions">
+            {(!order || clone) && (
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={busy || generating || !value.customer_id}
+                onClick={async () => {
+                  setGenerating(true);
+                  setError("");
+                  try {
+                    const generated = await operation<{
+                      reference: string;
+                      parcel_reference: string;
+                    }>("order_numbers", { customer_id: value.customer_id });
+                    setValue((old) => ({
+                      ...old,
+                      reference: generated.reference,
+                      parcel_reference: generated.parcel_reference,
+                    }));
+                  } catch (e) {
+                    setError((e as Error).message);
+                  } finally {
+                    setGenerating(false);
+                  }
+                }}
+              >
+                {generating
+                  ? "Generating…"
+                  : "Auto-generate unique Order & Parcel Ref"}
+              </button>
+            )}
+            <Link className="text-link" href="/warehouses">
+              Manage pickup locations →
+            </Link>
+          </div>
         </section>
         <section className="card op-panel">
           <h2>2. Deliver to</h2>
@@ -648,6 +718,27 @@ export function OrderEditor({
             value={value.recipient}
             onChange={(v) => set("recipient", v)}
           />
+          <div className="op-grid">
+            <Field
+              label="Recipient company"
+              value={value.recipient.company || ""}
+              onChange={(v) =>
+                set("recipient", { ...value.recipient, company: v })
+              }
+              maxLength={120}
+              required={false}
+            />
+            <Field
+              label="Recipient email"
+              value={value.recipient.email || ""}
+              onChange={(v) =>
+                set("recipient", { ...value.recipient, email: v })
+              }
+              type="email"
+              maxLength={160}
+              required={false}
+            />
+          </div>
         </section>
         <section className="card op-panel">
           <h2>3. Products & invoice</h2>
@@ -734,6 +825,20 @@ export function OrderEditor({
               onChange={(v) => set("invoice_date", v)}
               type="date"
             />
+            <Field
+              label="E-Waybill number"
+              value={value.ewaybill_no || ""}
+              onChange={(v) => set("ewaybill_no", v)}
+              maxLength={40}
+              required={false}
+            />
+            <Field
+              label="E-Waybill date"
+              value={value.ewaybill_date || ""}
+              onChange={(v) => set("ewaybill_date", v)}
+              type="date"
+              required={false}
+            />
           </div>
           <p className="order-total">
             Order total:{" "}
@@ -782,6 +887,36 @@ export function OrderEditor({
                   />
                 ))}
               </div>
+              <div className="op-grid">
+                <Field
+                  label="Box number"
+                  value={p.box_no || ""}
+                  onChange={(v) =>
+                    set(
+                      "packages",
+                      value.packages.map((item, i) =>
+                        i === index ? { ...item, box_no: v } : item,
+                      ),
+                    )
+                  }
+                  maxLength={40}
+                  required={false}
+                />
+                <Field
+                  label="Box type"
+                  value={p.box_type || ""}
+                  onChange={(v) =>
+                    set(
+                      "packages",
+                      value.packages.map((item, i) =>
+                        i === index ? { ...item, box_type: v } : item,
+                      ),
+                    )
+                  }
+                  maxLength={40}
+                  required={false}
+                />
+              </div>
               {value.packages.length > 1 && (
                 <button
                   type="button"
@@ -808,17 +943,26 @@ export function OrderEditor({
           >
             + Add package
           </button>
-          <label className="op-field">
-            Preferred carrier
-            <select
-              value={value.carrier}
-              onChange={(e) => set("carrier", e.target.value)}
-            >
-              {carriers.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </label>
+          <div className="op-grid">
+            <label className="op-field">
+              Preferred carrier
+              <select
+                value={value.carrier}
+                onChange={(e) => set("carrier", e.target.value)}
+              >
+                {carriers.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </label>
+            <Field
+              label="Pre-assigned tracking no / AWB (optional)"
+              value={value.external_awb || ""}
+              onChange={(v) => set("external_awb", v)}
+              maxLength={60}
+              required={false}
+            />
+          </div>
           <p className="notice">
             Preference only. Simulated services are available from Create
             shipment; live services remain disconnected.

@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { Badge } from "./ui";
 import { visibleOrderSelection } from "@/lib/order-format";
 import { operation } from "./operations-forms";
+import { GenerateWaybillButton } from "./shipping-controls";
 export type OrderRow = {
   id: string;
   reference: string;
+  parcel_reference: string;
   customer: string;
   destination: string;
   status: string;
@@ -17,6 +19,10 @@ export type OrderRow = {
   warehouse: string;
   revision: number;
   synthetic: number;
+  shipment_id: string | null;
+  awb: string | null;
+  shipment_status: string | null;
+  shipment_carrier: string | null;
 };
 type Result = { id: string; status: string; message: string };
 export function OrderList({
@@ -37,6 +43,8 @@ export function OrderList({
   const visibleSelected = visibleOrderSelection(rows, selected);
   const confirmationKey = JSON.stringify([action, note, visibleSelected]);
   const columns = [
+    ["parcel_reference", "Parcel Ref"],
+    ["awb", "Tracking No / Waybill"],
     ["customer", "Customer"],
     ["destination", "Destination"],
     ["warehouse", "Pickup"],
@@ -200,19 +208,52 @@ export function OrderList({
                   .filter(([key]) => !hidden.includes(key))
                   .map(([key]) => (
                     <td key={key}>
-                      {key === "amount_paise"
-                        ? (row[key] / 100).toLocaleString("en-IN", {
-                            style: "currency",
-                            currency: "INR",
-                          })
-                        : row[key]}
+                      {key === "amount_paise" ? (
+                        (row[key] / 100).toLocaleString("en-IN", {
+                          style: "currency",
+                          currency: "INR",
+                        })
+                      ) : key === "parcel_reference" ? (
+                        row.parcel_reference || <span className="muted">—</span>
+                      ) : key === "awb" ? (
+                        row.shipment_id && row.awb ? (
+                          <span className="tracking-cell">
+                            <Link
+                              className="order-reference"
+                              href={`/shipments/${row.shipment_id}`}
+                            >
+                              {row.awb}
+                            </Link>
+                            <Link
+                              className="text-link waybill-link"
+                              href={`/shipments/${row.shipment_id}/documents?type=waybill`}
+                            >
+                              Waybill
+                            </Link>
+                          </span>
+                        ) : row.awb ? (
+                          <span>{row.awb}</span>
+                        ) : editable &&
+                          row.status === "new" &&
+                          !row.synthetic ? (
+                          <GenerateWaybillButton
+                            orderId={row.id}
+                            compact
+                            openWaybill={false}
+                          />
+                        ) : (
+                          <span className="muted">Not generated</span>
+                        )
+                      ) : (
+                        row[key]
+                      )}
                     </td>
                   ))}
               </tr>
             ))}
             {!rows.length && (
               <tr>
-                <td colSpan={9}>
+                <td colSpan={11}>
                   <div className="empty-state">
                     <h3>No orders match</h3>
                     <p>Adjust your filters or create an order.</p>

@@ -28,6 +28,7 @@ export type ShippingSnapshot = {
   recipient: Address;
   total_paise: number;
   reference: string;
+  parcel_reference?: string;
   customer: string;
   direction: "forward" | "reverse";
 };
@@ -184,6 +185,7 @@ export function quoteShipment(
       recipient_country: parentId ? "IN" : data.shipping?.country || "IN",
       total_paise: total,
       reference: order.reference,
+      parcel_reference: order.parcel_reference || "",
       customer: order.customer,
       direction: parentId ? "reverse" : "forward",
     };
@@ -410,6 +412,76 @@ export function bookShipment(
           id,
           message: "Simulated shipment booked. No real pickup or charge.",
         };
+  });
+}
+export function generateWaybill(
+  db: DatabaseSync,
+  user: User,
+  input: unknown,
+  now = Date.now(),
+) {
+  writable(user);
+  const v = record(input),
+    orderId = text(v.order_id, "Order ID"),
+    suppliedKey = v.request_key
+      ? text(v.request_key, "Request key", 80)
+      : null;
+  return transaction(db, () => {
+    const order = getOrder(db, user, orderId);
+    const key =
+      suppliedKey ||
+      `wb_${orderId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)}_r${order.revision}`;
+    const existing = db
+      .prepare(
+        "SELECT id,awb,carrier,service FROM shipments WHERE order_id=? AND direction='forward' AND status<>'cancelled' ORDER BY created_at DESC,id DESC LIMIT 1",
+      )
+      .get(orderId) as
+      | { id: string; awb: string | null; carrier: string; service: string }
+      | undefined;
+    if (existing) {
+      return {
+        state: "booked" as const,
+        id: existing.id,
+        awb: existing.awb || "",
+        carrier: existing.carrier,
+        service: existing.service,
+        reference: order.reference,
+        parcel_reference: order.parcel_reference || "",
+        message: "Existing simulated waybill ready.",
+      };
+    }
+    const quoted = quoteShipment(db, user, { order_id: orderId }, now);
+    const available = quoted.quotes.filter((q) => q.available && q.id);
+    if (!available.length)
+      throw new InputError(
+        "No simulated service is available for this order's route or weight.",
+        409,
+      );
+    const preferredCarrier = quoted.snapshot.order.carrier;
+    const chosen =
+      available.find((q) => q.carrier === preferredCarrier) ||
+      [...available].sort(
+        (a, b) =>
+          a.price_paise - b.price_paise || a.carrier.localeCompare(b.carrier),
+      )[0];
+    const booked = bookShipment(
+      db,
+      user,
+      { quote_id: chosen.id, request_key: key, scenario: "success" },
+      now,
+    );
+    const created = getShipment(db, user, booked.id!);
+    return {
+      state: "booked" as const,
+      id: created.id,
+      awb: created.awb || "",
+      carrier: created.carrier,
+      service: created.service,
+      reference: order.reference,
+      parcel_reference: order.parcel_reference || "",
+      message:
+        "Simulated waybill generated with unique tracking number. No real pickup or charge.",
+    };
   });
 }
 export function cancelShipment(db: DatabaseSync, user: User, input: unknown) {

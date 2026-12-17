@@ -4,7 +4,8 @@ import { can } from "@/lib/auth-core";
 import { getDb } from "@/lib/db";
 import { customers, warehouses } from "@/lib/orders";
 import { PageHeading } from "@/components/ui";
-import { OrderImport } from "@/components/order-import";
+import { CreateOrderWorkspace } from "@/components/create-order-tabs";
+
 export default async function Import() {
   const user = await requireUser(),
     db = getDb();
@@ -22,15 +23,16 @@ export default async function Import() {
   return (
     <>
       <PageHeading
-        eyebrow="BULK ORDER INTAKE"
-        title="Import with confidence."
-        description="Map your columns, check every row, then save the valid orders."
+        eyebrow="FULFILLMENT · ORDERS"
+        title="Create New Order"
+        description="Create and submit a single order manually or upload multiple orders in bulk using the Excel template."
       >
         <Link className="button button-secondary" href="/orders">
           Back to orders
         </Link>
       </PageHeading>
-      <OrderImport
+      <CreateOrderWorkspace
+        initialMode="bulk"
         customers={customers(db, user)}
         warehouses={warehouses(db, user)}
         mappings={mappings}

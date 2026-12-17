@@ -505,6 +505,57 @@ export function ProofUpload({ shipmentId }: { shipmentId: string }) {
     </form>
   );
 }
+export function GenerateWaybillButton({
+  orderId,
+  compact = false,
+  openWaybill = true,
+}: {
+  orderId: string;
+  compact?: boolean;
+  openWaybill?: boolean;
+}) {
+  const router = useRouter(),
+    lock = useRef(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  return (
+    <span className="waybill-action-wrap">
+      <button
+        type="button"
+        className={compact ? "text-link waybill-inline-btn" : "button"}
+        disabled={busy}
+        onClick={async () => {
+          if (lock.current) return;
+          lock.current = true;
+          setBusy(true);
+          setError("");
+          try {
+            const result = await operation<{ id: string; awb: string }>(
+              "waybill_generate",
+              { order_id: orderId },
+            );
+            if (openWaybill) {
+              router.push(`/shipments/${result.id}/documents?type=waybill`);
+            }
+            router.refresh();
+          } catch (e) {
+            setError((e as Error).message);
+          } finally {
+            lock.current = false;
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? "Generating…" : compact ? "Generate waybill" : "Generate waybill (1-click)"}
+      </button>
+      {error && (
+        <small role="alert" className="waybill-inline-error">
+          {error}
+        </small>
+      )}
+    </span>
+  );
+}
 export function PrintDocument() {
   return (
     <button

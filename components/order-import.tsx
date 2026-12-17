@@ -2,9 +2,19 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { Upload, Download, SlidersHorizontal, Trash2, Info } from "lucide-react";
 import type { Customer, Warehouse } from "@/lib/orders";
-import { csv, importFields, businessDate, customerLabel } from "@/lib/order-format";
+import {
+  csv,
+  importFields,
+  extendedImportFields,
+  bulkExcelPresetMapping,
+  compactCsvPresetMapping,
+  businessDate,
+  customerLabel,
+} from "@/lib/order-format";
 import { operation } from "./operations-forms";
+
 type Result = {
   row: number;
   reference: string;
@@ -12,6 +22,13 @@ type Result = {
   message: string;
   id?: string;
 };
+
+const PRESET_EXCEL = "__preset_excel__";
+const PRESET_COMPACT = "__preset_compact__";
+const extraFields = extendedImportFields.filter(
+  (f) => !(importFields as readonly string[]).includes(f),
+);
+
 function download(name: string, content: string) {
   const url = URL.createObjectURL(
     new Blob([content], { type: "text/csv;charset=utf-8" }),
@@ -22,6 +39,47 @@ function download(name: string, content: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+function resolvePreset(
+  preset: Record<string, string>,
+  names: string[],
+  compactFallback = false,
+) {
+  if (!names.length) return { ...preset };
+  if (compactFallback) {
+    return Object.fromEntries(
+      importFields.map((f) => [
+        f,
+        names.find((n) => n.toLowerCase().replaceAll(" ", "_") === f) || "",
+      ]),
+    );
+  }
+  const resolved: Record<string, string> = {};
+  for (const [field, col] of Object.entries(preset)) {
+    resolved[field] =
+      names.find((n) => n.toLowerCase() === col.toLowerCase()) || "";
+  }
+  return resolved;
+}
+
+function presetForHeaders(names: string[]) {
+  const lower = new Set(names.map((n) => n.toLowerCase()));
+  if (
+    lower.has("order id") &&
+    lower.has("product name") &&
+    lower.has("receiver first name")
+  ) {
+    return {
+      template: PRESET_EXCEL,
+      mapping: resolvePreset(bulkExcelPresetMapping, names),
+    };
+  }
+  return {
+    template: PRESET_COMPACT,
+    mapping: resolvePreset(compactCsvPresetMapping, names, true),
+  };
+}
+
 export function OrderImport({
   customers,
   warehouses,
@@ -32,66 +90,187 @@ export function OrderImport({
   mappings: { name: string; mapping: Record<string, string> }[];
 }) {
   const router = useRouter();
-  const [customer, setCustomer] = useState(customers[0]?.id || ""),
+  const [customer, setCustomer] = useState(
+      customers.find((c) => c.active)?.id || "",
+    ),
     [warehouse, setWarehouse] = useState(""),
+    [selectedTemplate, setSelectedTemplate] = useState(PRESET_EXCEL),
+    [groupByOrder, setGroupByOrder] = useState(true),
+    [mapperOpen, setMapperOpen] = useState(false),
+    [fileName, setFileName] = useState(""),
     [headers, setHeaders] = useState<string[]>([]),
     [rows, setRows] = useState<Record<string, string>[]>([]),
-    [mapping, setMapping] = useState<Record<string, string>>({}),
+    [mapping, setMapping] = useState<Record<string, string>>({
+      ...bulkExcelPresetMapping,
+    }),
     [name, setName] = useState(""),
     [results, setResults] = useState<Result[]>([]),
     [preview, setPreview] = useState(false),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
+
   const reset = () => {
     setPreview(false);
     setResults([]);
   };
+
+  function applyTemplateChoice(value: string) {
+    setSelectedTemplate(value);
+    reset();
+    if (value === PRESET_EXCEL) {
+      setMapping(resolvePreset(bulkExcelPresetMapping, headers));
+      setGroupByOrder(true);
+    } else if (value === PRESET_COMPACT) {
+      setMapping(resolvePreset(compactCsvPresetMapping, headers, true));
+      setGroupByOrder(false);
+    } else {
+      const saved = mappings.find((m) => m.name === value);
+      if (saved) setMapping({ ...saved.mapping });
+    }
+  }
+
+  function buildChunks() {
+    const chunks: { start: number; items: Record<string, string>[] }[] = [];
+    const refCol = mapping.reference;
+    const refOf = (i: number) =>
+      String(rows[i]?.[refCol] ?? "")
+        .trim()
+        .toLowerCase();
+    let start = 0;
+    while (start < rows.length) {
+      let end = Math.min(start + 250, rows.length);
+      if (groupByOrder && refCol && end < rows.length) {
+        const boundaryRef = refOf(end - 1);
+        if (boundaryRef && refOf(end) === boundaryRef) {
+          let adjusted = end;
+          while (adjusted > start && refOf(adjusted - 1) === boundaryRef) {
+            adjusted--;
+          }
+          if (adjusted > start) {
+            end = adjusted;
+          } else {
+            while (end < rows.length && refOf(end) === boundaryRef) end++;
+            if (end - start > 500)
+              throw new Error(
+                "One order reference spans more than 500 rows; split the order first.",
+              );
+          }
+        }
+      }
+      chunks.push({ start, items: rows.slice(start, end) });
+      start = end;
+    }
+    return chunks;
+  }
+
   async function submitRows(commit: boolean) {
     const combined: Result[] = [],
-      seen = new Set<string>();
-    for (let start = 0; start < rows.length; start += 250) {
+      seen = new Set<string>(),
+      chunks = buildChunks();
+    for (const chunk of chunks) {
       setMessage(
-        `${commit ? "Importing" : "Validating"} rows ${start + 1}–${Math.min(start + 250, rows.length)} of ${rows.length}…`,
+        `${commit ? "Importing" : "Validating"} rows ${chunk.start + 1}–${chunk.start + chunk.items.length} of ${rows.length}…`,
       );
       const batch = await operation<Result[]>(commit ? "import" : "preview", {
-        rows: rows.slice(start, start + 250),
+        rows: chunk.items,
         mapping,
         customer_id: customer,
         warehouse_id: warehouse,
+        group_by_order: groupByOrder,
       });
       for (const r of batch) {
-        const key = r.reference.toLowerCase();
+        const key = r.reference.trim().toLowerCase();
+        const crossBatchDup =
+          !commit && !groupByOrder && Boolean(key) && seen.has(key);
         combined.push({
           ...r,
-          row: r.row + start,
-          ...(!commit && seen.has(key)
+          row: r.row + chunk.start,
+          ...(crossBatchDup
             ? {
                 status: "error",
                 message: "Duplicate reference within this file.",
               }
             : {}),
         });
-        seen.add(key);
+        if (key) seen.add(key);
       }
       setResults([...combined]);
     }
     return combined;
   }
+
   return (
     <>
       <section className="card op-panel">
-        <h2>1. Choose destination workspace & file</h2>
-        <p>
-          One row = one order, one product and one package. Add more
-          products/packages in the order editor after import. CSV, TSV or XLSX
-          (first sheet), up to 5 MB and 5,000 orders, processed in batches of
-          250. Completed batches remain saved if a later request fails; retry
-          safely skips existing references. Use YYYY-MM-DD invoice dates and
-          text cells for phone/PIN/HSN codes.
-        </p>
+        <div className="bulk-header">
+          <div>
+            <h2>Upload Excel File</h2>
+            <p className="muted">
+              Upload your order Excel or CSV file to create multiple orders at
+              once. Supports the 71-column bulk order template and custom column
+              mappings.
+            </p>
+          </div>
+          <div className="op-actions">
+            <a
+              className="button button-secondary"
+              href="/api/orders/template"
+              download="avon-bulk-order-template.xlsx"
+            >
+              <Download size={16} />
+              Download Excel Template (.xlsx)
+            </a>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() =>
+                download(
+                  "avon-import-template.csv",
+                  csv([
+                    Array.from(importFields),
+                    [
+                      "SHOP-1001",
+                      "Sample Recipient",
+                      "9999999999",
+                      "12 Sample Street",
+                      "Chennai",
+                      "Tamil Nadu",
+                      "600001",
+                      "Cotton shirt",
+                      "SHIRT-01",
+                      "6109",
+                      "2",
+                      "499.50",
+                      "0.5",
+                      "20",
+                      "15",
+                      "10",
+                      "INV-1001",
+                      businessDate(),
+                      "prepaid",
+                      "DTDC",
+                    ],
+                  ]),
+                )
+              }
+            >
+              Compact CSV
+            </button>
+            <button
+              type="button"
+              className="button"
+              onClick={() => setMapperOpen((open) => !open)}
+              aria-expanded={mapperOpen}
+            >
+              <SlidersHorizontal size={16} />
+              Manage Mapper
+            </button>
+          </div>
+        </div>
+
         <div className="op-grid">
           <label className="op-field">
-            Customer
+            Customer *
             <select
               disabled={busy}
               value={customer}
@@ -112,7 +291,7 @@ export function OrderImport({
             </select>
           </label>
           <label className="op-field">
-            Pickup location
+            Pickup location *
             <select
               disabled={busy}
               value={warehouse}
@@ -126,182 +305,279 @@ export function OrderImport({
                 .filter((w) => w.active && w.customer_id === customer)
                 .map((w) => (
                   <option key={w.id} value={w.id}>
-                    {w.name}
+                    {w.name} · {w.code}
                   </option>
                 ))}
             </select>
           </label>
         </div>
-        <label className="op-field">
-          Import file
-          <input
-            disabled={busy}
-            type="file"
-            accept=".csv,.tsv,.xlsx"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              reset();
-              setRows([]);
-              setHeaders([]);
-              setMessage("");
-              if (!file) return;
-              setBusy(true);
-              try {
-                if (file.size > 5_000_000)
-                  throw new Error(
-                    "File exceeds 5 MB. Split it into smaller files.",
-                  );
-                let table: unknown[][];
-                if (file.name.toLowerCase().endsWith(".xlsx")) {
-                  const { readSheet } = await import("read-excel-file/browser");
-                  table = await readSheet(file);
-                } else if (/\.(csv|tsv)$/i.test(file.name)) {
-                  const { parse } = await import("csv-parse/browser/esm/sync");
-                  table = parse(await file.text(), {
-                    bom: true,
-                    skip_empty_lines: true,
-                    delimiter: /\.tsv$/i.test(file.name) ? "\t" : ",",
-                    max_record_size: 20000,
-                  });
-                } else throw new Error("Choose CSV, TSV or XLSX.");
-                if (table.length < 2 || table.length > 5001)
-                  throw new Error(
-                    "File must contain a header and 1–5,000 data rows.",
-                  );
-                const names = table[0].map((x) => String(x ?? "").trim());
-                if (
-                  names.length > 40 ||
-                  names.some((n) => !n || n.length > 200) ||
-                  new Set(names).size !== names.length
-                )
-                  throw new Error(
-                    "Use 1–40 unique, non-empty column headings.",
-                  );
-                const parsed = table.slice(1).map((row) => {
-                  if (row.length > names.length)
-                    throw new Error("A row has more cells than the header.");
-                  return Object.fromEntries(
-                    names.map((h, i) => [
-                      h,
-                      row[i] instanceof Date
-                        ? row[i].toISOString().slice(0, 10)
-                        : String(row[i] ?? ""),
-                    ]),
-                  );
-                });
-                setHeaders(names);
-                setRows(parsed);
-                setMapping(
-                  Object.fromEntries(
-                    importFields.map((f) => [
-                      f,
-                      names.find(
-                        (n) => n.toLowerCase().replaceAll(" ", "_") === f,
-                      ) || "",
-                    ]),
-                  ),
-                );
-              } catch (error) {
-                setMessage((error as Error).message);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          />
-        </label>
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={() =>
-            download(
-              "avon-import-template.csv",
-              csv([
-                Array.from(importFields),
-                [
-                  "SHOP-1001",
-                  "Sample Recipient",
-                  "9999999999",
-                  "12 Sample Street",
-                  "Chennai",
-                  "Tamil Nadu",
-                  "600001",
-                  "Cotton shirt",
-                  "SHIRT-01",
-                  "6109",
-                  "2",
-                  "499.50",
-                  "0.5",
-                  "20",
-                  "15",
-                  "10",
-                  "INV-1001",
-                  businessDate(),
-                  "prepaid",
-                  "DTDC",
-                ],
-              ]),
-            )
-          }
-        >
-          Download CSV template
-        </button>
-      </section>
-      {rows.length > 0 && (
-        <section className="card op-panel">
-          <h2>2. Map columns</h2>
-          <p>
-            {rows.length} rows loaded. SKU, HSN and carrier are optional. All
-            other fields must be mapped.
-          </p>
-          <div className="op-grid">
+
+        <div className="bulk-upload-grid">
+          <div className="bulk-drop-panel">
             <label className="op-field">
-              Load saved mapping
+              Select Mapped Template
               <select
                 disabled={busy}
-                defaultValue=""
-                onChange={(e) => {
-                  const saved = mappings.find((m) => m.name === e.target.value);
-                  if (saved) {
-                    setMapping(saved.mapping);
-                    reset();
-                  }
-                }}
+                value={selectedTemplate}
+                onChange={(e) => applyTemplateChoice(e.target.value)}
               >
-                <option value="">Choose mapping</option>
+                <option value={PRESET_EXCEL}>
+                  Avon / eShipz Bulk Excel Template (71 columns)
+                </option>
+                <option value={PRESET_COMPACT}>
+                  Avon Compact CSV Template (20 columns)
+                </option>
                 {mappings.map((m) => (
-                  <option key={m.name}>{m.name}</option>
+                  <option key={m.name} value={m.name}>
+                    Saved: {m.name}
+                  </option>
                 ))}
               </select>
             </label>
+
+            <label className="upload-dropzone">
+              <Upload size={22} />
+              <strong>
+                {fileName ? `Loaded: ${fileName}` : "Upload Excel File"}
+              </strong>
+              <span className="muted">
+                Choose .xlsx, .csv, or .tsv (up to 5 MB / 5,000 rows)
+              </span>
+              <input
+                disabled={busy}
+                type="file"
+                accept=".csv,.tsv,.xlsx"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  reset();
+                  setRows([]);
+                  setHeaders([]);
+                  setFileName("");
+                  setMessage("");
+                  if (!file) return;
+                  setBusy(true);
+                  try {
+                    if (file.size > 5_000_000)
+                      throw new Error(
+                        "File exceeds 5 MB. Split it into smaller files.",
+                      );
+                    let table: unknown[][];
+                    if (file.name.toLowerCase().endsWith(".xlsx")) {
+                      const { readSheet } = await import(
+                        "read-excel-file/browser"
+                      );
+                      table = await readSheet(file);
+                    } else if (/\.(csv|tsv)$/i.test(file.name)) {
+                      const { parse } = await import(
+                        "csv-parse/browser/esm/sync"
+                      );
+                      table = parse(await file.text(), {
+                        bom: true,
+                        skip_empty_lines: true,
+                        delimiter: /\.tsv$/i.test(file.name) ? "\t" : ",",
+                        max_record_size: 40000,
+                      });
+                    } else throw new Error("Choose CSV, TSV or XLSX.");
+                    if (table.length < 2 || table.length > 5001)
+                      throw new Error(
+                        "File must contain a header and 1–5,000 data rows.",
+                      );
+                    const names = table[0].map((x) => String(x ?? "").trim());
+                    if (
+                      names.length > 100 ||
+                      names.some((n) => !n || n.length > 200) ||
+                      new Set(names).size !== names.length
+                    )
+                      throw new Error(
+                        "Use 1–100 unique, non-empty column headings.",
+                      );
+                    const parsed = table.slice(1).map((row) => {
+                      if (row.length > names.length)
+                        throw new Error(
+                          "A row has more cells than the header.",
+                        );
+                      return Object.fromEntries(
+                        names.map((h, i) => [
+                          h,
+                          row[i] instanceof Date
+                            ? row[i].toISOString().slice(0, 10)
+                            : String(row[i] ?? ""),
+                        ]),
+                      );
+                    });
+                    setFileName(file.name);
+                    setHeaders(names);
+                    setRows(parsed);
+                    if (
+                      selectedTemplate === PRESET_EXCEL ||
+                      selectedTemplate === PRESET_COMPACT
+                    ) {
+                      const detected = presetForHeaders(names);
+                      setSelectedTemplate(detected.template);
+                      setMapping(detected.mapping);
+                      setGroupByOrder(detected.template === PRESET_EXCEL);
+                    }
+                    setMessage(
+                      `Loaded ${parsed.length} rows from ${file.name}. Review mapping and click Validate import.`,
+                    );
+                  } catch (error) {
+                    setMessage((error as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+            </label>
+
+            <label className="check-label">
+              <input
+                type="checkbox"
+                checked={groupByOrder}
+                disabled={busy}
+                onChange={(e) => {
+                  setGroupByOrder(e.target.checked);
+                  reset();
+                }}
+              />
+              Combine rows sharing the same Order ID into one multi-item order
+            </label>
+          </div>
+
+          <aside className="bulk-instructions">
+            <h3>
+              <Info size={16} /> Instructions
+            </h3>
+            <ul>
+              <li>Maximum 5,000 rows per file (up to 5 MB, processed in batches of 250).</li>
+              <li>
+                Use the provided Excel template (`.xlsx`) to ensure all required
+                fields and headers match cleanly.
+              </li>
+              <li>Do not modify or duplicate column names in the first row.</li>
+              <li>
+                Every order requires a unique Order ID (per customer); Parcel
+                Reference No is auto-generated uniquely if left blank.
+              </li>
+              <li>
+                Weight units (`kg`, `g`, `lb`), dimension units (`cm`, `mm`,
+                `in`), `Is COD Order` (`TRUE`/`FALSE`), and ISO country codes
+                (`IN`, `US`, `GB`) are converted automatically.
+              </li>
+              <li>
+                Existing order references are skipped safely and never
+                overwritten on retry.
+              </li>
+            </ul>
+          </aside>
+        </div>
+
+        {mapperOpen && (
+          <div className="mapper-drawer">
+            <h3>Manage Saved Mappers</h3>
+            <p className="muted">
+              Saved templates belong privately to your account and let you reuse
+              custom client spreadsheet layouts.
+            </p>
+            {mappings.length > 0 ? (
+              <ul className="mapper-list">
+                {mappings.map((m) => (
+                  <li key={m.name}>
+                    <span>
+                      <strong>{m.name}</strong> ·{" "}
+                      {Object.values(m.mapping).filter(Boolean).length} mapped
+                      columns
+                    </span>
+                    <div className="op-actions">
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        disabled={busy}
+                        onClick={() => {
+                          applyTemplateChoice(m.name);
+                          setMessage(`Loaded saved mapper "${m.name}".`);
+                        }}
+                      >
+                        Use template
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          try {
+                            await operation("mapping_delete", { name: m.name });
+                            if (selectedTemplate === m.name)
+                              applyTemplateChoice(PRESET_EXCEL);
+                            setMessage(`Deleted saved mapper "${m.name}".`);
+                            router.refresh();
+                          } catch (error) {
+                            setMessage((error as Error).message);
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                      >
+                        <Trash2 size={15} /> Delete
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">
+                No custom mappers saved yet. Upload a spreadsheet below and save
+                its mapping to create one.
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+
+      {rows.length > 0 && (
+        <section className="card op-panel">
+          <h2>2. Review column mapping</h2>
+          <p className="muted">
+            {rows.length} rows loaded ({headers.length} columns). Core order
+            fields are shown below; optional 71-column Excel fields are under
+            Advanced fields.
+          </p>
+          <div className="op-grid">
             <label className="op-field">
-              Mapping name
+              Save current mapping as
               <input
                 maxLength={60}
                 value={name}
+                placeholder="e.g. Client ERP Sheet"
                 disabled={busy}
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
-            <button
-              className="button button-secondary"
-              disabled={busy || !name.trim()}
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  await operation("mapping", { name, mapping });
-                  setMessage("Mapping saved for your account.");
-                  router.refresh();
-                } catch (error) {
-                  setMessage((error as Error).message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              Save mapping
-            </button>
+            <div className="op-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={busy || !name.trim()}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await operation("mapping", { name, mapping });
+                    setSelectedTemplate(name.trim());
+                    setMessage("Mapping saved for your account.");
+                    router.refresh();
+                  } catch (error) {
+                    setMessage((error as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Save mapping
+              </button>
+            </div>
           </div>
+
           <div className="op-grid three">
             {importFields.map((field) => (
               <label className="op-field" key={field}>
@@ -322,6 +598,34 @@ export function OrderImport({
               </label>
             ))}
           </div>
+
+          <details>
+            <summary>
+              Advanced 71-column Excel fields (Parcel Ref, E-Waybill, UOM, Box
+              No, International, AWB)
+            </summary>
+            <div className="op-grid three">
+              {extraFields.map((field) => (
+                <label className="op-field" key={field}>
+                  {field.replaceAll("_", " ")}
+                  <select
+                    value={mapping[field] || ""}
+                    disabled={busy}
+                    onChange={(e) => {
+                      setMapping({ ...mapping, [field]: e.target.value });
+                      reset();
+                    }}
+                  >
+                    <option value="">Not mapped</option>
+                    {headers.map((h) => (
+                      <option key={h}>{h}</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+          </details>
+
           <h3>First-row preview</h3>
           <div className="table-scroll">
             <table>
@@ -342,6 +646,7 @@ export function OrderImport({
             </table>
           </div>
           <button
+            type="button"
             className="button"
             disabled={busy || !customer || !warehouse}
             onClick={async () => {
@@ -362,6 +667,7 @@ export function OrderImport({
           </button>
         </section>
       )}
+
       {results.length > 0 && (
         <section className="card op-panel">
           <h2>3. Review row results</h2>
@@ -373,6 +679,7 @@ export function OrderImport({
           </p>
           <div className="op-actions">
             <button
+              type="button"
               className="button"
               disabled={
                 busy || !preview || !results.some((r) => r.status === "ready")
@@ -396,6 +703,7 @@ export function OrderImport({
               Import valid rows
             </button>
             <button
+              type="button"
               className="button button-secondary"
               onClick={() =>
                 download(

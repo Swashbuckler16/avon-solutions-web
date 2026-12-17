@@ -55,7 +55,7 @@ test("migrations and seeding are repeatable; records and profile survive reopeni
           n: number;
         }
       ).n,
-      9,
+      10,
     );
     assert.throws(() =>
       db.prepare("UPDATE users SET role='superuser' WHERE id='admin'").run(),
@@ -155,7 +155,7 @@ test("dashboard metrics reconcile with records; literal search cannot broaden th
 });
 
 
-test("version 9 preserves existing orders, child records and foreign keys", async () => {
+test("version 9 and 10 preserve existing orders, child records and foreign keys", async () => {
   const directory=mkdtempSync(join(tmpdir(),"avon-migrate-"));
   const path=join(directory,"old.sqlite");
   let db=new DatabaseSync(path);
@@ -167,11 +167,11 @@ test("version 9 preserves existing orders, child records and foreign keys", asyn
     }
     await seed(db);
     if (process.platform !== "win32") chmodSync(path,0o600);
-    const before=db.prepare("SELECT * FROM orders ORDER BY id").all();
+    const before=db.prepare("SELECT id,reference,customer,destination,warehouse_id,status,payment_mode,amount_paise,created_date,synthetic,customer_id,details,revision,updated_at,creation_seq FROM orders ORDER BY id").all();
     const shipments=db.prepare("SELECT id,order_id FROM shipments ORDER BY id").all();
     db.close();
     db=openDatabase(path);
-    assert.deepEqual(db.prepare("SELECT * FROM orders ORDER BY id").all(),before);
+    assert.deepEqual(db.prepare("SELECT id,reference,customer,destination,warehouse_id,status,payment_mode,amount_paise,created_date,synthetic,customer_id,details,revision,updated_at,creation_seq FROM orders ORDER BY id").all(),before);
     assert.deepEqual(db.prepare("SELECT id,order_id FROM shipments ORDER BY id").all(),shipments);
     assert.equal(db.prepare("PRAGMA foreign_keys").get()?.foreign_keys,1);
     assert.equal(db.prepare("PRAGMA foreign_key_check").all().length,0);

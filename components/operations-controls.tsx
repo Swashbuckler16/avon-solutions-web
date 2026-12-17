@@ -145,12 +145,14 @@ export function ExceptionQueue({
   rows,
   staff,
   write,
+  initialKind = "",
 }: {
   rows: CaseRow[];
   staff: boolean;
   write: boolean;
+  initialKind?: string;
 }) {
-  const [kind, setKind] = useState(""),
+  const [kind, setKind] = useState(initialKind),
     [status, setStatus] = useState(""),
     [q, setQ] = useState(""),
     [selected, setSelected] = useState<string[]>([]);

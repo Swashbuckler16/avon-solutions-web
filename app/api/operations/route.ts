@@ -12,6 +12,7 @@ import {
   saveOrder,
   getOrder,
   changeOrder,
+  generateOrderNumbers,
   transaction,
 } from "@/lib/orders";
 import { importOrders } from "@/lib/imports";
@@ -38,6 +39,7 @@ import { saveReport, runReport, runScheduledReports } from "@/lib/reports";
 import {
   quoteShipment,
   bookShipment,
+  generateWaybill,
   reconcileBooking,
   cancelShipment,
   replayTracking,
@@ -175,6 +177,9 @@ export async function POST(request: Request) {
       case "shipping_book":
         result = bookShipment(db, user, data);
         break;
+      case "waybill_generate":
+        result = generateWaybill(db, user, data);
+        break;
       case "shipping_reconcile":
         result = reconcileBooking(db, user, data);
         break;
@@ -239,12 +244,15 @@ export async function POST(request: Request) {
       case "import":
         result = importOrders(db, user, data, true);
         break;
+      case "order_numbers":
+        result = generateOrderNumbers(db, user, data);
+        break;
       case "mapping": {
         const v = record(data),
           name = text(v.name, "Mapping name", 60),
           mapping = record(v.mapping);
         if (
-          Object.keys(mapping).length > 30 ||
+          Object.keys(mapping).length > 60 ||
           Object.values(mapping).some(
             (x) => typeof x !== "string" || x.length > 200,
           )
@@ -254,6 +262,17 @@ export async function POST(request: Request) {
           "INSERT INTO import_mappings VALUES (?,?,?) ON CONFLICT(user_id,name) DO UPDATE SET mapping=excluded.mapping",
         ).run(user.id, name, JSON.stringify(mapping));
         result = { saved: true };
+        break;
+      }
+      case "mapping_delete": {
+        const v = record(data),
+          name = text(v.name, "Mapping name", 60);
+        const deleted = db
+          .prepare("DELETE FROM import_mappings WHERE user_id=? AND name=?")
+          .run(user.id, name);
+        if (!deleted.changes)
+          throw new InputError("Mapping not found.", 404);
+        result = { deleted: true };
         break;
       }
       case "account": {

@@ -47,10 +47,10 @@ export default async function ShipmentDetail({
         {s.mode === "simulator" && (
           <>
             <Link
-              className="button button-secondary"
-              href={`/shipments/${s.id}/documents?type=label`}
+              className="button"
+              href={`/shipments/${s.id}/documents?type=waybill`}
             >
-              Print label
+              Print waybill
             </Link>
             <Link
               className="button button-secondary"
@@ -88,6 +88,12 @@ export default async function ShipmentDetail({
                   <Link href={"/orders/" + s.order_id}>{s.reference}</Link>
                 </dd>
               </div>
+              {s.snapshot.parcel_reference && (
+                <div>
+                  <dt>Parcel reference</dt>
+                  <dd>{s.snapshot.parcel_reference}</dd>
+                </div>
+              )}
               <div>
                 <dt>Simulated shipping charge</dt>
                 <dd>{formatINR(s.price_paise)}</dd>

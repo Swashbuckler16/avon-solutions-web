@@ -66,7 +66,7 @@ export default async function Orders({
             <input
               name="q"
               defaultValue={params.get("q") || ""}
-              placeholder="Reference, customer or city"
+              placeholder="Order ref, parcel ref, AWB, customer or city"
               maxLength={100}
             />
           </label>

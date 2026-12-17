@@ -16,6 +16,8 @@ export async function GET(request: Request) {
       csv([
         [
           "Reference",
+          "Parcel reference",
+          "Tracking No / AWB",
           "Customer",
           "Destination",
           "Status",
@@ -27,6 +29,8 @@ export async function GET(request: Request) {
         ],
         ...rows.map((r) => [
           r.reference,
+          r.parcel_reference || "",
+          r.awb || "",
           r.customer,
           r.destination,
           r.status,

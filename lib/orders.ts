@@ -1,6 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { can, type User } from "./auth-core.ts";
+import { businessDate, carriers } from "./order-format.ts";
 
 export class InputError extends Error {
   status: number;
@@ -9,7 +10,6 @@ export class InputError extends Error {
     this.status = status;
   }
 }
-import { carriers } from "./order-format.ts";
 export type Address = {
   name: string;
   phone: string;
@@ -17,6 +17,8 @@ export type Address = {
   city: string;
   state: string;
   pincode: string;
+  company?: string;
+  email?: string;
 };
 export type Customer = Address & {
   id: string;
@@ -40,16 +42,27 @@ export type Item = {
   hsn: string;
   quantity: number;
   price: string;
+  product_id?: string;
+  tax?: string;
+  discount?: string;
 };
 export type Parcel = {
   weight: string;
   length: string;
   width: string;
   height: string;
+  box_no?: string;
+  box_type?: string;
 };
 export type OrderData = {
   shipping?: ShippingDetails;
   reference: string;
+  parcel_reference?: string;
+  store_name?: string;
+  shipment_type?: "parcel" | "document";
+  ewaybill_no?: string;
+  ewaybill_date?: string;
+  external_awb?: string;
   customer_id: string;
   warehouse_id: string;
   payment_mode: string;
@@ -151,6 +164,7 @@ export function shippingDetails(input: unknown): ShippingDetails {
 export type Order = {
   id: string;
   reference: string;
+  parcel_reference: string;
   customer_id: string | null;
   warehouse_id: string;
   customer: string;
@@ -195,13 +209,19 @@ export function multilineText(value: unknown, label: string, max = 500, required
 }
 export function address(value: unknown, country = "IN"): Address {
   const v = record(value);
-  const result = {
+  const company = text(v.company ?? "", "Company", 120, false);
+  const email = text(v.email ?? "", "Email", 160, false).toLowerCase();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    throw new InputError("Enter a valid email address.");
+  const result: Address = {
     name: text(v.name, "Contact name", 80),
     phone: text(v.phone, "Phone", 16),
     address: text(v.address, "Street address", 250),
     city: text(v.city, "City", 80),
     state: text(v.state, "State", 80),
     pincode: text(v.pincode, "Postal code", country === "IN" ? 6 : 16),
+    ...(company ? { company } : {}),
+    ...(email ? { email } : {}),
   };
   if (
     !(country === "IN" ? /^\+?[0-9]{10,15}$/ : /^\+?[0-9]{7,15}$/).test(
@@ -217,11 +237,11 @@ export function address(value: unknown, country = "IN"): Address {
     throw new InputError("Enter a valid international postal code.");
   return result;
 }
-export function money(value: unknown) {
-  const s = text(value, "Unit price", 12);
+export function money(value: unknown, label = "Unit price") {
+  const s = text(value, label, 12);
   if (!/^\d{1,8}(\.\d{1,2})?$/.test(s))
     throw new InputError(
-      "Price must be non-negative with at most two decimals.",
+      `${label} must be non-negative with at most two decimals.`,
     );
   const [whole, fraction = ""] = s.split(".");
   return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
@@ -434,12 +454,20 @@ export function validateOrder(
     const hsn = text(item.hsn ?? "", "HSN", 8, false);
     if (hsn && !/^\d{4}(\d{2}){0,2}$/.test(hsn))
       throw new InputError("HSN must contain 4, 6 or 8 digits.");
+    const product_id = text(item.product_id ?? "", "Product ID", 60, false);
+    const tax = text(item.tax ?? "", "Product tax", 12, false);
+    if (tax) money(tax, "Product tax");
+    const discount = text(item.discount ?? "", "Product discount", 12, false);
+    if (discount) money(discount, "Product discount");
     return {
       name: text(item.name, "Product name", 120),
       sku: text(item.sku ?? "", "SKU", 60, false),
       hsn,
       quantity,
       price,
+      ...(product_id ? { product_id } : {}),
+      ...(tax ? { tax } : {}),
+      ...(discount ? { discount } : {}),
     };
   });
   if (total > 100000000000 || !Number.isSafeInteger(total))
@@ -465,6 +493,10 @@ export function validateOrder(
         );
       result[key] = val;
     }
+    const box_no = text(p.box_no ?? "", "Box number", 40, false);
+    const box_type = text(p.box_type ?? "", "Box type", 40, false);
+    if (box_no) result.box_no = box_no;
+    if (box_type) result.box_type = box_type;
     return result;
   });
   const carrier = text(v.carrier ?? "No preference", "Preferred carrier", 40);
@@ -477,8 +509,43 @@ export function validateOrder(
     items.some((i) => !i.hsn)
   )
     throw new InputError("International shipment items need an HS/HSN code.");
+  const store_name = text(v.store_name ?? "", "Store name", 80, false);
+  const shipmentTypeRaw = (
+    text(v.shipment_type ?? "", "Shipment type", 20, false) || "parcel"
+  ).toLowerCase();
+  if (!["parcel", "document"].includes(shipmentTypeRaw))
+    throw new InputError("Shipment type must be parcel or document.");
+  const ewaybill_no = text(v.ewaybill_no ?? "", "E-waybill number", 40, false);
+  if (ewaybill_no && !/^[A-Za-z0-9_-]+$/.test(ewaybill_no))
+    throw new InputError("E-waybill number accepts letters, digits, _ and -.");
+  const ewaybill_date = v.ewaybill_date
+    ? date(v.ewaybill_date, "E-waybill date")
+    : "";
+  const external_awb = text(
+    v.external_awb ?? "",
+    "Pre-assigned tracking number",
+    60,
+    false,
+  );
+  if (external_awb && !/^[A-Za-z0-9_-]+$/.test(external_awb))
+    throw new InputError("Tracking number accepts letters, digits, _ and -.");
+  const parcelRefInput = text(
+    v.parcel_reference ?? "",
+    "Parcel reference",
+    60,
+    false,
+  );
+  if (parcelRefInput && !/^[\w.-]+$/.test(parcelRefInput))
+    throw new InputError(
+      "Parcel reference accepts letters, digits, _, . and -.",
+    );
   const data: OrderData = {
     ...(shipping ? { shipping } : {}),
+    ...(store_name ? { store_name } : {}),
+    ...(shipmentTypeRaw === "document" ? { shipment_type: "document" } : {}),
+    ...(ewaybill_no ? { ewaybill_no } : {}),
+    ...(ewaybill_date ? { ewaybill_date } : {}),
+    ...(external_awb ? { external_awb } : {}),
     reference,
     customer_id: customerId,
     warehouse_id: warehouseId,
@@ -527,6 +594,41 @@ function editable(db: DatabaseSync, order: Order) {
       409,
     );
 }
+export function generateUniqueOrderCode(
+  db: DatabaseSync,
+  customerId: string,
+  column: "reference" | "parcel_reference",
+  prefix: string,
+) {
+  const stamp = businessDate().replaceAll("-", "");
+  const query = db.prepare(
+    `SELECT id FROM orders WHERE lower(${column})=lower(?) AND customer_id IS ?`,
+  );
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const candidate = `${prefix}-${stamp}-${randomBytes(3).toString("hex").toUpperCase()}`;
+    if (!query.get(candidate, customerId)) return candidate;
+  }
+  throw new InputError("Unable to allocate a unique reference right now.", 500);
+}
+export function generateOrderNumbers(
+  db: DatabaseSync,
+  user: User,
+  input: unknown,
+) {
+  writable(user);
+  const v = record(input);
+  const customerId = text(v.customer_id, "Customer");
+  customerAccess(db, user, customerId);
+  return {
+    reference: generateUniqueOrderCode(db, customerId, "reference", "AVN"),
+    parcel_reference: generateUniqueOrderCode(
+      db,
+      customerId,
+      "parcel_reference",
+      "PRC",
+    ),
+  };
+}
 export function saveOrder(
   db: DatabaseSync,
   user: User,
@@ -542,7 +644,19 @@ export function saveOrder(
       if (old.revision !== Number(v.revision))
         throw new InputError("Order changed. Reload before editing.", 409);
     }
-    const { data, total } = validateOrder(db, user, input);
+    const customerIdForGen =
+      typeof v.customer_id === "string" ? v.customer_id.trim() : "";
+    const autoRef =
+      !old &&
+      v.auto_reference === true &&
+      !String(v.reference ?? "").trim() &&
+      customerIdForGen
+        ? generateUniqueOrderCode(db, customerIdForGen, "reference", "AVN")
+        : v.reference;
+    const { data, total } = validateOrder(db, user, {
+      ...v,
+      reference: autoRef,
+    });
     if (
       db
         .prepare(
@@ -552,6 +666,34 @@ export function saveOrder(
     )
       throw new InputError(
         "That order reference already exists. Use a unique reference.",
+        409,
+      );
+    const suppliedParcelRef = text(
+      v.parcel_reference ?? "",
+      "Parcel reference",
+      60,
+      false,
+    );
+    const parcelReference =
+      suppliedParcelRef ||
+      (old?.parcel_reference
+        ? old.parcel_reference
+        : generateUniqueOrderCode(
+            db,
+            data.customer_id,
+            "parcel_reference",
+            "PRC",
+          ));
+    if (
+      parcelReference &&
+      db
+        .prepare(
+          "SELECT id FROM orders WHERE lower(parcel_reference)=lower(?) AND customer_id IS ? AND id<>?",
+        )
+        .get(parcelReference, data.customer_id, id || "")
+    )
+      throw new InputError(
+        "That parcel reference already exists. Use a unique parcel reference.",
         409,
       );
     const orderId = id || randomUUID();
@@ -565,9 +707,10 @@ export function saveOrder(
       );
     if (old)
       db.prepare(
-        "UPDATE orders SET reference=?,customer=?,destination=?,warehouse_id=?,customer_id=?,payment_mode=?,amount_paise=?,details=?,revision=revision+1,updated_at=? WHERE id=?",
+        "UPDATE orders SET reference=?,parcel_reference=?,customer=?,destination=?,warehouse_id=?,customer_id=?,payment_mode=?,amount_paise=?,details=?,revision=revision+1,updated_at=? WHERE id=?",
       ).run(
         data.reference,
+        parcelReference,
         String(merchant.name),
         data.recipient.city,
         data.warehouse_id,
@@ -580,10 +723,11 @@ export function saveOrder(
       );
     else
       db.prepare(
-        "INSERT INTO orders(id,reference,customer,destination,warehouse_id,customer_id,status,payment_mode,amount_paise,created_date,synthetic,details,updated_at,creation_seq) VALUES (?,?,?,?,?,?,'new',?,?,?,0,?,?,(SELECT COALESCE(MAX(creation_seq),0)+1 FROM orders))",
+        "INSERT INTO orders(id,reference,parcel_reference,customer,destination,warehouse_id,customer_id,status,payment_mode,amount_paise,created_date,synthetic,details,updated_at,creation_seq) VALUES (?,?,?,?,?,?,?,'new',?,?,?,0,?,?,(SELECT COALESCE(MAX(creation_seq),0)+1 FROM orders))",
       ).run(
         orderId,
         data.reference,
+        parcelReference,
         String(merchant.name),
         data.recipient.city,
         data.warehouse_id,
@@ -652,10 +796,10 @@ export function listOrders(
   const q = (params.get("q") || "").slice(0, 100);
   if (q) {
     clauses.push(
-      "(o.reference LIKE ? ESCAPE '\\' OR o.customer LIKE ? ESCAPE '\\' OR o.destination LIKE ? ESCAPE '\\')",
+      "(o.reference LIKE ? ESCAPE '\\' OR o.parcel_reference LIKE ? ESCAPE '\\' OR o.customer LIKE ? ESCAPE '\\' OR o.destination LIKE ? ESCAPE '\\' OR COALESCE(json_extract(o.details,'$.external_awb'),'') LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM shipments sh WHERE sh.order_id=o.id AND sh.awb LIKE ? ESCAPE '\\'))",
     );
     const match = "%" + q.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
-    values.push(match, match, match);
+    values.push(match, match, match, match, match, match);
   }
   for (const [key, column] of [
     ["status", "o.status"],
@@ -708,7 +852,10 @@ export function listOrders(
     );
   const rows = db
     .prepare(
-      `SELECT o.*,c.name merchant,w.name warehouse FROM orders o LEFT JOIN customers c ON c.id=o.customer_id JOIN warehouses w ON w.id=o.warehouse_id WHERE ${where} ORDER BY ${sort} LIMIT ? OFFSET ?`,
+      `SELECT o.*,c.name merchant,w.name warehouse,s.id shipment_id,COALESCE(s.awb,json_extract(o.details,'$.external_awb')) awb,s.status shipment_status,s.carrier shipment_carrier
+      FROM orders o LEFT JOIN customers c ON c.id=o.customer_id JOIN warehouses w ON w.id=o.warehouse_id
+      LEFT JOIN shipments s ON s.id=(SELECT id FROM shipments WHERE order_id=o.id AND direction='forward' AND status<>'cancelled' ORDER BY created_at DESC,id DESC LIMIT 1)
+      WHERE ${where} ORDER BY ${sort} LIMIT ? OFFSET ?`,
     )
     .all(
       ...values,
@@ -720,6 +867,10 @@ export function listOrders(
     rows: rows as unknown as (Order & {
       warehouse: string;
       merchant: string | null;
+      shipment_id: string | null;
+      awb: string | null;
+      shipment_status: string | null;
+      shipment_carrier: string | null;
     })[],
     total,
     page,

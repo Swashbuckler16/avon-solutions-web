@@ -10,12 +10,22 @@ import {
   changeOrder,
   listOrders,
   validateOrder,
+  generateOrderNumbers,
   InputError,
   orderEvents,
   type OrderData,
 } from "../lib/orders.ts";
 import { importOrders } from "../lib/imports.ts";
-import { csv, importFields, businessDate } from "../lib/order-format.ts";
+import {
+  csv,
+  importFields,
+  businessDate,
+  bulkExcelHeaders,
+  bulkExcelPresetMapping,
+  bulkTemplateSampleRow,
+} from "../lib/order-format.ts";
+import { excel } from "../lib/excel.ts";
+import { readSheet } from "read-excel-file/node";
 import { overview } from "../lib/overview.ts";
 import { createSession, sessionUser, type User } from "../lib/auth-core.ts";
 const staff: User = {
@@ -359,4 +369,176 @@ test("bulk selection follows visible IDs and invalidates confirmation on revisio
   assert.notEqual(JSON.stringify(refreshed),JSON.stringify(changed));
   assert.deepEqual(changed,[{id:"b",revision:2}]);
   assert.deepEqual(visibleOrderSelection([{id:"c",revision:1}],selected),[]);
+});
+
+test("unique order & parcel references auto-generate and enforce customer-scoped uniqueness", () => {
+  const { db, data, userA, userB, a, b, wb } = fixture();
+  try {
+    const nums = generateOrderNumbers(db, userA, { customer_id: a });
+    assert.match(nums.reference, /^AVN-\d{8}-[A-F0-9]{6}$/);
+    assert.match(nums.parcel_reference, /^PRC-\d{8}-[A-F0-9]{6}$/);
+    const firstId = saveOrder(db, userA, {
+      ...data,
+      reference: nums.reference,
+      parcel_reference: nums.parcel_reference,
+      store_name: "Avon Web",
+      shipment_type: "document",
+      ewaybill_no: "EWB1234567890",
+      ewaybill_date: "2026-12-17",
+    });
+    const first = getOrder(db, userA, firstId);
+    assert.equal(first.parcel_reference, nums.parcel_reference);
+    assert.equal((first.details as OrderData).ewaybill_no, "EWB1234567890");
+    assert.throws(
+      () =>
+        saveOrder(db, userA, {
+          ...data,
+          reference: "OTHER-REF",
+          parcel_reference: nums.parcel_reference.toLowerCase(),
+        }),
+      /parcel reference already exists/i,
+    );
+    // Customer B may reuse the same parcel reference independently.
+    const otherB = saveOrder(db, userB, {
+      ...data,
+      customer_id: b,
+      warehouse_id: wb,
+      reference: nums.reference,
+      parcel_reference: nums.parcel_reference,
+    });
+    assert.equal(getOrder(db, userB, otherB).parcel_reference, nums.parcel_reference);
+    // Omitting parcel_reference auto-generates a unique one (including on clones).
+    const autoId = saveOrder(db, userA, {
+      ...data,
+      reference: "AUTO-PARCEL-1",
+    });
+    const autoOrder = getOrder(db, userA, autoId);
+    assert.match(autoOrder.parcel_reference, /^PRC-\d{8}-[A-F0-9]{6}$/);
+    assert.notEqual(autoOrder.parcel_reference, nums.parcel_reference);
+    assert.equal(
+      listOrders(db, userA, new URLSearchParams({ q: nums.parcel_reference }))
+        .total,
+      1,
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test("71-column Excel bulk template round-trips with UOM conversion, COD boolean and multi-row Order ID grouping", async () => {
+  const { db, data, userA } = fixture();
+  try {
+    const sampleA = bulkTemplateSampleRow("2026-12-17");
+    const sampleA2 = [...sampleA];
+    sampleA2[3] = "SHIRT-02";
+    sampleA2[4] = "Linen Trouser";
+    sampleA2[6] = 600; // 600 g -> 0.6 kg
+    sampleA2[7] = "g";
+    sampleA2[12] = 10; // 10 in -> 25.4 cm
+    sampleA2[13] = 8;
+    sampleA2[14] = 4;
+    sampleA2[15] = "in";
+    sampleA2[66] = 600;
+    sampleA2[67] = 10;
+    sampleA2[68] = 8;
+    sampleA2[69] = 4;
+    sampleA2[18] = "2"; // Box 2 -> adds a 2nd package
+    sampleA2[20] = "TRUE"; // Is COD Order
+    const sampleB = bulkTemplateSampleRow("2026-12-17");
+    sampleB[1] = "AVN-1002";
+    sampleB[17] = "PRC-1002";
+    sampleB[20] = "TRUE";
+    const blankRef = bulkTemplateSampleRow("2026-12-17");
+    blankRef[1] = "";
+    const blankRef2 = bulkTemplateSampleRow("2026-12-17");
+    blankRef2[1] = "";
+
+    const buffer = await excel([
+      {
+        name: "bulk_upload",
+        rows: [Array.from(bulkExcelHeaders), sampleA, sampleA2, sampleB, blankRef, blankRef2],
+      },
+    ]);
+    const table = await readSheet(buffer);
+    assert.equal(table[0].length, 71);
+    const headers = table[0].map((v) => String(v ?? "").trim());
+    const rows = table.slice(1).map((r) =>
+      Object.fromEntries(headers.map((h, i) => [h, String(r[i] ?? "")])),
+    );
+
+    const preview = importOrders(db, userA, {
+      customer_id: data.customer_id,
+      warehouse_id: data.warehouse_id,
+      mapping: bulkExcelPresetMapping,
+      rows,
+      group_by_order: true,
+    });
+    assert.deepEqual(
+      preview.map((r) => r.status),
+      ["ready", "ready", "ready", "error", "error"],
+    );
+    // Blank references must report required, never duplicate.
+    assert.match(preview[3].message, /required/i);
+    assert.match(preview[4].message, /required/i);
+
+    const imported = importOrders(
+      db,
+      userA,
+      {
+        customer_id: data.customer_id,
+        warehouse_id: data.warehouse_id,
+        mapping: bulkExcelPresetMapping,
+        rows,
+        group_by_order: true,
+      },
+      true,
+    );
+    assert.equal(imported[0].status, "imported");
+    assert.equal(imported[0].id, imported[1].id);
+    const combined = getOrder(db, userA, imported[0].id!);
+    assert.equal(combined.parcel_reference, "PRC-1001");
+    assert.equal((combined.details as OrderData).items.length, 2);
+    assert.equal((combined.details as OrderData).packages.length, 2);
+    assert.equal((combined.details as OrderData).packages[1].weight, "0.6");
+    assert.equal((combined.details as OrderData).packages[1].length, "25.4");
+    const codOrder = getOrder(db, userA, imported[2].id!);
+    assert.equal(codOrder.payment_mode, "cod");
+    assert.equal(codOrder.parcel_reference, "PRC-1002");
+
+    // Regressions: unknown country names and unsupported currencies must fail cleanly,
+    // blank shipment_type defaults to parcel, and invalid tax reports field label.
+    const badCountry = Object.fromEntries(headers.map((h, i) => [h, String(sampleB[i] ?? "")]));
+    badCountry["Order ID"] = "AVN-BAD-COUNTRY";
+    badCountry["Parcel Reference No"] = "PRC-BAD-COUNTRY";
+    badCountry["Receiver Country Code"] = "JAPAN";
+    const badCurrency = Object.fromEntries(headers.map((h, i) => [h, String(sampleB[i] ?? "")]));
+    badCurrency["Order ID"] = "AVN-BAD-CURR";
+    badCurrency["Parcel Reference No"] = "PRC-BAD-CURR";
+    badCurrency["Receiver Country Code"] = "GB";
+    badCurrency["Order Currency"] = "JPY";
+    const badCheck = importOrders(db, userA, {
+      customer_id: data.customer_id,
+      warehouse_id: data.warehouse_id,
+      mapping: bulkExcelPresetMapping,
+      rows: [badCountry, badCurrency],
+    });
+    assert.equal(badCheck[0].status, "error");
+    assert.match(badCheck[0].message, /country/i);
+    assert.equal(badCheck[1].status, "error");
+    assert.match(badCheck[1].message, /currency/i);
+    assert.equal(
+      validateOrder(db, userA, { ...data, shipment_type: "" }).data.shipment_type,
+      undefined,
+    );
+    assert.throws(
+      () =>
+        validateOrder(db, userA, {
+          ...data,
+          items: [{ ...data.items[0], tax: "-1" }],
+        }),
+      /Product tax/i,
+    );
+  } finally {
+    db.close();
+  }
 });

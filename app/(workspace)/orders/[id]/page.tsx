@@ -12,6 +12,7 @@ import {
 import { PageHeading, Badge } from "@/components/ui";
 import { OrderAction } from "@/components/order-list";
 import { ShippingDetailsSummary } from "@/components/shipping-details";
+import { GenerateWaybillButton } from "@/components/shipping-controls";
 export default async function Detail({
   params,
 }: {
@@ -29,13 +30,21 @@ export default async function Detail({
   }
   const d = order.details as OrderData,
     editable = can(user.role, "operate"),
-    unbooked =
-      ["new", "unprocessed"].includes(order.status) &&
-      !db
-        .prepare(
-          "SELECT id FROM shipments WHERE order_id=? AND status<>'cancelled'",
-        )
-        .get(id);
+    activeShipment = db
+      .prepare(
+        "SELECT id,awb,carrier,service,status,mode FROM shipments WHERE order_id=? AND direction='forward' AND status<>'cancelled' ORDER BY created_at DESC,id DESC LIMIT 1",
+      )
+      .get(id) as
+      | {
+          id: string;
+          awb: string | null;
+          carrier: string;
+          service: string;
+          status: string;
+          mode: string;
+        }
+      | undefined,
+    unbooked = ["new", "unprocessed"].includes(order.status) && !activeShipment;
   return (
     <>
       <PageHeading
@@ -60,13 +69,42 @@ export default async function Detail({
           </Link>
         )}
       </PageHeading>
-      {editable && unbooked && order.status === "new" && (
-        <p className="notice">
-          <Link className="button" href={"/shipments/new?order=" + id}>
-            Create shipment
-          </Link>{" "}
-          Compare simulated services and prepare a booking.
-        </p>
+      {editable && unbooked && order.status === "new" && d.recipient && (
+        <div className="notice op-actions">
+          <GenerateWaybillButton orderId={id} />
+          <Link
+            className="button button-secondary"
+            href={"/shipments/new?order=" + id}
+          >
+            Compare services & book
+          </Link>
+          <span>
+            Generate a unique simulated tracking number & printable waybill, or
+            compare services first.
+          </span>
+        </div>
+      )}
+      {activeShipment && (
+        <div className="notice op-actions">
+          <strong>
+            Tracking No (AWB): {activeShipment.awb || "Pending"} ·{" "}
+            {activeShipment.carrier} ({activeShipment.service || "Fixture"})
+          </strong>
+          {activeShipment.mode === "simulator" && (
+            <Link
+              className="button"
+              href={`/shipments/${activeShipment.id}/documents?type=waybill`}
+            >
+              Print Waybill
+            </Link>
+          )}
+          <Link
+            className="button button-secondary"
+            href={`/shipments/${activeShipment.id}`}
+          >
+            Open shipment
+          </Link>
+        </div>
       )}
       <p>
         <Link href={"/shipments?q=" + encodeURIComponent(order.reference)}>
@@ -105,6 +143,26 @@ export default async function Detail({
           <h2>Dispatch summary</h2>
           <dl className="op-details">
             <div>
+              <dt>Order reference</dt>
+              <dd>{order.reference}</dd>
+            </div>
+            <div>
+              <dt>Parcel reference</dt>
+              <dd>{order.parcel_reference || "Not assigned"}</dd>
+            </div>
+            <div>
+              <dt>Tracking No / AWB</dt>
+              <dd>
+                {activeShipment?.awb ? (
+                  <Link href={`/shipments/${activeShipment.id}`}>
+                    {activeShipment.awb}
+                  </Link>
+                ) : (
+                  d.external_awb || "Not generated yet"
+                )}
+              </dd>
+            </div>
+            <div>
               <dt>Order value</dt>
               <dd>
                 {(order.amount_paise / 100).toLocaleString("en-IN", {
@@ -116,6 +174,13 @@ export default async function Detail({
             <div>
               <dt>Payment</dt>
               <dd>{order.payment_mode}</dd>
+            </div>
+            <div>
+              <dt>Shipment type & store</dt>
+              <dd>
+                {d.shipment_type === "document" ? "Document" : "Parcel"}
+                {d.store_name ? ` · ${d.store_name}` : ""}
+              </dd>
             </div>
             <div>
               <dt>Carrier preference</dt>
@@ -130,6 +195,15 @@ export default async function Detail({
                 {d.invoice_number || "Not supplied"} · {d.invoice_date || "—"}
               </dd>
             </div>
+            {d.ewaybill_no && (
+              <div>
+                <dt>E-Waybill</dt>
+                <dd>
+                  {d.ewaybill_no}
+                  {d.ewaybill_date ? ` · ${d.ewaybill_date}` : ""}
+                </dd>
+              </div>
+            )}
           </dl>
           {d.recipient ? (
             <>

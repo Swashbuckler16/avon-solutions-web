@@ -13,12 +13,14 @@ import {
   saveWarehouse,
   saveOrder,
   getOrder,
+  listOrders,
   InputError,
   type OrderData,
 } from "../lib/orders.ts";
 import {
   quoteShipment,
   bookShipment,
+  generateWaybill,
   reconcileBooking,
   cancelShipment,
   getShipment,
@@ -29,6 +31,7 @@ import {
   reviewProof,
   listShipments,
 } from "../lib/shipping.ts";
+import { encodeCode128B } from "../lib/barcode.ts";
 import { overview } from "../lib/overview.ts";
 import type { User } from "../lib/auth-core.ts";
 import { trackingEventTime } from "../lib/shipping-format.ts";
@@ -631,4 +634,41 @@ test("exception recovery retains the last applied milestone and keeps rejected s
     assert.equal(replay("in_transit").disposition,"terminal_state");
     assert.equal(x.db.prepare("SELECT count(*) n FROM tracking_events WHERE shipment_id=? AND applied=0").get(id)?.n,5);
   } finally { x.db.close(); }
+});
+
+test("1-click waybill generation assigns unique tracking no, survives cancellation rebooking, enforces isolation and encodes Code 128B barcodes", () => {
+  const x = setup();
+  try {
+    assert.throws(
+      () => generateWaybill(x.db, x.other, { order_id: x.order }, x.now),
+      (e) => e instanceof InputError && e.status === 404,
+    );
+    const first = generateWaybill(x.db, x.user, { order_id: x.order }, x.now);
+    assert.equal(first.state, "booked");
+    assert.match(first.awb, /^SIM-[A-F0-9]{16}$/);
+    assert.match(first.parcel_reference, /^PRC-\d{8}-[A-F0-9]{6}$/);
+    // Idempotent repeat click returns the exact same shipment & tracking number.
+    const repeat = generateWaybill(x.db, x.user, { order_id: x.order }, x.now + 1000);
+    assert.equal(repeat.id, first.id);
+    assert.equal(repeat.awb, first.awb);
+    // Order worklist exposes tracking no and supports searching by AWB.
+    const listed = listOrders(x.db, x.user, new URLSearchParams({ q: first.awb }));
+    assert.equal(listed.total, 1);
+    assert.equal(listed.rows[0].awb, first.awb);
+    assert.equal(listed.rows[0].shipment_id, first.id);
+    // Cancel before pickup and regenerate cleanly with a brand-new unique AWB.
+    cancelShipment(x.db, x.user, { id: first.id, revision: 1, note: "Recheck box" });
+    const second = generateWaybill(x.db, x.user, { order_id: x.order }, x.now + 2000);
+    assert.notEqual(second.id, first.id);
+    assert.notEqual(second.awb, first.awb);
+    assert.equal(getShipment(x.db, x.user, second.id).snapshot.parcel_reference, first.parcel_reference);
+    // Code 128B SVG barcode geometry is deterministic and non-empty.
+    const geom = encodeCode128B(second.awb);
+    assert.equal(geom.value, second.awb);
+    assert.ok(geom.width > 100 && geom.bars.length > 30);
+    assert.deepEqual(encodeCode128B(second.awb), geom);
+    assert.equal(encodeCode128B("A\nB\u0000C").value, "ABC");
+  } finally {
+    x.db.close();
+  }
 });

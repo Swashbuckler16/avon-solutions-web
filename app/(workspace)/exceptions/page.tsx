@@ -7,12 +7,19 @@ import {
   ExceptionQueue,
   OperationForm,
 } from "@/components/operations-controls";
-export default async function Exceptions() {
+export default async function Exceptions({
+  searchParams,
+}: {
+  searchParams: Promise<{ queue?: string }>;
+}) {
   const user = await requireUser(),
     db = getDb(),
     staff = !user.customer_id && user.role !== "viewer",
     write = user.role !== "viewer",
-    rows = exceptionCases(db, user);
+    rows = exceptionCases(db, user),
+    query = await searchParams,
+    initialKind =
+      query.queue === "ndr" || query.queue === "npr" ? query.queue : "";
   const shipments = staff
     ? reportRows(db, user, { mode: "simulator" }).filter(
         (s) => !["delivered", "rto", "cancelled"].includes(String(s.status)),
@@ -31,9 +38,11 @@ export default async function Exceptions() {
         cases automatically.
       </p>
       <ExceptionQueue
+        key={initialKind}
         rows={rows as unknown as Parameters<typeof ExceptionQueue>[0]["rows"]}
         staff={staff}
         write={write}
+        initialKind={initialKind}
       />
       {staff && shipments.length > 0 && (
         <OperationForm

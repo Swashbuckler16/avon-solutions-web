@@ -958,6 +958,70 @@ try {
       console.log(
         "PASS Phase 6 packing preview/apply, split/merge, batch booking retry, tracking import and customer isolation",
       );
+      // Verify 71-column Excel template download, unique order/parcel numbers, mapper delete, and 1-click barcode waybill.
+      const templateRes = await customerGet("/api/orders/template", ca);
+      assert.equal(templateRes.status, 200);
+      const templateBuf = Buffer.from(await templateRes.arrayBuffer());
+      const templateSheet = await readSheet(templateBuf);
+      assert.equal(templateSheet[0].length, 71);
+      assert.equal(templateSheet[0][1], "Order ID");
+      assert.equal(templateSheet[0][17], "Parcel Reference No");
+      const genNums = await (
+        await op("order_numbers", { customer_id: a }, ca)
+      ).json();
+      assert.match(genNums.reference, /^AVN-\d{8}-[A-F0-9]{6}$/);
+      assert.match(genNums.parcel_reference, /^PRC-\d{8}-[A-F0-9]{6}$/);
+      assert.equal(
+        (
+          await op(
+            "mapping",
+            { name: "Temp Mapper", mapping: { reference: "Order ID" } },
+            ca,
+          )
+        ).status,
+        200,
+      );
+      assert.equal(
+        (await op("mapping_delete", { name: "Temp Mapper" }, ca)).status,
+        200,
+      );
+      const wbOrderId = (
+        await (
+          await op(
+            "order",
+            {
+              ...data,
+              reference: genNums.reference,
+              parcel_reference: genNums.parcel_reference,
+              ewaybill_no: "EWB998877",
+            },
+            ca,
+          )
+        ).json()
+      ).id;
+      assert.equal(
+        (await op("waybill_generate", { order_id: wbOrderId }, cb)).status,
+        404,
+      );
+      const wb = await (
+        await op("waybill_generate", { order_id: wbOrderId }, ca)
+      ).json();
+      assert.match(wb.awb, /^SIM-[A-F0-9]{16}$/);
+      const waybillHtml = await (
+        await customerGet(`/shipments/${wb.id}/documents?type=waybill`, ca)
+      ).text();
+      assert.match(waybillHtml, /Shipping Waybill/);
+      assert.match(waybillHtml, new RegExp(wb.awb));
+      assert.match(waybillHtml, new RegExp(genNums.parcel_reference));
+      assert.match(waybillHtml, /Tracking number barcode/);
+      const orderPageHtml = await (
+        await customerGet("/orders?q=" + encodeURIComponent(wb.awb), ca)
+      ).text();
+      assert.match(orderPageHtml, new RegExp(wb.awb));
+      assert.match(orderPageHtml, new RegExp(genNums.parcel_reference));
+      console.log(
+        "PASS 71-column Excel template, Manage Mapper delete, unique references and 1-click barcode waybill generation",
+      );
       assert.equal(
         (
           await op("customer", {
