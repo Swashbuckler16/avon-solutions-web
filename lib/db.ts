@@ -35,6 +35,7 @@ export function openDatabase(path: string) {
     "008-final-workspace.sql",
     "009-customer-references.sql",
     "010-waybill-and-bulk-fields.sql",
+    "011-carrier-integrations.sql",
   ].entries()) {
     const version = index + 1;
     if (

@@ -37,6 +37,12 @@ import {
 } from "@/lib/operations";
 import { saveReport, runReport, runScheduledReports } from "@/lib/reports";
 import {
+  saveCarrierIntegration,
+  toggleCarrierIntegration,
+  deleteCarrierIntegration,
+  checkCarrierReadiness,
+} from "@/lib/carriers";
+import {
   quoteShipment,
   bookShipment,
   generateWaybill,
@@ -129,6 +135,18 @@ export async function POST(request: Request) {
         break;
       case "rule_apply":
         result = applyRule(db, user, data, true);
+        break;
+      case "carrier_save":
+        result = saveCarrierIntegration(db, user, data);
+        break;
+      case "carrier_toggle":
+        result = toggleCarrierIntegration(db, user, data);
+        break;
+      case "carrier_delete":
+        result = deleteCarrierIntegration(db, user, data);
+        break;
+      case "carrier_check":
+        result = checkCarrierReadiness(db, user, data);
         break;
       case "channel_save":
         result = saveChannel(db, user, data);

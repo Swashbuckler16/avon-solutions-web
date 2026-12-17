@@ -1024,6 +1024,70 @@ try {
       );
       assert.equal(
         (
+          await op(
+            "carrier_save",
+            {
+              carrier_slug: "bluedart",
+              alias_name: "CUSTOMER-DENIED",
+              environment: "sandbox",
+              services: ["DomesticPriority"],
+              terms_accepted: true,
+              active: true,
+            },
+            ca,
+          )
+        ).status,
+        403,
+      );
+      const savedCarrierRes = await op("carrier_save", {
+        carrier_slug: "bluedart",
+        alias_name: "BLUEDART-HTTP-405672",
+        environment: "sandbox",
+        vendor_id: "3532332635",
+        services: ["DomesticPriority", "Apex", "Ground"],
+        credentials: {
+          customer_code: "405672",
+          login_id: "BOM405672",
+          origin_area: "BOM",
+          api_type: "S",
+          licence_key: "http-test-secret-8899",
+        },
+        terms_accepted: true,
+        active: true,
+      });
+      assert.equal(savedCarrierRes.status, 200);
+      const savedCarrier = await savedCarrierRes.json();
+      const carrierCheck = await (
+        await op("carrier_check", { id: savedCarrier.id })
+      ).json();
+      assert.equal(carrierCheck.ready_for_adapter, true);
+      assert.equal(carrierCheck.mode, "local_config_only");
+      const integrationsHtml = await (await get("/integrations")).text();
+      assert.match(integrationsHtml, /Service Configuration/);
+      assert.match(integrationsHtml, /BLUEDART-HTTP-405672/);
+      assert.doesNotMatch(integrationsHtml, /http-test-secret-8899/);
+      const toggledCarrier = await (
+        await op("carrier_toggle", {
+          id: savedCarrier.id,
+          revision: 1,
+          active: false,
+        })
+      ).json();
+      assert.equal(toggledCarrier.active, false);
+      assert.equal(
+        (
+          await op("carrier_delete", {
+            id: savedCarrier.id,
+            revision: toggledCarrier.revision,
+          })
+        ).status,
+        200,
+      );
+      console.log(
+        "PASS Blue Dart carrier integration wizard API, AES-256-GCM vault masking, readiness check, toggle and RBAC",
+      );
+      assert.equal(
+        (
           await op("customer", {
             ...contact,
             id: a,

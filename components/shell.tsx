@@ -74,7 +74,7 @@ const navigation: NavEntry[] = [
       { href: "/customers", label: "Customers" },
       { href: "/warehouses", label: "Pickup locations" },
       { href: "/automation", label: "Shipping rules" },
-      { href: "/integrations", label: "Local integrations" },
+      { href: "/integrations", label: "Integration" },
       { href: "/insights", label: "Freight & feedback" },
       { href: "/settings", label: "Workspace settings" },
     ],

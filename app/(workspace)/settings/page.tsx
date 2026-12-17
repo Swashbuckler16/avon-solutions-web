@@ -5,6 +5,7 @@ import { can, type User } from "@/lib/auth-core";
 import { getDb } from "@/lib/db";
 import { PageHeading } from "@/components/ui";
 import { workspace } from "@/lib/workspace";
+import { carrierSummary } from "@/lib/carriers";
 import { WorkspaceSettings } from "@/components/workspace-settings";
 
 export default async function Settings({
@@ -24,6 +25,7 @@ export default async function Settings({
     city: string;
     code: string;
   }[];
+  const carriers = carrierSummary(db, user);
   const users = can(user.role, "manage_users")
     ? (db
         .prepare("SELECT name,email,role,id FROM users ORDER BY role")
@@ -109,7 +111,15 @@ export default async function Settings({
             </div>
             <div>
               <dt>Carrier connections</dt>
-              <dd>None connected</dd>
+              <dd>
+                {carriers.activeCount > 0
+                  ? `${carriers.activeCount} configured (${carriers.activeNames.join(", ")} · local vault)`
+                  : "None configured"}{" "}
+                ·{" "}
+                <Link href="/integrations" className="text-link">
+                  Configure carriers
+                </Link>
+              </dd>
             </div>
             <div>
               <dt>Session duration</dt>
