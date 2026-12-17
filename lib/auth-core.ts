@@ -110,6 +110,27 @@ export async function authenticate(
 
 export const appOrigin = () =>
   process.env.AVON_ORIGIN || "http://127.0.0.1:3000";
+
+export function allowedOrigins(): string[] {
+  const configured = appOrigin();
+  try {
+    const url = new URL(configured);
+    if (url.hostname === "127.0.0.1" || url.hostname === "localhost") {
+      const alt = new URL(configured);
+      alt.hostname = url.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
+      return [url.origin, alt.origin];
+    }
+    return [url.origin];
+  } catch {
+    return [configured];
+  }
+}
+
 export function validOrigin(origin: string | null) {
-  return origin === appOrigin();
+  return Boolean(origin && allowedOrigins().includes(origin));
+}
+
+export function redirectOrigin(origin: string | null) {
+  const allowed = allowedOrigins();
+  return origin && allowed.includes(origin) ? origin : allowed[0];
 }

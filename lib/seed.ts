@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
-import { hashPassword, type Role } from "./auth-core.ts";
+import { digest, hashPassword, type Role } from "./auth-core.ts";
 
 export async function seed(
   db: DatabaseSync,
@@ -15,12 +15,7 @@ export async function seed(
     if (devPassword.length < 8)
       throw new Error("AVON_DEV_PASSWORD must be at least 8 characters.");
   }
-  const accounts: {
-    email: string;
-    password: string;
-    role: Role;
-    updated?: boolean;
-  }[] = [];
+  const accounts: { email: string; password: string; role: Role }[] = [];
   const prepared = await Promise.all(
     (["admin", "operator", "viewer"] as Role[]).map(async (role) => {
       const password = devPassword || randomBytes(18).toString("base64url");
@@ -56,8 +51,8 @@ export async function seed(
           existing.id,
         );
         db.prepare("DELETE FROM sessions WHERE user_id=?").run(existing.id);
-        db.prepare("DELETE FROM login_attempts WHERE key=?").run(email);
-        accounts.push({ email, password, role, updated: true });
+        db.prepare("DELETE FROM login_attempts WHERE key=?").run(digest(email));
+        accounts.push({ email, password, role });
       }
     }
     const insertWarehouse = db.prepare(

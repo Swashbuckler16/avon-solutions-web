@@ -109,6 +109,8 @@ test("role permissions and same-origin mutations are explicit", () => {
     validOrigin(process.env.AVON_ORIGIN || "http://127.0.0.1:3000"),
     true,
   );
+  assert.equal(validOrigin("http://localhost:3000"), true);
+  assert.equal(validOrigin("http://localhost:9999"), false);
   assert.equal(validOrigin("https://other.example"), false);
   assert.equal(validOrigin(null), false);
 });
@@ -206,7 +208,6 @@ test("optional local AVON_DEV_PASSWORD sets and updates seeded test accounts out
       updateExistingPasswords: true,
     });
     assert.equal(updated.length, 3);
-    assert.ok(updated.every((a) => a.updated));
     for (const role of ["admin", "operator", "viewer"]) {
       const user = await authenticate(db, `${role}@avon.local`, "local-dev-pass");
       assert.equal(user?.role, role);
