@@ -2,11 +2,28 @@ import type { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { hashPassword, type Role } from "./auth-core.ts";
 
-export async function seed(db: DatabaseSync) {
-  const accounts: { email: string; password: string; role: Role }[] = [];
+export async function seed(
+  db: DatabaseSync,
+  options?: { devPassword?: string; updateExistingPasswords?: boolean },
+) {
+  const devPassword = (
+    options?.devPassword ?? process.env.AVON_DEV_PASSWORD ?? ""
+  ).trim();
+  if (devPassword) {
+    if (process.env.NODE_ENV === "production")
+      throw new Error("AVON_DEV_PASSWORD cannot be used in production.");
+    if (devPassword.length < 8)
+      throw new Error("AVON_DEV_PASSWORD must be at least 8 characters.");
+  }
+  const accounts: {
+    email: string;
+    password: string;
+    role: Role;
+    updated?: boolean;
+  }[] = [];
   const prepared = await Promise.all(
     (["admin", "operator", "viewer"] as Role[]).map(async (role) => {
-      const password = randomBytes(18).toString("base64url");
+      const password = devPassword || randomBytes(18).toString("base64url");
       return { role, password, hash: await hashPassword(password) };
     }),
   );
@@ -14,7 +31,10 @@ export async function seed(db: DatabaseSync) {
   try {
     for (const { role, password, hash } of prepared) {
       const email = `${role}@avon.local`;
-      if (!db.prepare("SELECT id FROM users WHERE email=?").get(email)) {
+      const existing = db
+        .prepare("SELECT id FROM users WHERE email=?")
+        .get(email) as { id: string } | undefined;
+      if (!existing) {
         db.prepare(
           "INSERT INTO users(id,email,name,role,password_hash,created_at) VALUES (?,?,?,?,?,?)",
         ).run(
@@ -30,6 +50,14 @@ export async function seed(db: DatabaseSync) {
           Date.now(),
         );
         accounts.push({ email, password, role });
+      } else if (devPassword && options?.updateExistingPasswords) {
+        db.prepare("UPDATE users SET password_hash=? WHERE id=?").run(
+          hash,
+          existing.id,
+        );
+        db.prepare("DELETE FROM sessions WHERE user_id=?").run(existing.id);
+        db.prepare("DELETE FROM login_attempts WHERE key=?").run(email);
+        accounts.push({ email, password, role, updated: true });
       }
     }
     const insertWarehouse = db.prepare(

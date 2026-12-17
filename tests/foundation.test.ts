@@ -194,3 +194,38 @@ test("POSIX database creation is private and unsafe existing permissions are rej
     assert.throws(()=>openDatabase(path),/must be private/);
   } finally { rmSync(directory,{recursive:true,force:true}); }
 });
+
+test("optional local AVON_DEV_PASSWORD sets and updates seeded test accounts outside production", async () => {
+  const db = openDatabase(":memory:");
+  const prevNodeEnv = process.env.NODE_ENV;
+  try {
+    const initial = await seed(db);
+    assert.equal(initial.length, 3);
+    const updated = await seed(db, {
+      devPassword: "local-dev-pass",
+      updateExistingPasswords: true,
+    });
+    assert.equal(updated.length, 3);
+    assert.ok(updated.every((a) => a.updated));
+    for (const role of ["admin", "operator", "viewer"]) {
+      const user = await authenticate(db, `${role}@avon.local`, "local-dev-pass");
+      assert.equal(user?.role, role);
+    }
+    await assert.rejects(
+      () => seed(db, { devPassword: "short", updateExistingPasswords: true }),
+      /at least 8 characters/,
+    );
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    await assert.rejects(
+      () =>
+        seed(db, {
+          devPassword: "local-dev-pass",
+          updateExistingPasswords: true,
+        }),
+      /production/,
+    );
+  } finally {
+    (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+    db.close();
+  }
+});
