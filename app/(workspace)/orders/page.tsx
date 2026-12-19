@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db";
 import { listOrders, customers, warehouses, InputError } from "@/lib/orders";
 import { PageHeading } from "@/components/ui";
 import { OrderList, type OrderRow } from "@/components/order-list";
+import { ExportAction } from "@/components/export-action";
 export default async function Orders({
   searchParams,
 }: {
@@ -43,6 +44,9 @@ export default async function Orders({
     next.set("page", String(page));
     return "/orders?" + next;
   };
+  const scopeCustomer = user.customer_id ?? "workspace";
+  const startIndex = data.total ? (data.page - 1) * 20 + 1 : 0;
+  const endIndex = data.total ? Math.min(data.page * 20, data.total) : 0;
   return (
     <>
       <PageHeading
@@ -54,12 +58,13 @@ export default async function Orders({
             : "Prepare dispatches for your customers. Carrier booking comes next."
         }
       >
-        <Link
-          className="button button-secondary"
-          href={"/api/orders/export?" + params}
-        >
-          Export CSV ({activeCustomer ? activeCustomer.name : "Filtered"})
-        </Link>
+        <ExportAction
+          url={"/api/orders/export?" + params.toString()}
+          filename="avon-orders.csv"
+          label={`Export CSV (${activeCustomer ? activeCustomer.name : "Filtered"})`}
+          scopeCustomer={scopeCustomer}
+          variant="secondary"
+        />
         {editable && (
           <>
             <Link className="button button-secondary" href="/orders/import">
@@ -164,19 +169,24 @@ export default async function Orders({
           rows={data.rows as unknown as OrderRow[]}
           editable={editable}
           scopeLabel={scopeLabel}
+          page={data.page}
+          pages={data.pages}
+          total={data.total}
         />
         <div className="table-footer">
-          <span>
-            {data.total} orders · Page {data.page} of {data.pages} · 20 per page
+          <span className="queue-range">
+            {data.total
+              ? `Showing ${startIndex}–${endIndex} of ${data.total} orders · Page ${data.page} of ${data.pages} · 20 per page`
+              : `0 matching orders · Page 1 of 1`}
           </span>
-          <div className="pagination">
+          <nav className="pagination" aria-label="Orders pagination">
             {data.page > 1 && (
               <Link href={pageLink(data.page - 1)}>← Previous</Link>
             )}
             {data.page < data.pages && (
               <Link href={pageLink(data.page + 1)}>Next →</Link>
             )}
-          </div>
+          </nav>
         </div>
       </section>
     </>

@@ -1,0 +1,222 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { subscribeScopeSync } from "@/lib/access-client";
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function filenameFromDisposition(header: string | null, fallback: string) {
+  if (!header) return fallback;
+  const match = /filename\*?=(?:UTF-8''|")?([^";\r\n"]+)/i.exec(header);
+  return match?.[1]?.trim() || fallback;
+}
+
+export function ExportAction({
+  url,
+  filename,
+  label,
+  scopeCustomer,
+  variant = "secondary",
+}: {
+  url: string;
+  filename: string;
+  label: string;
+  scopeCustomer: string;
+  variant?: "primary" | "secondary" | "link";
+}) {
+  const controllerRef = useRef<AbortController | null>(null);
+  const scopeChangedRef = useRef(false);
+  const [phase, setPhase] = useState<"idle" | "busy" | "done" | "cancelled" | "error">("idle");
+  const [statusText, setStatusText] = useState("");
+  const [errorText, setErrorText] = useState("");
+  const [expired, setExpired] = useState(false);
+
+  useEffect(() => {
+    const cancelOnScopeChange = () => {
+      scopeChangedRef.current = true;
+      if (controllerRef.current) {
+        controllerRef.current.abort();
+        controllerRef.current = null;
+        setPhase("cancelled");
+        setStatusText("");
+        setErrorText(
+          "Customer context changed in another tab. Export cancelled to prevent cross-customer download.",
+        );
+      }
+    };
+    const unsubscribe = subscribeScopeSync(cancelOnScopeChange);
+    return () => {
+      unsubscribe();
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+    };
+  }, [scopeCustomer]);
+
+  function cancelExport() {
+    if (!controllerRef.current) return;
+    controllerRef.current.abort();
+    controllerRef.current = null;
+    setPhase("cancelled");
+    setErrorText("");
+    setStatusText("Export cancelled. No file was downloaded.");
+  }
+
+  async function startExport() {
+    if (controllerRef.current) return;
+    scopeChangedRef.current = false;
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    setPhase("busy");
+    setErrorText("");
+    setExpired(false);
+    setStatusText("Preparing export…");
+    try {
+      const response = await fetch(url, {
+        method: "GET",
+        cache: "no-store",
+        signal: controller.signal,
+        headers: {
+          "X-Avon-Scope-Customer": scopeCustomer,
+        },
+      });
+      if (!response.ok) {
+        const body = (await response.text().catch(() => "")).trim().slice(0, 260);
+        if (response.status === 401) {
+          setExpired(true);
+          throw new Error("Your session expired. Sign in again to download this export.");
+        }
+        if (response.status === 403) {
+          throw new Error(
+            body || "You do not have permission to download this export in the current workspace.",
+          );
+        }
+        if (response.status === 404) {
+          throw new Error(
+            body || "This export is unavailable in the current customer scope.",
+          );
+        }
+        throw new Error(body || `Export failed (HTTP ${response.status}).`);
+      }
+
+      const contentLength = Number(response.headers.get("content-length") || 0);
+      const chunks: BlobPart[] = [];
+      let received = 0;
+      const reader = response.body?.getReader();
+      if (reader) {
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (controller.signal.aborted || scopeChangedRef.current) {
+              await reader.cancel().catch(() => {});
+              return;
+            }
+            if (value) {
+              chunks.push(new Uint8Array(value));
+              received += value.byteLength;
+              setStatusText(
+                contentLength > 0
+                  ? `Downloading… ${formatBytes(received)} of ${formatBytes(contentLength)}`
+                  : `Downloading… ${formatBytes(received)}`,
+              );
+            }
+          }
+        } catch (readErr) {
+          await reader.cancel().catch(() => {});
+          throw readErr;
+        }
+      } else {
+        const buffer = await response.arrayBuffer();
+        received = buffer.byteLength;
+        chunks.push(buffer);
+      }
+
+      if (controller.signal.aborted || scopeChangedRef.current) return;
+      const blob = new Blob(chunks, {
+        type: response.headers.get("content-type") || "application/octet-stream",
+      });
+      const resolvedName = filenameFromDisposition(
+        response.headers.get("content-disposition"),
+        filename,
+      );
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = resolvedName;
+      link.style.display = "none";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      setPhase("done");
+      setStatusText(`Downloaded ${resolvedName} (${formatBytes(received)}).`);
+    } catch (err) {
+      if (controller.signal.aborted) {
+        if (!scopeChangedRef.current) {
+          setPhase("cancelled");
+          setStatusText("Export cancelled. No file was downloaded.");
+        }
+        return;
+      }
+      setPhase("error");
+      setStatusText("");
+      setErrorText(
+        err instanceof Error && err.message
+          ? err.message
+          : "Export failed because the server could not be reached. Retry when ready.",
+      );
+    } finally {
+      if (controllerRef.current === controller) {
+        controllerRef.current = null;
+      }
+    }
+  }
+
+  const buttonClass =
+    variant === "primary"
+      ? "button"
+      : variant === "link"
+        ? "text-link export-link-btn"
+        : "button button-secondary";
+
+  return (
+    <span className="export-action">
+      <button
+        type="button"
+        className={buttonClass}
+        disabled={phase === "busy"}
+        aria-busy={phase === "busy"}
+        onClick={() => void startExport()}
+      >
+        {phase === "busy" ? "Exporting…" : label}
+      </button>
+      {phase === "busy" && (
+        <button
+          type="button"
+          className="button button-secondary export-cancel-btn"
+          onClick={cancelExport}
+        >
+          Cancel
+        </button>
+      )}
+      {statusText && (
+        <span className="export-status" role="status" aria-live="polite">
+          {statusText}
+        </span>
+      )}
+      {errorText && (
+        <span className="export-error" role="alert">
+          {errorText}{" "}
+          {expired && (
+            <a className="text-link" href="/login?error=expired">
+              Sign in again
+            </a>
+          )}
+        </span>
+      )}
+    </span>
+  );
+}

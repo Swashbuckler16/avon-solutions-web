@@ -97,6 +97,82 @@ export function openException(db: DatabaseSync, user: User, input: unknown) {
     return { message: "Local exception case opened.", id: caseId };
   });
 }
+export type ExceptionCaseRow = {
+  id: string;
+  shipment_id: string;
+  kind: string;
+  reason: string;
+  status: string;
+  follow_up_date: string;
+  revision: number;
+  awb: string;
+  reference: string;
+  customer: string;
+  history: { action: string; note: string; created_at: number }[];
+};
+export function listExceptionCases(
+  db: DatabaseSync,
+  user: User,
+  params: URLSearchParams,
+) {
+  const q = text(params.get("q") || "", "Search", 100, false),
+    queue = text(params.get("queue") || "", "Queue", 10, false),
+    status = text(params.get("status") || "", "Case status", 20, false);
+  if (!["", "ndr", "npr"].includes(queue))
+    throw new InputError("Invalid exception queue filter.");
+  if (!["", "open", "requested", "resolved"].includes(status))
+    throw new InputError("Invalid exception status filter.");
+  const page = Math.max(
+    1,
+    Math.min(1_000_000, Math.floor(Number(params.get("page"))) || 1),
+  );
+  const limit = 25;
+  const where: string[] = [];
+  const values: (string | number)[] = [];
+  if (user.customer_id) {
+    where.push("o.customer_id=?");
+    values.push(user.customer_id);
+  }
+  if (queue) {
+    where.push("e.kind=?");
+    values.push(queue);
+  }
+  if (status) {
+    where.push("e.status=?");
+    values.push(status);
+  }
+  if (q) {
+    where.push(
+      "(instr(lower(coalesce(s.awb,'')),lower(?))>0 OR instr(lower(o.reference),lower(?))>0 OR instr(lower(o.customer),lower(?))>0 OR instr(lower(e.reason),lower(?))>0)",
+    );
+    values.push(q, q, q, q);
+  }
+  const whereClause = where.length ? "WHERE " + where.join(" AND ") : "";
+  const base = `FROM exception_cases e JOIN shipments s ON s.id=e.shipment_id JOIN orders o ON o.id=s.order_id ${whereClause}`;
+  const total = Number(
+    db.prepare(`SELECT count(*) n ${base}`).get(...values)?.n || 0,
+  );
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const safePage = Math.min(page, pages);
+  const historyStmt = db.prepare(
+    "SELECT action,note,created_at FROM exception_history WHERE case_id=? ORDER BY id DESC",
+  );
+  const rows = db
+    .prepare(
+      `SELECT e.*,s.awb,s.status shipment_status,o.reference,o.customer ${base} ORDER BY e.created_at DESC,e.id DESC LIMIT ? OFFSET ?`,
+    )
+    .all(...values, limit, (safePage - 1) * limit)
+    .map(
+      (row) =>
+        ({
+          ...row,
+          history: historyStmt
+            .all(row.id)
+            .map((entry) => ({ ...entry })),
+        }) as ExceptionCaseRow,
+    );
+  return { rows, total, page: safePage, pages, limit };
+}
 export function exceptionCases(db: DatabaseSync, user: User) {
   return db
     .prepare(
@@ -113,19 +189,7 @@ export function exceptionCases(db: DatabaseSync, user: User) {
             )
             .all(row.id)
             .map((entry) => ({ ...entry })),
-        }) as {
-          id: string;
-          shipment_id: string;
-          kind: string;
-          reason: string;
-          status: string;
-          follow_up_date: string;
-          revision: number;
-          awb: string;
-          reference: string;
-          customer: string;
-          history: { action: string; note: string; created_at: number }[];
-        },
+        }) as ExceptionCaseRow,
     );
 }
 export function exceptionAction(db: DatabaseSync, user: User, input: unknown) {

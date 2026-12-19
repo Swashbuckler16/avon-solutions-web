@@ -30,14 +30,50 @@ export default async function Dispatch({
         ? params.customer
         : cs[0]?.id || "",
     q = (typeof params.q === "string" ? params.q : "").slice(0, 100),
+    requestedPage = Math.max(
+      1,
+      Math.min(1_000_000, Math.floor(Number(params.page)) || 1),
+    ),
+    pageSize = 25,
     staff = !user.customer_id && user.role !== "viewer",
     write = user.role !== "viewer";
+  const scopeCustomer = cs.find((c) => c.id === customer);
+  const scopeLabel = scopeCustomer
+    ? customerLabel(scopeCustomer)
+    : user.customer_id || "Workspace";
+  const whereSql = `FROM orders o WHERE customer_id=? AND (customer_id=? OR ? IS NULL) AND status IN ('new','unprocessed') AND json_extract(details,'$.items') IS NOT NULL AND instr(lower(reference),lower(?))>0 AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_id=o.id AND s.status<>'cancelled')`;
+  const totalOrders = Number(
+    db
+      .prepare(`SELECT count(*) n ${whereSql}`)
+      .get(customer, user.customer_id || null, user.customer_id || null, q)
+      ?.n || 0,
+  );
+  const totalPages = Math.max(1, Math.ceil(totalOrders / pageSize));
+  const safePage = Math.min(requestedPage, totalPages);
   const orders = db
     .prepare(
-      `SELECT * FROM orders o WHERE customer_id=? AND (customer_id=? OR ? IS NULL) AND status IN ('new','unprocessed') AND json_extract(details,'$.items') IS NOT NULL AND instr(lower(reference),lower(?))>0 AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_id=o.id AND s.status<>'cancelled') ORDER BY creation_seq DESC LIMIT 500`,
+      `SELECT * ${whereSql} ORDER BY creation_seq DESC LIMIT ? OFFSET ?`,
     )
-    .all(customer, user.customer_id || null, user.customer_id || null, q)
+    .all(
+      customer,
+      user.customer_id || null,
+      user.customer_id || null,
+      q,
+      pageSize,
+      (safePage - 1) * pageSize,
+    )
     .map((o) => ({ ...o, details: JSON.parse(String(o.details)) }) as Order);
+  const pageLink = (p: number) => {
+    const next = new URLSearchParams();
+    if (customer) next.set("customer", customer);
+    if (q) next.set("q", q);
+    next.set("page", String(p));
+    return "/dispatch?" + next.toString();
+  };
+  const startIndex = totalOrders ? (safePage - 1) * pageSize + 1 : 0;
+  const endIndex = totalOrders
+    ? Math.min(safePage * pageSize, totalOrders)
+    : 0;
   function fields(kind: string, p?: DispatchProfile): FormField[] {
     const c = p?.config;
     const common: FormField[] = [
@@ -226,9 +262,17 @@ export default async function Dispatch({
         </p>
       )}
       <DispatchWorkbench
-        key={`${customer}:${q}`}
+        key={`${user.customer_id || "workspace"}:${customer}:${q}:${safePage}`}
         orders={orders}
         write={write}
+        page={safePage}
+        pages={totalPages}
+        total={totalOrders}
+        scopeLabel={scopeLabel}
+        startIndex={startIndex}
+        endIndex={endIndex}
+        prevHref={safePage > 1 ? pageLink(safePage - 1) : undefined}
+        nextHref={safePage < totalPages ? pageLink(safePage + 1) : undefined}
       />
       {(["rate", "packing"] as const).map((kind) => (
         <section className="card op-panel" key={kind}>

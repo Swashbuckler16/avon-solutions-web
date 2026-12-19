@@ -45,7 +45,9 @@ function credentialKeyPath() {
   return join(dirname(resolve(/*turbopackIgnore: true*/ dbPath)), "credential.key");
 }
 
-function encryptionKey(): { key: Buffer; source: "env" | "local_file" } {
+function encryptionKey(
+  createIfMissing = true,
+): { key: Buffer; source: "env" | "local_file" } {
   const envSecret = process.env.AVON_CREDENTIAL_KEY?.trim();
   if (envSecret) {
     if (envSecret.length < 16)
@@ -60,7 +62,15 @@ function encryptionKey(): { key: Buffer; source: "env" | "local_file" } {
   }
   const keyPath = credentialKeyPath();
   const cached = cachedLocalKeys.get(keyPath);
-  if (cached) return { key: cached, source: "local_file" };
+  if (cached && existsSync(/*turbopackIgnore: true*/ keyPath)) {
+    return { key: cached, source: "local_file" };
+  }
+  if (!createIfMissing && !existsSync(/*turbopackIgnore: true*/ keyPath)) {
+    throw new InputError(
+      "Encryption key missing: provision the original AVON_CREDENTIAL_KEY (or restore credential.key) and restart before retrying.",
+      409,
+    );
+  }
   const dir = dirname(keyPath);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (process.platform !== "win32" && existsSync(/*turbopackIgnore: true*/ keyPath)) {
@@ -120,7 +130,7 @@ export function decryptSecrets(
   if (parts.length !== 3)
     throw new InputError("Corrupt encrypted credential payload.", 500);
   const [ivB64, tagB64, dataB64] = parts;
-  const { key } = encryptionKey();
+  const { key } = encryptionKey(false);
   const decipher = createDecipheriv(
     "aes-256-gcm",
     key,
@@ -385,17 +395,24 @@ export function saveCarrierIntegration(
       try {
         existingSecrets = decryptSecrets(String(existing.credentials_enc), aad);
       } catch {
-        const replacingAnySecret = spec.fields.some(
-          (f) =>
-            f.secret &&
-            (Boolean(
-              optionalText(rawCreds[f.key], f.label, f.maxLength || 200),
-            ) ||
-              clearSecrets.has(f.key)),
+        const previousMeta = parseJsonObject<Record<string, string | boolean>>(
+          existing.credentials_meta,
+          {},
         );
-        if (!replacingAnySecret) {
+        const storedSecretFields = spec.fields.filter(
+          (f) => f.secret && Boolean(previousMeta[`has_${f.key}`]),
+        );
+        const allStoredAddressed =
+          storedSecretFields.length > 0 &&
+          storedSecretFields.every(
+            (f) =>
+              Boolean(
+                optionalText(rawCreds[f.key], f.label, f.maxLength || 200),
+              ) || clearSecrets.has(f.key),
+          );
+        if (!allStoredAddressed) {
           throw new InputError(
-            "Stored credentials could not be unlocked with the current AVON_CREDENTIAL_KEY. Restore the original key or re-enter your secret keys to re-encrypt.",
+            "Stored credentials are locked because the current AVON_CREDENTIAL_KEY is missing or does not match. Provision the original key and restart before retrying, or explicitly re-enter every stored secret to re-encrypt.",
             409,
           );
         }
@@ -546,6 +563,19 @@ export function toggleCarrierIntegration(
       throw new InputError(
         "Open Edit setup and accept Terms & Conditions before enabling this service.",
       );
+    if (nextActive && existing.credentials_enc) {
+      try {
+        decryptSecrets(
+          String(existing.credentials_enc),
+          `${String(existing.carrier_slug)}:${id}`,
+        );
+      } catch {
+        throw new InputError(
+          `Cannot enable ${String(existing.alias_name)} while stored credentials are locked. Provision the original AVON_CREDENTIAL_KEY and restart before retrying.`,
+          409,
+        );
+      }
+    }
     const now = Date.now();
     db.prepare(
       "UPDATE carrier_integrations SET active=?, revision=revision+1, updated_at=? WHERE id=?",
@@ -614,10 +644,14 @@ export function checkCarrierReadiness(
   const aad = `${slug}:${id}`;
   let vaultOk = true;
   let secrets: Record<string, string> = {};
+  let keySource: "env" | "local_file" | "missing" = "missing";
   try {
-    secrets = row.credentials_enc
-      ? decryptSecrets(String(row.credentials_enc), aad)
-      : {};
+    if (row.credentials_enc) {
+      secrets = decryptSecrets(String(row.credentials_enc), aad);
+      keySource = encryptionKey(false).source;
+    } else {
+      keySource = process.env.AVON_CREDENTIAL_KEY?.trim() ? "env" : "local_file";
+    }
   } catch {
     vaultOk = false;
   }
@@ -633,8 +667,10 @@ export function checkCarrierReadiness(
     label: "Encrypted vault",
     ok: vaultOk,
     detail: vaultOk
-      ? `AES-256-GCM decrypt verified (${encryptionKey().source === "env" ? "AVON_CREDENTIAL_KEY" : ".local/credential.key"}).`
-      : "Stored secrets could not be decrypted with the current key. Re-save credentials.",
+      ? row.credentials_enc
+        ? `AES-256-GCM decrypt verified (${keySource === "env" ? "AVON_CREDENTIAL_KEY" : ".local/credential.key"}).`
+        : "No secret fields encrypted for this provider."
+      : "Stored secrets cannot be decrypted with the current encryption key. Provision the original AVON_CREDENTIAL_KEY (or restore the original credential.key) and restart before retrying. Do not overwrite stored credentials.",
   });
 
   for (const field of spec.fields.filter((f) => f.required)) {
@@ -648,7 +684,9 @@ export function checkCarrierReadiness(
         ? field.secret
           ? `Stored (${maskSecret(secrets[field.key])})`
           : String(meta[field.key])
-        : `Missing required ${spec.name} credential.`,
+        : !vaultOk && field.secret && Boolean(meta[`has_${field.key}`])
+          ? "Locked — restore the original encryption key to unlock this stored secret."
+          : `Missing required ${spec.name} credential.`,
     });
   }
 
@@ -675,11 +713,14 @@ export function checkCarrierReadiness(
     carrier: spec.name,
     environment: String(row.environment),
     ready_for_adapter: ready,
+    key_mismatch: !vaultOk,
     mode: "local_config_only",
     checks,
     message: ready
       ? `${String(row.alias_name)} is complete and ready for the ${spec.name} adapter. ${liveNote}`
-      : `${String(row.alias_name)} is missing required fields before live ${spec.name} bookings can run.`,
+      : !vaultOk
+        ? `${String(row.alias_name)} credentials are locked because the matching encryption key is missing or does not match. Provision the original AVON_CREDENTIAL_KEY (or original credential.key) and restart before retrying.`
+        : `${String(row.alias_name)} is missing required fields before live ${spec.name} bookings can run.`,
   };
 }
 

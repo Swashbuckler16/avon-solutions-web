@@ -57,9 +57,25 @@ function BoxFields({
 export function DispatchWorkbench({
   orders,
   write,
+  page = 1,
+  pages = 1,
+  total,
+  scopeLabel,
+  startIndex,
+  endIndex,
+  prevHref,
+  nextHref,
 }: {
   orders: Order[];
   write: boolean;
+  page?: number;
+  pages?: number;
+  total?: number;
+  scopeLabel?: string;
+  startIndex?: number;
+  endIndex?: number;
+  prevHref?: string;
+  nextHref?: string;
 }) {
   const router = useRouter(),
     lock = useRef(false),
@@ -100,10 +116,7 @@ export function DispatchWorkbench({
       setBusy(false);
     }
   }
-  function choose(id: string) {
-    setSelected((v) =>
-      v.includes(id) ? v.filter((x) => x !== id) : [...v, id],
-    );
+  function resetWork() {
     setQuotes([]);
     setAttempts([]);
     setBulkResults([]);
@@ -116,6 +129,16 @@ export function DispatchWorkbench({
     setDeclaredA("");
     setDeclaredB("");
     setResults([]);
+  }
+  function choose(id: string) {
+    setSelected((v) =>
+      v.includes(id) ? v.filter((x) => x !== id) : [...v, id],
+    );
+    resetWork();
+  }
+  function toggleAllVisible(checked: boolean) {
+    setSelected(checked ? orders.map((o) => o.id) : []);
+    resetWork();
   }
   async function transform(kind: string) {
     const result = await operation<{ message: string; results: Result[] }>(
@@ -142,19 +165,53 @@ export function DispatchWorkbench({
     setPlan(null);
     router.refresh();
   }
+  const allVisibleSelected = orders.length > 0 && picked.length === orders.length;
+  const totalCount = total ?? orders.length;
   return (
     <section className="card op-panel">
       <h2>Prepare orders</h2>
       <p>
-        Select from the newest 500 matching unbooked orders. Search above to
-        find older records. Selection applies only to this list.
+        Bounded queue of 25 unbooked orders per page ({totalCount} matching
+        {scopeLabel ? ` · ${scopeLabel}` : ""}). Selection applies only to this
+        visible page and resets on customer or filter change.
       </p>
+      <div className="select-scope-bar">
+        <span>
+          {picked.length} of {orders.length} visible selected · Page {page} of{" "}
+          {pages}
+          {!write ? " · Read-only access" : ""}
+        </span>
+        {write && picked.length > 0 && (
+          <button
+            type="button"
+            className="text-link"
+            disabled={busy}
+            onClick={() => toggleAllVisible(false)}
+          >
+            Clear selection
+          </button>
+        )}
+      </div>
       <fieldset disabled={busy || !write} className="op-fields">
         <div className="table-scroll">
           <table>
+            <caption className="sr-only">
+              Unbooked orders for dispatch. Selection covers visible page {page} only.
+            </caption>
             <thead>
               <tr>
-                <th>Select</th>
+                <th>
+                  {write ? (
+                    <input
+                      type="checkbox"
+                      aria-label={`Select all ${orders.length} visible orders on page ${page}`}
+                      checked={allVisibleSelected}
+                      onChange={(e) => toggleAllVisible(e.target.checked)}
+                    />
+                  ) : (
+                    "Select"
+                  )}
+                </th>
                 <th>Reference</th>
                 <th>Customer</th>
                 <th>Items</th>
@@ -189,9 +246,19 @@ export function DispatchWorkbench({
           )}
         </div>
       </fieldset>
-      <p>
-        {selected.length} selected. {!write && "Read-only access."}
-      </p>
+      <div className="table-footer">
+        <span className="queue-range">
+          {totalCount
+            ? `Showing ${startIndex ?? 1}–${endIndex ?? orders.length} of ${totalCount} unbooked orders · Page ${page} of ${pages} · 25 per page`
+            : "0 matching unbooked orders · Page 1 of 1"}
+        </span>
+        {(prevHref || nextHref) && (
+          <nav className="pagination" aria-label="Dispatch orders pagination">
+            {prevHref && <Link href={prevHref}>← Previous</Link>}
+            {nextHref && <Link href={nextHref}>Next →</Link>}
+          </nav>
+        )}
+      </div>
       {write && (
         <fieldset disabled={busy} className="op-fieldset">
           <details>

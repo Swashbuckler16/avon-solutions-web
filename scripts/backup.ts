@@ -15,7 +15,7 @@ try {
       await copyDatabase(args[0], args[1], true),
     );
     console.log(
-      "Sessions cleared and schedules paused. Stop the app, set AVON_DB_PATH to this file, then restart and sign in.",
+      "Sessions cleared and schedules paused. Stop the app, set AVON_DB_PATH to this file, provision the original AVON_CREDENTIAL_KEY separately if carrier credentials are encrypted, then restart and sign in.",
     );
   } else
     throw new Error(

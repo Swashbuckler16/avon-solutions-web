@@ -4132,6 +4132,99 @@ input[type="checkbox"] {
 .app-shell[data-theme="dark"] .reconcile-confirmed {
   color: #86efac;
 }
+/* P4 Bounded queues, export progress/cancellation, and retry history */
+.export-action {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+.export-link-btn {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.export-cancel-btn {
+  padding-inline: 12px;
+}
+.export-status {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.export-error {
+  font-size: 12px;
+  color: #b91c1c;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.app-shell[data-theme="dark"] .export-error {
+  color: #fca5a5;
+}
+.select-scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 10px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.select-scope-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.queue-range {
+  font-size: 13px;
+  color: var(--muted);
+}
+.retry-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.retry-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--page);
+  color: var(--ink);
+}
+.retry-badge.is-failed {
+  border-color: #f87171;
+  background: #fef2f2;
+  color: #991b1b;
+}
+.app-shell[data-theme="dark"] .retry-badge.is-failed {
+  border-color: #dc2626;
+  background: #3b1515;
+  color: #fecaca;
+}
+@media (max-width: 420px) {
+  .export-action,
+  .select-scope-bar,
+  .select-scope-actions,
+  .table-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .export-action > button {
+    width: 100%;
+    justify-content: center;
+  }
+}
 @media print {
   .app-shell[data-theme] {
     color-scheme: light;

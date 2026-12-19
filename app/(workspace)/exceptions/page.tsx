@@ -1,6 +1,8 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { exceptionCases } from "@/lib/operations";
+import { listExceptionCases } from "@/lib/operations";
+import { InputError, customers } from "@/lib/orders";
 import { reportRows } from "@/lib/reports";
 import { PageHeading } from "@/components/ui";
 import {
@@ -10,40 +12,125 @@ import {
 export default async function Exceptions({
   searchParams,
 }: {
-  searchParams: Promise<{ queue?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const user = await requireUser(),
     db = getDb(),
     staff = !user.customer_id && user.role !== "viewer",
     write = user.role !== "viewer",
-    rows = exceptionCases(db, user),
-    query = await searchParams,
-    initialKind =
-      query.queue === "ndr" || query.queue === "npr" ? query.queue : "";
+    raw = await searchParams,
+    params = new URLSearchParams();
+  for (const [key, value] of Object.entries(raw))
+    if (typeof value === "string") params.set(key, value);
+  let data;
+  try {
+    data = listExceptionCases(db, user, params);
+  } catch (error) {
+    if (error instanceof InputError)
+      return (
+        <div role="alert" className="notice">
+          {error.message} <Link href="/exceptions">Clear filters</Link>
+        </div>
+      );
+    throw error;
+  }
+  const activeCustomer = user.customer_id
+    ? customers(db, user).find((c) => c.id === user.customer_id)
+    : undefined;
+  const scopeLabel = activeCustomer
+    ? activeCustomer.name
+    : user.customer_id
+      ? user.customer_id
+      : "Workspace (all customers)";
+  const pageLink = (page: number) => {
+    const next = new URLSearchParams(params);
+    next.set("page", String(page));
+    return "/exceptions?" + next.toString();
+  };
   const shipments = staff
     ? reportRows(db, user, { mode: "simulator" }).filter(
         (s) => !["delivered", "rto", "cancelled"].includes(String(s.status)),
       )
     : [];
+  const startIndex = data.total ? (data.page - 1) * data.limit + 1 : 0;
+  const endIndex = data.total
+    ? Math.min(data.page * data.limit, data.total)
+    : 0;
   return (
     <>
       <PageHeading
         eyebrow="EXCEPTION DESK"
         title="A clear next step for every delay."
-        description="NDR tracks delivery failures; NPR tracks pickup failures. Case closure does not change shipment tracking."
+        description={
+          activeCustomer
+            ? `Scoped to ${activeCustomer.name}. NDR tracks delivery failures; NPR tracks pickup failures.`
+            : "NDR tracks delivery failures; NPR tracks pickup failures. Case closure does not change shipment tracking."
+        }
       />
       <p className="notice">
         Local simulation only. Requests, contact notes and resolutions are
         stored here; no carrier receives them. Applied tracking exceptions open
         cases automatically.
       </p>
-      <ExceptionQueue
-        key={initialKind}
-        rows={rows as unknown as Parameters<typeof ExceptionQueue>[0]["rows"]}
-        staff={staff}
-        write={write}
-        initialKind={initialKind}
-      />
+      <section className="card op-panel">
+        <form action="/exceptions" className="order-filters">
+          <label>
+            Search cases
+            <input
+              name="q"
+              maxLength={100}
+              defaultValue={params.get("q") || ""}
+              placeholder="AWB, reference, customer or reason"
+            />
+          </label>
+          <label>
+            Queue
+            <select name="queue" defaultValue={params.get("queue") || ""}>
+              <option value="">All queues</option>
+              <option value="ndr">NDR · delivery</option>
+              <option value="npr">NPR · pickup</option>
+            </select>
+          </label>
+          <label>
+            Case status
+            <select name="status" defaultValue={params.get("status") || ""}>
+              <option value="">All statuses</option>
+              <option value="open">Open</option>
+              <option value="requested">Action requested</option>
+              <option value="resolved">Resolved</option>
+            </select>
+          </label>
+          <button className="button">Apply filters</button>
+          <Link className="text-link" href="/exceptions">
+            Reset
+          </Link>
+        </form>
+        <ExceptionQueue
+          key={`${user.customer_id || "workspace"}:${params.toString()}`}
+          rows={data.rows}
+          staff={staff}
+          write={write}
+          page={data.page}
+          pages={data.pages}
+          total={data.total}
+          scopeLabel={scopeLabel}
+        />
+        <div className="table-footer">
+          <span className="queue-range">
+            {data.total
+              ? `Showing ${startIndex}–${endIndex} of ${data.total} cases · Page ${data.page} of ${data.pages} · ${data.limit} per page`
+              : `0 matching cases · Page 1 of 1`}
+          </span>
+          <nav className="pagination" aria-label="Exception cases pagination">
+            {data.page > 1 && (
+              <Link href={pageLink(data.page - 1)}>← Previous</Link>
+            )}
+            {data.page < data.pages && (
+              <Link href={pageLink(data.page + 1)}>Next →</Link>
+            )}
+          </nav>
+        </div>
+      </section>
       {staff && shipments.length > 0 && (
         <OperationForm
           title="Open a local exception"

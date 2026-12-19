@@ -29,10 +29,16 @@ export function OrderList({
   rows,
   editable,
   scopeLabel,
+  page = 1,
+  pages = 1,
+  total,
 }: {
   rows: OrderRow[];
   editable: boolean;
   scopeLabel?: string;
+  page?: number;
+  pages?: number;
+  total?: number;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<string[]>([]),
@@ -78,10 +84,23 @@ export function OrderList({
             ))}
           </div>
         </details>
-        <span>
-          {visibleSelected.length} selected · current page only
-          {scopeLabel ? ` · Scope: ${scopeLabel}` : ""}
-        </span>
+        <div className="select-scope-actions">
+          <span>
+            {visibleSelected.length} of {rows.length} visible selected · page{" "}
+            {page} of {pages}
+            {total !== undefined ? ` (${total} matching)` : ""}
+            {scopeLabel ? ` · Scope: ${scopeLabel}` : ""}
+          </span>
+          {editable && visibleSelected.length > 0 && (
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => setSelected([])}
+            >
+              Clear selection
+            </button>
+          )}
+        </div>
       </div>
       {editable && visibleSelected.length > 0 && (
         <form
@@ -162,7 +181,7 @@ export function OrderList({
               {editable && (
                 <th>
                   <input
-                    aria-label="Select all orders on this page"
+                    aria-label={`Select all ${rows.length} visible orders on page ${page}`}
                     type="checkbox"
                     checked={!!rows.length && visibleSelected.length === rows.length}
                     onChange={(e) =>

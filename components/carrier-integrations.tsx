@@ -43,6 +43,7 @@ type ReadinessResult = {
   carrier: string;
   environment: string;
   ready_for_adapter: boolean;
+  key_mismatch?: boolean;
   mode: string;
   checks: { label: string; ok: boolean; detail: string }[];
   message: string;
@@ -1129,10 +1130,14 @@ export function CarrierIntegrations({
               <h3>
                 {readiness.ready_for_adapter
                   ? "Ready for live adapter"
-                  : "Configuration incomplete"}{" "}
+                  : readiness.key_mismatch
+                    ? "Encryption key required"
+                    : "Configuration incomplete"}{" "}
                 · {readiness.carrier} ({readiness.environment})
               </h3>
-              <p className="muted">{readiness.message}</p>
+              <p className="muted" role={readiness.key_mismatch ? "alert" : undefined}>
+                {readiness.message}
+              </p>
             </div>
             <button
               type="button"

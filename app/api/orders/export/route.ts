@@ -1,10 +1,18 @@
-import { currentUser } from "@/lib/auth";
+import { currentUser, recheckUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { InputError, listOrders } from "@/lib/orders";
 import { csv } from "@/lib/imports";
 export async function GET(request: Request) {
   const user = await currentUser();
   if (!user) return new Response("Sign in required", { status: 401 });
+  const expectedScope = request.headers.get("x-avon-scope-customer");
+  const actualScope = user.customer_id ?? "workspace";
+  if (expectedScope && expectedScope !== actualScope) {
+    return new Response(
+      "Active customer changed since this page loaded. Reload to export for the current customer.",
+      { status: 409, headers: { "Cache-Control": "no-store" } },
+    );
+  }
   try {
     const { rows } = listOrders(
       getDb(),
@@ -12,6 +20,7 @@ export async function GET(request: Request) {
       new URL(request.url).searchParams,
       true,
     );
+    await recheckUser(user);
     return new Response(
       csv([
         [
@@ -46,12 +55,16 @@ export async function GET(request: Request) {
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": "attachment; filename=avon-orders.csv",
           "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
         },
       },
     );
   } catch (error) {
     if (error instanceof InputError)
-      return new Response(error.message, { status: error.status });
+      return new Response(error.message, {
+        status: error.status,
+        headers: { "Cache-Control": "no-store" },
+      });
     throw error;
   }
 }

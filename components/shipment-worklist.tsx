@@ -38,6 +38,8 @@ export async function ShipmentWorklist({
     q.set("page", String(page));
     return path + "?" + q;
   };
+  const startIndex = data.total ? (data.page - 1) * 20 + 1 : 0;
+  const endIndex = data.total ? Math.min(data.page * 20, data.total) : 0;
   return (
     <>
       <PageHeading
@@ -221,17 +223,26 @@ export async function ShipmentWorklist({
           </table>
         </div>
         <div className="table-footer">
-          <span>
-            {data.total} results · page {data.page} of {data.pages}
+          <span className="queue-range">
+            {data.total
+              ? `Showing ${startIndex}–${endIndex} of ${data.total} results · Page ${data.page} of ${data.pages} · 20 per page`
+              : `0 matching results · Page 1 of 1`}
           </span>
-          <div className="pagination">
+          <nav
+            className="pagination"
+            aria-label={
+              direction === "reverse"
+                ? "Returns pagination"
+                : "Shipments pagination"
+            }
+          >
             {data.page > 1 && (
               <Link href={pageLink(data.page - 1)}>← Previous</Link>
             )}
             {data.page < data.pages && (
               <Link href={pageLink(data.page + 1)}>Next →</Link>
             )}
-          </div>
+          </nav>
         </div>
       </section>
     </>

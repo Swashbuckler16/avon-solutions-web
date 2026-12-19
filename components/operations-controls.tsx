@@ -145,138 +145,104 @@ export function ExceptionQueue({
   rows,
   staff,
   write,
-  initialKind = "",
+  page = 1,
+  pages = 1,
+  total,
+  scopeLabel,
 }: {
   rows: CaseRow[];
   staff: boolean;
   write: boolean;
-  initialKind?: string;
+  page?: number;
+  pages?: number;
+  total?: number;
+  scopeLabel?: string;
 }) {
-  const [kind, setKind] = useState(initialKind),
-    [status, setStatus] = useState(""),
-    [q, setQ] = useState(""),
-    [selected, setSelected] = useState<string[]>([]);
-  const filtered = rows.filter(
-    (r) =>
-      (!kind || r.kind === kind) &&
-      (!status || r.status === status) &&
-      `${r.awb} ${r.reference} ${r.customer} ${r.reason}`
-        .toLowerCase()
-        .includes(q.toLowerCase()),
-  );
-  const visible = filtered.slice(0, 100),
-    chosen = visible.filter((r) => selected.includes(r.id));
+  const [selected, setSelected] = useState<string[]>([]);
+  const chosen = rows.filter((r) => selected.includes(r.id));
+  const totalCount = total ?? rows.length;
   return (
     <>
-      <section className="card op-panel">
-        <div className="op-fields">
-          <label className="op-field">
-            Search cases
-            <input
-              value={q}
-              onChange={(e) => {
-                setQ(e.target.value);
-                setSelected([]);
-              }}
-            />
-          </label>
-          <label className="op-field">
-            Queue
-            <select
-              value={kind}
-              onChange={(e) => {
-                setKind(e.target.value);
-                setSelected([]);
-              }}
-            >
-              <option value="">All</option>
-              <option value="ndr">NDR · delivery</option>
-              <option value="npr">NPR · pickup</option>
-            </select>
-          </label>
-          <label className="op-field">
-            Case status
-            <select
-              value={status}
-              onChange={(e) => {
-                setStatus(e.target.value);
-                setSelected([]);
-              }}
-            >
-              <option value="">All</option>
-              <option value="open">Open</option>
-              <option value="requested">Action requested</option>
-              <option value="resolved">Resolved</option>
-            </select>
-          </label>
-        </div>
-        <p>
-          {filtered.length} matching cases. Showing first {visible.length};
-          narrow search for more. Selection covers these visible rows only.
-        </p>
-        {write && (
-          <label>
-            <input
-              type="checkbox"
-              checked={visible.length > 0 && chosen.length === visible.length}
-              onChange={(e) =>
-                setSelected(e.target.checked ? visible.map((r) => r.id) : [])
-              }
-            />{" "}
-            Select visible cases
-          </label>
-        )}
-        {visible.map((r) => (
-          <article key={r.id} className="case-entry">
-            <h3>
-              {write && (
-                <input
-                  aria-label={`Select ${r.reference} ${r.kind}`}
-                  type="checkbox"
-                  checked={selected.includes(r.id)}
-                  onChange={(e) =>
-                    setSelected(
-                      e.target.checked
-                        ? [...selected, r.id]
-                        : selected.filter((id) => id !== r.id),
-                    )
-                  }
-                />
-              )}{" "}
-              {r.kind.toUpperCase()} · {r.reference} · {r.status}
-            </h3>
-            <p>
-              {r.customer} · <a href={"/shipments/" + r.shipment_id}>{r.awb}</a>
-            </p>
-            <p>{r.reason}</p>
-            {r.follow_up_date && (
-              <p>
-                Requested follow-up: {r.follow_up_date} · local reminder only
-              </p>
+      <div className="select-scope-bar">
+        <span>
+          {chosen.length} of {rows.length} visible cases selected (page {page} of{" "}
+          {pages}, {totalCount} matching)
+          {scopeLabel ? ` · Scope: ${scopeLabel}` : ""}
+        </span>
+        {write && rows.length > 0 && (
+          <div className="select-scope-actions">
+            <label className="check-label">
+              <input
+                type="checkbox"
+                checked={rows.length > 0 && chosen.length === rows.length}
+                onChange={(e) =>
+                  setSelected(e.target.checked ? rows.map((r) => r.id) : [])
+                }
+              />
+              Select all {rows.length} visible on page {page}
+            </label>
+            {chosen.length > 0 && (
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => setSelected([])}
+              >
+                Clear selection
+              </button>
             )}
-            <details>
-              <summary>Case history ({r.history.length})</summary>
-              <ol>
-                {r.history.map((h, i) => (
-                  <li key={i}>
-                    {h.action} · {h.note} ·{" "}
-                    {new Date(h.created_at).toLocaleString("en-IN", {
-                      timeZone: "Asia/Kolkata",
-                    })}{" "}
-                    IST
-                  </li>
-                ))}
-              </ol>
-            </details>
-          </article>
-        ))}
-        {!visible.length && <p>No matching cases.</p>}
-      </section>
+          </div>
+        )}
+      </div>
+      {rows.map((r) => (
+        <article key={r.id} className="case-entry">
+          <h3>
+            {write && (
+              <input
+                aria-label={`Select ${r.reference} ${r.kind}`}
+                type="checkbox"
+                checked={selected.includes(r.id)}
+                onChange={(e) =>
+                  setSelected(
+                    e.target.checked
+                      ? [...selected, r.id]
+                      : selected.filter((id) => id !== r.id),
+                  )
+                }
+              />
+            )}{" "}
+            {r.kind.toUpperCase()} · {r.reference} · {r.status}
+          </h3>
+          <p>
+            {r.customer} · <a href={"/shipments/" + r.shipment_id}>{r.awb}</a>
+          </p>
+          <p>{r.reason}</p>
+          {r.follow_up_date && (
+            <p>
+              Requested follow-up: {r.follow_up_date} · local reminder only
+            </p>
+          )}
+          <details>
+            <summary>Case history ({r.history.length})</summary>
+            <ol>
+              {r.history.map((h, i) => (
+                <li key={i}>
+                  {h.action} · {h.note} ·{" "}
+                  {new Date(h.created_at).toLocaleString("en-IN", {
+                    timeZone: "Asia/Kolkata",
+                  })}{" "}
+                  IST
+                </li>
+              ))}
+            </ol>
+          </details>
+        </article>
+      ))}
+      {!rows.length && <p>No matching cases.</p>}
       {write && chosen.length > 0 && (
         <OperationForm
           key={chosen.map((r) => r.id).join()}
           action="exception_action"
-          title={`Update ${chosen.length} selected cases`}
+          title={`Update ${chosen.length} selected cases on page ${page}${scopeLabel ? ` (${scopeLabel})` : ""}`}
           data={{
             cases: chosen.map((r) => ({ id: r.id, revision: r.revision })),
           }}

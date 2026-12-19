@@ -11,6 +11,14 @@ import { excel } from "@/lib/excel";
 export async function GET(request: Request) {
   const user = await currentUser();
   if (!user) return new Response("Sign in required", { status: 401 });
+  const expectedScope = request.headers.get("x-avon-scope-customer");
+  const actualScope = user.customer_id ?? "workspace";
+  if (expectedScope && expectedScope !== actualScope) {
+    return new Response(
+      "Active customer changed since this page loaded. Reload to download for the current customer.",
+      { status: 409, headers: { "Cache-Control": "no-store" } },
+    );
+  }
   try {
     const params = new URL(request.url).searchParams;
     if (params.get("format") === "xlsx") {
@@ -32,6 +40,7 @@ export async function GET(request: Request) {
     const content = params.has("run")
       ? reportDownload(getDb(), user, params.get("run")!)
       : reportCsv(getDb(), user, Object.fromEntries(params));
+    await recheckUser(user);
     return new Response(content, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
@@ -42,7 +51,10 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     if (error instanceof InputError)
-      return new Response(error.message, { status: error.status });
+      return new Response(error.message, {
+        status: error.status,
+        headers: { "Cache-Control": "no-store" },
+      });
     throw error;
   }
 }

@@ -17,6 +17,7 @@ import {
 import { PageHeading } from "@/components/ui";
 import { OperationForm } from "@/components/operations-controls";
 import { PerformancePanels } from "@/components/performance-panels";
+import { ExportAction } from "@/components/export-action";
 const formatField = {
   name: "format",
   label: "Download format",
@@ -52,7 +53,10 @@ export default async function Analytics({
     activeCustomer = user.customer_id
       ? accessibleCustomers.find((c) => c.id === user.customer_id)
       : undefined,
-    query = new URLSearchParams(filters).toString();
+    scopeCustomer = user.customer_id ?? "workspace",
+    query = new URLSearchParams(filters).toString(),
+    visibleDefinitions = definitions.slice(0, 25),
+    hasMoreDefinitions = definitions.length > 25;
   return (
     <>
       <PageHeading
@@ -68,17 +72,22 @@ export default async function Analytics({
           Freight & feedback
         </Link>
         {data && (
-          <a
-            className="button button-secondary"
-            href={"/api/reports?" + query + "&format=xlsx"}
-          >
-            Download Excel{activeCustomer ? ` (${activeCustomer.name})` : " workbook"}
-          </a>
+          <ExportAction
+            url={"/api/reports?" + query + "&format=xlsx"}
+            filename="avon-report.xlsx"
+            label={`Download Excel${activeCustomer ? ` (${activeCustomer.name})` : " workbook"}`}
+            scopeCustomer={scopeCustomer}
+            variant="secondary"
+          />
         )}
         {data && (
-          <a className="button" href={"/api/reports?" + query}>
-            Download CSV{activeCustomer ? ` (${activeCustomer.name})` : ""}
-          </a>
+          <ExportAction
+            url={"/api/reports?" + query}
+            filename="avon-shipment-report.csv"
+            label={`Download CSV${activeCustomer ? ` (${activeCustomer.name})` : ""}`}
+            scopeCustomer={scopeCustomer}
+            variant="primary"
+          />
         )}
       </PageHeading>
       <form className="card op-panel op-fields">
@@ -241,77 +250,105 @@ export default async function Analytics({
       )}
       <section className="card op-panel">
         <h2 id="saved">My saved reports</h2>
-        {(page > 1 || definitions.length > 25) && (
-          <nav className="pagination" aria-label="Saved reports">
-            {page > 1 && <Link href={`/analytics?${query}&savedPage=${page - 1}#saved`}>Previous</Link>}
-            <span>Page {page}</span>
-            {definitions.length > 25 && <Link href={`/analytics?${query}&savedPage=${page + 1}#saved`}>Next</Link>}
-          </nav>
-        )}
+        <div className="table-footer">
+          <span className="queue-range">
+            Showing {visibleDefinitions.length} saved definition
+            {visibleDefinitions.length === 1 ? "" : "s"} on page {page} (bounded
+            to 25 per page{hasMoreDefinitions ? "; more available" : ""})
+          </span>
+          {(page > 1 || hasMoreDefinitions) && (
+            <nav className="pagination" aria-label="Saved reports pagination">
+              {page > 1 && (
+                <Link href={`/analytics?${query}&savedPage=${page - 1}#saved`}>
+                  ← Previous
+                </Link>
+              )}
+              <span>Page {page}</span>
+              {hasMoreDefinitions && (
+                <Link href={`/analytics?${query}&savedPage=${page + 1}#saved`}>
+                  Next →
+                </Link>
+              )}
+            </nav>
+          )}
+        </div>
         <p>
           Only you can view your definitions and generated files. Scheduled
           output is addressed to your account email in the local outbox; nothing
           is emailed. Run <code>npm run scheduler -- --watch</code> locally for
           minute-by-minute processing while this computer is on. Missed
-          intervals coalesce into one run.
+          intervals coalesce into one run. Failed schedules retry up to 3
+          attempts (1 min, then 2 min backoff) before pausing automatically.
         </p>
-        {definitions.slice(0, 25).map((d) => (
-          <details key={String(d.id)}>
-            <summary>
-              {String(d.name)} ·{" "}
-              {d.interval_hours
-                ? `${d.interval_hours} hourly interval`
-                : "manual"}
-            </summary>
-            <p>
-              Filters:{" "}
-              {Object.entries(d.filters)
-                .filter(([, v]) => v)
-                .map(([k, v]) => `${k}: ${v}`)
-                .join(" · ")}
-            </p>
-            <p>
-              Next scheduled run:{" "}
-              {d.interval_hours
-                ? new Date(Math.max(d.next_run, d.available_at)).toLocaleString("en-IN", {
-                    timeZone: "Asia/Kolkata",
-                  }) + " IST"
-                : "disabled"}
-            </p>
-            {write && (
-              <>
-                <OperationForm
-                  action="report_run"
-                  title="Generate now"
-                  data={{ id: d.id }}
-                  button={`Generate ${d.format.toUpperCase()}`}
-                />
-                <OperationForm
-                  key={String(d.revision)}
-                  action="report_save"
-                  title="Edit schedule / pause"
-                  data={{ id: d.id, revision: d.revision, filters: d.filters }}
-                  fields={[
-                    { ...formatField, value: d.format },
-                    {
-                      name: "name",
-                      label: "Report name",
-                      value: String(d.name),
-                    },
-                    {
-                      name: "interval_hours",
-                      label: "Interval hours (0 pauses)",
-                      type: "number",
-                      value: String(d.interval_hours),
-                      min: 0,
-                      max: 720,
-                    },
-                  ]}
-                />
-              </>
-            )}
-          </details>
-        ))}
+        {!visibleDefinitions.length && (
+          <p className="muted">No saved reports on this page.</p>
+        )}
+        {visibleDefinitions.map((d) => {
+          const scheduleState = !d.interval_hours
+            ? "Paused / manual"
+            : d.attempts > 0
+              ? `Retrying (attempt ${d.attempts} of 3)`
+              : `Every ${d.interval_hours}h`;
+          return (
+            <details key={String(d.id)}>
+              <summary>
+                {String(d.name)} · {scheduleState}
+              </summary>
+              <p>
+                Filters:{" "}
+                {Object.entries(d.filters)
+                  .filter(([, v]) => v)
+                  .map(([k, v]) => `${k}: ${v}`)
+                  .join(" · ") || "default"}
+              </p>
+              <p>
+                Next scheduled run:{" "}
+                {d.interval_hours
+                  ? new Date(
+                      Math.max(d.next_run, d.available_at),
+                    ).toLocaleString("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                    }) + " IST"
+                  : "paused / manual (edit and set interval hours above 0 to resume)"}
+                {d.interval_hours > 0 && d.attempts > 0
+                  ? ` · Backoff after attempt ${d.attempts} of 3`
+                  : ""}
+              </p>
+              {write && (
+                <>
+                  <OperationForm
+                    action="report_run"
+                    title="Generate now"
+                    data={{ id: d.id }}
+                    button={`Generate ${d.format.toUpperCase()}`}
+                  />
+                  <OperationForm
+                    key={String(d.revision)}
+                    action="report_save"
+                    title="Edit schedule / pause"
+                    data={{ id: d.id, revision: d.revision, filters: d.filters }}
+                    fields={[
+                      { ...formatField, value: d.format },
+                      {
+                        name: "name",
+                        label: "Report name",
+                        value: String(d.name),
+                      },
+                      {
+                        name: "interval_hours",
+                        label: "Interval hours (0 pauses)",
+                        type: "number",
+                        value: String(d.interval_hours),
+                        min: 0,
+                        max: 720,
+                      },
+                    ]}
+                  />
+                </>
+              )}
+            </details>
+          );
+        })}
       </section>
       {write && (
         <OperationForm
@@ -321,27 +358,63 @@ export default async function Analytics({
         />
       )}
       <section className="card op-panel">
-        <h2>Local outbox & report history</h2>
-        <p>Latest 100 runs. Local only — no messages sent.</p>
-        {runs.map((r) => (
-          <article className="case-entry" key={String(r.id)}>
-            <strong>
-              {String(r.name)} · {String(r.status)}
-            </strong>
-            <p>
-              {new Date(Number(r.created_at)).toLocaleString("en-IN", {
-                timeZone: "Asia/Kolkata",
-              })}{" "}
-              IST · To: {String(r.recipient)}
-            </p>
-            <p>{String(r.message)}</p>
-            {r.status === "ready" && (
-              <a href={"/api/reports?run=" + r.id + "&format=" + r.format}>
-                Download generated {String(r.format).toUpperCase()}
-              </a>
-            )}
-          </article>
-        ))}
+        <h2>Local outbox &amp; retry history</h2>
+        <p>
+          Showing latest {runs.length} of up to 100 runs in this scope. Local
+          only — no messages sent.
+        </p>
+        {!runs.length && <p className="muted">No report runs recorded yet.</p>}
+        {runs.map((r) => {
+          const isScheduled = r.scheduled_for != null && Number(r.scheduled_for) > 0;
+          const attempt = Number(r.attempt || 1);
+          const failed = r.status === "failed";
+          return (
+            <article className="case-entry" key={String(r.id)}>
+              <div className="retry-meta">
+                <strong>
+                  {String(r.name)} · {String(r.status)}
+                </strong>
+                <span
+                  className={`retry-badge ${failed ? "is-failed" : "is-ready"}`}
+                >
+                  {isScheduled
+                    ? `Scheduled · Attempt ${attempt} of 3`
+                    : "Manual run"}
+                </span>
+              </div>
+              <p>
+                Ran:{" "}
+                {new Date(Number(r.created_at)).toLocaleString("en-IN", {
+                  timeZone: "Asia/Kolkata",
+                })}{" "}
+                IST
+                {isScheduled && (
+                  <>
+                    {" "}
+                    · Scheduled for:{" "}
+                    {new Date(Number(r.scheduled_for)).toLocaleString("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                    })}{" "}
+                    IST
+                  </>
+                )}
+                {r.recipient ? ` · To: ${String(r.recipient)}` : ""}
+              </p>
+              <p className={failed ? "export-error" : undefined}>
+                {String(r.message)}
+              </p>
+              {r.status === "ready" && (
+                <ExportAction
+                  url={"/api/reports?run=" + r.id + "&format=" + r.format}
+                  filename={`avon-report-${String(r.id).slice(0, 8)}.${String(r.format)}`}
+                  label={`Download generated ${String(r.format).toUpperCase()}`}
+                  scopeCustomer={scopeCustomer}
+                  variant="link"
+                />
+              )}
+            </article>
+          );
+        })}
       </section>
     </>
   );
