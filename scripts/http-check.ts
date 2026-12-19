@@ -259,6 +259,13 @@ try {
       const info = await probe.json();
       assert.deepEqual(Object.keys(info),["user"]);
       assert.equal(info.user.customer_id,b);
+      for (const route of ["/api/orders/export", "/api/reports", "/api/reports?format=xlsx"]) {
+        const stale = await request(route, {
+          headers: { Cookie: cookie, "X-Avon-Scope-Customer": "workspace" },
+        });
+        assert.equal(stale.status, 409);
+        assert.equal(stale.headers.get("cache-control"), "no-store");
+      }
       const context = await (await get("/api/access")).json();
       assert.equal(context.user.customer_id,b);
       assert.equal(context.user.role,"operator");

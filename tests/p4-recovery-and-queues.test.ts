@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -258,8 +259,8 @@ test("P4 synthetic backup/restore drill verifies integrity, totals, paused sched
 
   const prevDbPath = process.env.AVON_DB_PATH;
   const prevCredKey = process.env.AVON_CREDENTIAL_KEY;
-  const syntheticTestKey = "p4-synthetic-drill-key-do-not-reuse-001";
-  const wrongTestKey = "p4-wrong-drill-key-do-not-match-999";
+  const syntheticTestKey = randomUUID();
+  const wrongTestKey = randomUUID();
 
   try {
     process.env.AVON_DB_PATH = srcDbPath;
@@ -272,6 +273,7 @@ test("P4 synthetic backup/restore drill verifies integrity, totals, paused sched
     let preSnapshotOrderCount = 0;
     let preSnapshotPaise = 0;
     let savedEncBlob = "";
+    let savedRun = "", originalCsv = "";
 
     try {
       seedUser(src, staffAdmin);
@@ -373,6 +375,9 @@ test("P4 synthetic backup/restore drill verifies integrity, totals, paused sched
       const doneRuns = runScheduledReports(src, due, staffAdmin);
       assert.equal(doneRuns.length, 1);
       assert.equal(doneRuns[0].status, "ready");
+      savedRun = doneRuns[0].id;
+      originalCsv = reportDownload(src, staffAdmin, savedRun);
+      assert.match(originalCsv, /MARKER-BEFORE-SNAPSHOT/);
 
       const summary = src
         .prepare("SELECT count(*) n, sum(amount_paise) paise FROM orders")
@@ -448,6 +453,13 @@ test("P4 synthetic backup/restore drill verifies integrity, totals, paused sched
         1,
       );
 
+      assert.equal(reportDownload(restoredA, staffAdmin, savedRun), originalCsv);
+      const proof = restoredA.prepare(
+        "SELECT hex(p.content) bytes,o.reference FROM delivery_proofs p JOIN shipments s ON s.id=p.shipment_id JOIN orders o ON o.id=s.order_id WHERE p.id='pod-1'",
+      ).get();
+      assert.equal(proof?.bytes, "89504E47");
+      assert.equal(proof?.reference, "MARKER-BEFORE-SNAPSHOT");
+
       // Sessions & access links revoked; schedules paused with zero attempts & available_at.
       assert.equal(
         Number(restoredA.prepare("SELECT count(*) n FROM sessions").get()?.n),
@@ -489,6 +501,15 @@ test("P4 synthetic backup/restore drill verifies integrity, totals, paused sched
         request_key: pendingRequestKey,
       });
       assert.equal(reconciled.state, "booked");
+      assert.equal(reconcileBooking(restoredA, staffAdmin, {
+        request_key: pendingRequestKey,
+      }).id, reconciled.id);
+      const match = restoredA.prepare(
+        `SELECT count(*) n FROM booking_attempts b JOIN simulator_receipts r USING(booking_ref)
+         JOIN shipments s ON s.id=b.shipment_id JOIN tracking_events t ON t.shipment_id=s.id
+         WHERE b.request_key=? AND s.awb=r.awb AND s.price_paise=r.price_paise AND t.event_key='booking'`,
+      ).get(pendingRequestKey);
+      assert.equal(match?.n, 1);
       assert.equal(
         Number(restoredA.prepare("SELECT count(*) n FROM shipments").get()?.n),
         2,

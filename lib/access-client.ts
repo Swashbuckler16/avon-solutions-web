@@ -75,7 +75,7 @@ export function broadcastScopeChange(fingerprint: string) {
   } catch {}
 }
 
-export function subscribeScopeSync(onNotify: () => void) {
+export function subscribeScopeSync(onNotify: () => void, includeFocus = true) {
   if (typeof window === "undefined") return () => {};
   let channel: BroadcastChannel | null = null;
   try {
@@ -92,10 +92,10 @@ export function subscribeScopeSync(onNotify: () => void) {
     if (document.visibilityState === "visible") onNotify();
   };
   const onRestore = (event: PageTransitionEvent) => { if (event.persisted) onNotify(); };
-  window.addEventListener("pageshow", onRestore);
+  if (includeFocus) window.addEventListener("pageshow", onRestore);
   window.addEventListener("storage", onStorage);
-  window.addEventListener("focus", onFocus);
-  document.addEventListener("visibilitychange", onVisibility);
+  if (includeFocus) window.addEventListener("focus", onFocus);
+  if (includeFocus) document.addEventListener("visibilitychange", onVisibility);
   return () => {
     channel?.close();
     window.removeEventListener("pageshow", onRestore);

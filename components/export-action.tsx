@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { subscribeScopeSync } from "@/lib/access-client";
+import { fetchAccessContext, subscribeScopeSync } from "@/lib/access-client";
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -28,31 +28,14 @@ export function ExportAction({
   variant?: "primary" | "secondary" | "link";
 }) {
   const controllerRef = useRef<AbortController | null>(null);
-  const scopeChangedRef = useRef(false);
   const [phase, setPhase] = useState<"idle" | "busy" | "done" | "cancelled" | "error">("idle");
   const [statusText, setStatusText] = useState("");
   const [errorText, setErrorText] = useState("");
   const [expired, setExpired] = useState(false);
 
-  useEffect(() => {
-    const cancelOnScopeChange = () => {
-      scopeChangedRef.current = true;
-      if (controllerRef.current) {
-        controllerRef.current.abort();
-        controllerRef.current = null;
-        setPhase("cancelled");
-        setStatusText("");
-        setErrorText(
-          "Customer context changed in another tab. Export cancelled to prevent cross-customer download.",
-        );
-      }
-    };
-    const unsubscribe = subscribeScopeSync(cancelOnScopeChange);
-    return () => {
-      unsubscribe();
-      controllerRef.current?.abort();
-      controllerRef.current = null;
-    };
+  useEffect(() => () => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
   }, [scopeCustomer]);
 
   function cancelExport() {
@@ -66,9 +49,16 @@ export function ExportAction({
 
   async function startExport() {
     if (controllerRef.current) return;
-    scopeChangedRef.current = false;
     const controller = new AbortController();
     controllerRef.current = controller;
+    // Focus changes ask the shell to recheck access. Only a switch broadcast
+    // should immediately cancel the transfer.
+    const unsubscribe = subscribeScopeSync(() => {
+      if (controllerRef.current !== controller) return;
+      cancelExport();
+      setStatusText("Customer changed. Export cancelled.");
+    }, false);
+    controller.signal.addEventListener("abort", unsubscribe, { once: true });
     setPhase("busy");
     setErrorText("");
     setExpired(false);
@@ -110,7 +100,7 @@ export function ExportAction({
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
-            if (controller.signal.aborted || scopeChangedRef.current) {
+            if (controller.signal.aborted) {
               await reader.cancel().catch(() => {});
               return;
             }
@@ -134,7 +124,12 @@ export function ExportAction({
         chunks.push(buffer);
       }
 
-      if (controller.signal.aborted || scopeChangedRef.current) return;
+      if (controller.signal.aborted) return;
+      // A switch can occur after response headers arrive or while this tab is asleep.
+      const { user } = await fetchAccessContext(true);
+      if (controller.signal.aborted) return;
+      if ((user.customer_id ?? "workspace") !== scopeCustomer)
+        throw new Error("Customer changed. Reload before exporting.");
       const blob = new Blob(chunks, {
         type: response.headers.get("content-type") || "application/octet-stream",
       });
@@ -154,13 +149,7 @@ export function ExportAction({
       setPhase("done");
       setStatusText(`Downloaded ${resolvedName} (${formatBytes(received)}).`);
     } catch (err) {
-      if (controller.signal.aborted) {
-        if (!scopeChangedRef.current) {
-          setPhase("cancelled");
-          setStatusText("Export cancelled. No file was downloaded.");
-        }
-        return;
-      }
+      if (controller.signal.aborted) return;
       setPhase("error");
       setStatusText("");
       setErrorText(
@@ -169,6 +158,7 @@ export function ExportAction({
           : "Export failed because the server could not be reached. Retry when ready.",
       );
     } finally {
+      unsubscribe();
       if (controllerRef.current === controller) {
         controllerRef.current = null;
       }
