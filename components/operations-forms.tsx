@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type {
@@ -550,18 +550,41 @@ export function OrderEditor({
   );
   const [busy, setBusy] = useState(false),
     [generating, setGenerating] = useState(false),
+    [confirmed, setConfirmed] = useState(false),
     [error, setError] = useState("");
+  const genSeq = useRef(0);
+  const updateValue = (updater: (old: OrderData) => OrderData) => {
+    setConfirmed(false);
+    setValue(updater);
+  };
   const set = (key: keyof OrderData, v: unknown) =>
-    setValue((old) => ({ ...old, [key]: v }));
+    updateValue((old) => ({ ...old, [key]: v }));
   const total = value.items.reduce(
     (n, i) => n + Number(i.price || 0) * Number(i.quantity),
     0,
+  );
+  const totalQty = value.items.reduce((n, i) => n + Number(i.quantity || 0), 0);
+  const totalWeight = value.packages.reduce(
+    (n, p) => n + Number(p.weight || 0),
+    0,
+  );
+  const selectedCustomer = customers.find((c) => c.id === value.customer_id);
+  const selectedWarehouse = warehouses.find((w) => w.id === value.warehouse_id);
+  const isInternational = Boolean(
+    value.shipping && value.shipping.country && value.shipping.country !== "IN",
   );
   return (
     <form
       className="order-editor"
       onSubmit={async (e) => {
         e.preventDefault();
+        if (generating) return;
+        if (!confirmed) {
+          setError(
+            "Review the final address, package, and payment summary below and tick the confirmation box before saving.",
+          );
+          return;
+        }
         setBusy(true);
         setError("");
         try {
@@ -586,31 +609,44 @@ export function OrderEditor({
             delivery.
           </p>
           <div className="op-grid">
-            <Field
-              label="Order reference"
-              value={value.reference}
-              onChange={(v) => set("reference", v)}
-              maxLength={60}
-            />
-            <Field
-              label="Parcel reference (auto-generated if blank)"
-              value={value.parcel_reference || ""}
-              onChange={(v) => set("parcel_reference", v)}
-              maxLength={60}
-              required={false}
-            />
+            <label className="op-field">
+              Order reference *
+              <input
+                value={value.reference}
+                required
+                disabled={busy || generating}
+                maxLength={60}
+                onChange={(e) => {
+                  genSeq.current++;
+                  set("reference", e.target.value);
+                }}
+              />
+            </label>
+            <label className="op-field">
+              Parcel reference (auto-generated if blank)
+              <input
+                value={value.parcel_reference || ""}
+                disabled={busy || generating}
+                maxLength={60}
+                onChange={(e) => {
+                  genSeq.current++;
+                  set("parcel_reference", e.target.value);
+                }}
+              />
+            </label>
             <label className="op-field">
               Customer *
               <select
                 required
                 value={value.customer_id}
-                onChange={(e) =>
-                  setValue({
-                    ...value,
+                onChange={(e) => {
+                  genSeq.current++;
+                  updateValue((old) => ({
+                    ...old,
                     customer_id: e.target.value,
                     warehouse_id: "",
-                  })
-                }
+                  }));
+                }}
               >
                 <option value="">Choose customer</option>
                 {customers
@@ -676,22 +712,36 @@ export function OrderEditor({
                 className="button button-secondary"
                 disabled={busy || generating || !value.customer_id}
                 onClick={async () => {
+                  const seq = ++genSeq.current;
+                  const targetCustomer = value.customer_id;
+                  const snapRef = value.reference;
+                  const snapParcel = value.parcel_reference || "";
                   setGenerating(true);
                   setError("");
                   try {
                     const generated = await operation<{
                       reference: string;
                       parcel_reference: string;
-                    }>("order_numbers", { customer_id: value.customer_id });
-                    setValue((old) => ({
-                      ...old,
-                      reference: generated.reference,
-                      parcel_reference: generated.parcel_reference,
-                    }));
+                    }>("order_numbers", { customer_id: targetCustomer });
+                    if (seq !== genSeq.current) return;
+                    updateValue((old) => {
+                      if (
+                        old.customer_id !== targetCustomer ||
+                        old.reference !== snapRef ||
+                        (old.parcel_reference || "") !== snapParcel
+                      ) {
+                        return old;
+                      }
+                      return {
+                        ...old,
+                        reference: generated.reference,
+                        parcel_reference: generated.parcel_reference,
+                      };
+                    });
                   } catch (e) {
-                    setError((e as Error).message);
+                    if (seq === genSeq.current) setError((e as Error).message);
                   } finally {
-                    setGenerating(false);
+                    if (seq === genSeq.current) setGenerating(false);
                   }
                 }}
               >
@@ -975,6 +1025,103 @@ export function OrderEditor({
             required={false}
           />
         </section>
+        <section className="card op-panel" aria-label="Final order summary">
+          <h2>5. Final address, package & payment summary</h2>
+          <p className="muted">
+            Verify these details before saving. Editing any field above resets
+            confirmation automatically.
+          </p>
+          <dl className="manual-review-grid">
+            <div>
+              <dt>Order & Parcel Ref</dt>
+              <dd>
+                {value.reference.trim() || "Not entered"} ·{" "}
+                {value.parcel_reference?.trim() || "Auto-generated on save"}
+              </dd>
+            </div>
+            <div>
+              <dt>Customer & Pickup</dt>
+              <dd>
+                {selectedCustomer ? selectedCustomer.name : "Not selected"} ·{" "}
+                {selectedWarehouse
+                  ? `${selectedWarehouse.name} (${selectedWarehouse.code})`
+                  : "Not selected"}
+              </dd>
+            </div>
+            <div>
+              <dt>Recipient & Delivery Address</dt>
+              <dd>
+                {value.recipient.name.trim() || "Recipient not entered"}
+                {value.recipient.phone.trim()
+                  ? ` (${value.recipient.phone.trim()})`
+                  : ""}
+                <br />
+                {[
+                  value.recipient.address,
+                  value.recipient.city,
+                  value.recipient.state,
+                  value.recipient.pincode,
+                  isInternational ? value.shipping?.country : "IN",
+                ]
+                  .filter((part) => Boolean(part && part.trim()))
+                  .join(", ") || "Address incomplete"}
+              </dd>
+            </div>
+            <div>
+              <dt>Packages & Weight</dt>
+              <dd>
+                {value.packages.length} package
+                {value.packages.length === 1 ? "" : "s"} ·{" "}
+                {Number.isFinite(totalWeight) && totalWeight > 0
+                  ? `${totalWeight.toFixed(3).replace(/\.?0+$/, "")} kg total`
+                  : "Weight pending"}{" "}
+                · {value.carrier}
+              </dd>
+            </div>
+            <div>
+              <dt>Payment & Value</dt>
+              <dd>
+                {value.payment_mode === "cod" ? "Cash on delivery (COD)" : "Prepaid"}{" "}
+                · {value.items.length} line{value.items.length === 1 ? "" : "s"} (
+                {Number.isFinite(totalQty) ? totalQty : 0} qty) ·{" "}
+                {Number.isFinite(total)
+                  ? total.toLocaleString("en-IN", {
+                      style: "currency",
+                      currency: "INR",
+                    })
+                  : "—"}
+                {isInternational && value.shipping?.declared_value
+                  ? ` · Declared ${value.shipping.currency || "USD"} ${value.shipping.declared_value}`
+                  : ""}
+              </dd>
+            </div>
+            <div>
+              <dt>Invoice & E-Waybill</dt>
+              <dd>
+                {value.invoice_number.trim() || "Not entered"} (
+                {value.invoice_date || "—"})
+                {value.ewaybill_no?.trim()
+                  ? ` · EWB ${value.ewaybill_no.trim()}`
+                  : ""}
+              </dd>
+            </div>
+          </dl>
+          <label className="partial-confirm-box">
+            <input
+              type="checkbox"
+              checked={confirmed}
+              disabled={busy || generating}
+              onChange={(e) => {
+                setConfirmed(e.target.checked);
+                if (e.target.checked) setError("");
+              }}
+            />
+            <span>
+              I confirm the recipient address, package measurements, and payment
+              summary above are accurate.
+            </span>
+          </label>
+        </section>
       </fieldset>
       {error && (
         <p role="alert" className="alert alert-error">
@@ -985,14 +1132,16 @@ export function OrderEditor({
         <Link href="/orders" className="button button-secondary">
           Back to orders
         </Link>
-        <button className="button" disabled={busy}>
+        <button className="button" disabled={busy || generating || !confirmed}>
           {busy
             ? "Saving…"
-            : clone
-              ? "Create cloned order"
-              : order
-                ? "Save order"
-                : "Create order"}
+            : generating
+              ? "Generating references…"
+              : clone
+                ? "Create cloned order"
+                : order
+                  ? "Save order"
+                  : "Create order"}
         </button>
       </div>
     </form>

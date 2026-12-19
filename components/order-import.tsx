@@ -1,8 +1,17 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Upload, Download, SlidersHorizontal, Trash2, Info } from "lucide-react";
+import {
+  Upload,
+  Download,
+  SlidersHorizontal,
+  Trash2,
+  Info,
+  RefreshCw,
+  AlertTriangle,
+  FileWarning,
+} from "lucide-react";
 import type { Customer, Warehouse } from "@/lib/orders";
 import {
   csv,
@@ -13,17 +22,22 @@ import {
   businessDate,
   customerLabel,
 } from "@/lib/order-format";
+import {
+  MAX_IMPORT_ROWS,
+  buildCorrectionsCsv,
+  buildPreviewKeysForBatch,
+  extractSavedGroupByOrder,
+  failedSourceRows,
+  mapServerBatchResults,
+  orderedResults,
+  planImportBatches,
+  stripMappingMeta,
+  summarizeImport,
+  withSavedGroupByOrder,
+  type ImportResult,
+  type SourceRow,
+} from "@/lib/import-client";
 import { operation } from "./operations-forms";
-
-type Result = {
-  row: number;
-  reference: string;
-  status: string;
-  message: string;
-  id?: string;
-  preview_key?: string;
-  existing_id?: string;
-};
 
 const PRESET_EXCEL = "__preset_excel__";
 const PRESET_COMPACT = "__preset_compact__";
@@ -47,7 +61,8 @@ function resolvePreset(
   names: string[],
   compactFallback = false,
 ) {
-  if (!names.length) return { ...preset };
+  const clean = stripMappingMeta(preset);
+  if (!names.length) return { ...clean };
   if (compactFallback) {
     return Object.fromEntries(
       importFields.map((f) => [
@@ -57,7 +72,7 @@ function resolvePreset(
     );
   }
   const resolved: Record<string, string> = {};
-  for (const [field, col] of Object.entries(preset)) {
+  for (const [field, col] of Object.entries(clean)) {
     resolved[field] =
       names.find((n) => n.toLowerCase() === col.toLowerCase()) || "";
   }
@@ -92,131 +107,231 @@ export function OrderImport({
   mappings: { name: string; mapping: Record<string, string> }[];
 }) {
   const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [customer, setCustomer] = useState(
       customers.find((c) => c.active)?.id || "",
     ),
     [warehouse, setWarehouse] = useState(""),
     [selectedTemplate, setSelectedTemplate] = useState(PRESET_EXCEL),
     [groupByOrder, setGroupByOrder] = useState(true),
+    [groupTouched, setGroupTouched] = useState(false),
     [mapperOpen, setMapperOpen] = useState(false),
     [fileName, setFileName] = useState(""),
     [headers, setHeaders] = useState<string[]>([]),
-    [rows, setRows] = useState<Record<string, string>[]>([]),
+    [sourceRows, setSourceRows] = useState<SourceRow[]>([]),
     [mapping, setMapping] = useState<Record<string, string>>({
       ...bulkExcelPresetMapping,
     }),
     [name, setName] = useState(""),
-    [results, setResults] = useState<Result[]>([]),
-    [preview, setPreview] = useState(false),
+    [resultsByIndex, setResultsByIndex] = useState<Map<number, ImportResult>>(
+      () => new Map(),
+    ),
+    [resultFilter, setResultFilter] = useState<
+      "all" | "error" | "ready" | "imported"
+    >("all"),
+    [previewReady, setPreviewReady] = useState(false),
+    [partialConfirmed, setPartialConfirmed] = useState(false),
     [message, setMessage] = useState(""),
+    [errorBanner, setErrorBanner] = useState(""),
     [busy, setBusy] = useState(false);
 
-  const reset = () => {
-    setPreview(false);
-    setResults([]);
+  const resetResults = () => {
+    setPreviewReady(false);
+    setPartialConfirmed(false);
+    setResultsByIndex(new Map());
+    setResultFilter("all");
+    setErrorBanner("");
   };
 
   function applyTemplateChoice(value: string) {
     setSelectedTemplate(value);
-    reset();
+    resetResults();
     if (value === PRESET_EXCEL) {
       setMapping(resolvePreset(bulkExcelPresetMapping, headers));
       setGroupByOrder(true);
+      setGroupTouched(false);
     } else if (value === PRESET_COMPACT) {
       setMapping(resolvePreset(compactCsvPresetMapping, headers, true));
       setGroupByOrder(false);
+      setGroupTouched(false);
     } else {
       const saved = mappings.find((m) => m.name === value);
-      if (saved) setMapping({ ...saved.mapping });
+      if (saved) {
+        setMapping(stripMappingMeta(saved.mapping));
+        const savedGrouping = extractSavedGroupByOrder(saved.mapping);
+        if (savedGrouping !== undefined) {
+          setGroupByOrder(savedGrouping);
+          setGroupTouched(true);
+        }
+      }
     }
   }
 
-  function buildChunks() {
-    const chunks: { start: number; items: Record<string, string>[] }[] = [];
-    const refCol = mapping.reference;
-    const completed = new Set<string>();
-    const refOf = (i: number) =>
-      String(rows[i]?.[refCol] ?? "")
-        .trim()
-        .toLowerCase();
-    let start = 0;
-    while (start < rows.length) {
-      let end = Math.min(start + 250, rows.length);
-      if (groupByOrder && refCol && end < rows.length) {
-        const boundaryRef = refOf(end - 1);
-        if (boundaryRef && refOf(end) === boundaryRef) {
-          let adjusted = end;
-          while (adjusted > start && refOf(adjusted - 1) === boundaryRef) {
-            adjusted--;
-          }
-          if (adjusted > start) {
-            end = adjusted;
-          } else {
-            while (end < rows.length && refOf(end) === boundaryRef) end++;
-            if (end - start > 500)
-              throw new Error(
-                "One order reference spans more than 500 rows; split the order first.",
-              );
-          }
-        }
-      }
-      if (groupByOrder && refCol) {
-        const refs = new Set<string>();
-        for (let i = start; i < end; i++) {
-          const key = refOf(i);
-          if (!key) continue;
-          if (completed.has(key))
-            throw new Error("An Order ID spans batches. Sort the file by Order ID and validate again.");
-          refs.add(key);
-        }
-        for (const key of refs) completed.add(key);
-      }
-      chunks.push({ start, items: rows.slice(start, end) });
-      start = end;
-    }
-    return chunks;
-  }
+  const results = useMemo(
+    () => orderedResults(sourceRows, resultsByIndex),
+    [sourceRows, resultsByIndex],
+  );
 
-  async function submitRows(commit: boolean) {
-    const combined: Result[] = [],
-      seen = new Set<string>(),
-      chunks = buildChunks();
-    for (const chunk of chunks) {
+  const summary = useMemo(
+    () =>
+      summarizeImport(sourceRows, mapping, groupByOrder, resultsByIndex),
+    [sourceRows, mapping, groupByOrder, resultsByIndex],
+  );
+
+  const filteredResults = useMemo(() => {
+    if (resultFilter === "all") return results;
+    return results.filter((r) => r.status === resultFilter);
+  }, [results, resultFilter]);
+
+  const activeWarehouses = warehouses.filter(
+    (w) => w.active && w.customer_id === customer,
+  );
+  const needsPartialConfirm =
+    previewReady && summary.readyOrders > 0 && summary.rejectedRows > 0;
+
+  async function runBatches(
+    targetRows: SourceRow[],
+    commit: boolean,
+    preserveExisting: Map<number, ImportResult>,
+  ) {
+    const cleanMapping = stripMappingMeta(mapping);
+    const plan = planImportBatches(targetRows, cleanMapping, groupByOrder);
+    const nextResults = new Map<number, ImportResult>(preserveExisting);
+    for (const [idx, localErr] of plan.localErrors) {
+      nextResults.set(idx, localErr);
+    }
+    setResultsByIndex(new Map(nextResults));
+
+    let processedRows = plan.localErrors.size;
+    for (let b = 0; b < plan.batches.length; b++) {
+      const batch = plan.batches[b];
       setMessage(
-        `${commit ? "Importing" : "Validating"} rows ${chunk.start + 1}–${chunk.start + chunk.items.length} of ${rows.length}…`,
+        `${commit ? "Importing" : "Validating"} batch ${b + 1} of ${plan.batches.length} (${processedRows + batch.rows.length} of ${targetRows.length} rows)…`,
       );
-      const batch = await operation<Result[]>(commit ? "import" : "preview", {
-        rows: chunk.items,
-        preview_keys: commit
-          ? chunk.items.map((_, i) => {
-              const result = results[chunk.start + i];
-              return result.status === "ready" ? result.preview_key : null;
-            })
-          : undefined,
-        mapping,
-        customer_id: customer,
-        warehouse_id: warehouse,
-        group_by_order: groupByOrder,
-      });
-      for (const r of batch) {
-        const key = r.reference.trim().toLowerCase();
-        const crossBatchDup =
-          !commit && !groupByOrder && Boolean(key) && seen.has(key);
-        combined.push({
-          ...r,
-          row: r.row + chunk.start,
-          ...(crossBatchDup
-            ? {
-                status: "error",
-                message: "Duplicate reference within this file.",
+      const previewKeys = commit
+        ? buildPreviewKeysForBatch(batch, preserveExisting)
+        : undefined;
+      try {
+        const serverResults = await operation<ImportResult[]>(
+          commit ? "import" : "preview",
+          {
+            rows: batch.rows.map((r) => r.data),
+            preview_keys: previewKeys,
+            mapping: cleanMapping,
+            customer_id: customer,
+            warehouse_id: warehouse,
+            group_by_order: groupByOrder,
+          },
+        );
+        const mapped = mapServerBatchResults(batch, serverResults);
+        for (const [idx, res] of mapped) {
+          nextResults.set(idx, res);
+        }
+        processedRows += batch.rows.length;
+        setResultsByIndex(new Map(nextResults));
+      } catch (error) {
+        if (commit) {
+          const refCol = cleanMapping.reference || "";
+          for (let rest = b; rest < plan.batches.length; rest++) {
+            for (const row of plan.batches[rest].rows) {
+              if (nextResults.get(row.sourceIndex)?.status !== "imported") {
+                nextResults.set(row.sourceIndex, {
+                  row: row.rowNumber,
+                  reference: String(row.data[refCol] ?? "").trim(),
+                  status: "error",
+                  message:
+                    "Import response was interrupted. Re-validate failed groups to confirm saved orders before retrying.",
+                });
               }
-            : {}),
-        });
-        if (key) seen.add(key);
+            }
+          }
+          setResultsByIndex(new Map(nextResults));
+        }
+        throw error;
       }
-      setResults([...combined]);
     }
-    return combined;
+
+    return nextResults;
+  }
+
+  async function handleValidate(failedOnly = false) {
+    setBusy(true);
+    setErrorBanner("");
+    setPartialConfirmed(false);
+    try {
+      const target = failedOnly
+        ? failedSourceRows(sourceRows, resultsByIndex)
+        : sourceRows;
+      if (!target.length) {
+        setMessage("No failed rows remain to re-validate.");
+        return;
+      }
+      const preserved = failedOnly
+        ? new Map(
+            Array.from(resultsByIndex.entries()).filter(
+              ([, res]) => res.status !== "error",
+            ),
+          )
+        : new Map<number, ImportResult>();
+      const updated = await runBatches(target, false, preserved);
+      const stats = summarizeImport(sourceRows, mapping, groupByOrder, updated);
+      setPreviewReady(stats.readyOrders > 0);
+      if (stats.readyOrders === 0 && stats.rejectedRows > 0) {
+        setMessage(
+          `Preview checked: 0 valid orders and ${stats.rejectedRows} rejected row(s). Export corrections or review existing orders below.`,
+        );
+      } else {
+        setMessage(
+          failedOnly
+            ? `Re-validated failed groups: ${stats.readyOrders} order(s) ready, ${stats.rejectedRows} rejected row(s). Nothing new has been saved yet.`
+            : `Preview checked: ${stats.readyOrders} order(s) (${stats.readyItems} items, ${stats.readyBoxes} boxes) ready, ${stats.rejectedRows} rejected row(s). Nothing has been imported yet.`,
+        );
+      }
+    } catch (error) {
+      setErrorBanner((error as Error).message);
+      setMessage("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleImport() {
+    setBusy(true);
+    setErrorBanner("");
+    setPreviewReady(false);
+    setPartialConfirmed(false);
+    try {
+      // Only send rows not already imported in an earlier pass; keep already-imported rows intact.
+      const pendingRows = sourceRows.filter(
+        (r) => resultsByIndex.get(r.sourceIndex)?.status !== "imported",
+      );
+      const updated = await runBatches(pendingRows, true, resultsByIndex);
+      const stats = summarizeImport(sourceRows, mapping, groupByOrder, updated);
+      const parts = [
+        `${stats.importedOrders} order(s) imported (${stats.importedItems} items, ${stats.importedBoxes} boxes)`,
+      ];
+      if (stats.existingOrders > 0) {
+        parts.push(
+          `${stats.existingOrders} already existed (skipped without overwriting)`,
+        );
+      }
+      if (stats.rejectedRows - stats.existingRows > 0) {
+        parts.push(
+          `${stats.rejectedRows - stats.existingRows} row(s) rejected`,
+        );
+      }
+      setMessage(
+        `Import finished: ${parts.join(" · ")}. Review links or export corrections below.`,
+      );
+      router.refresh();
+    } catch (error) {
+      setErrorBanner(
+        `${(error as Error).message} If a network interruption occurred, click "Re-validate failed groups" to check whether any order already saved before retrying.`,
+      );
+      setMessage("");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -227,8 +342,8 @@ export function OrderImport({
             <h2>Upload Excel File</h2>
             <p className="muted">
               Upload your order Excel or CSV file to create multiple orders at
-              once. Supports the 71-column bulk order template and custom column
-              mappings.
+              once. Whole-file grouping combines matching Order IDs across any
+              row positions before sending complete orders to the server.
             </p>
           </div>
           <div className="op-actions">
@@ -297,7 +412,7 @@ export function OrderImport({
               onChange={(e) => {
                 setCustomer(e.target.value);
                 setWarehouse("");
-                reset();
+                resetResults();
               }}
             >
               <option value="">Choose customer</option>
@@ -317,20 +432,28 @@ export function OrderImport({
               value={warehouse}
               onChange={(e) => {
                 setWarehouse(e.target.value);
-                reset();
+                resetResults();
               }}
             >
               <option value="">Choose pickup location</option>
-              {warehouses
-                .filter((w) => w.active && w.customer_id === customer)
-                .map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name} · {w.code}
-                  </option>
-                ))}
+              {activeWarehouses.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name} · {w.code}
+                </option>
+              ))}
             </select>
           </label>
         </div>
+
+        {customer && activeWarehouses.length === 0 && (
+          <p className="notice">
+            No active pickup locations found for this customer.{" "}
+            <Link href="/warehouses" className="text-link">
+              Add a pickup location
+            </Link>{" "}
+            before validating an import.
+          </p>
+        )}
 
         <div className="bulk-upload-grid">
           <div className="bulk-drop-panel">
@@ -364,14 +487,15 @@ export function OrderImport({
                 Choose .xlsx, .csv, or .tsv (up to 5 MB / 5,000 rows)
               </span>
               <input
+                ref={fileInputRef}
                 disabled={busy}
                 type="file"
                 accept=".csv,.tsv,.xlsx"
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
-                  reset();
-                  setRows([]);
+                  resetResults();
+                  setSourceRows([]);
                   setHeaders([]);
                   setFileName("");
                   setMessage("");
@@ -399,7 +523,7 @@ export function OrderImport({
                         max_record_size: 40000,
                       });
                     } else throw new Error("Choose CSV, TSV or XLSX.");
-                    if (table.length < 2 || table.length > 5001)
+                    if (table.length < 2 || table.length > MAX_IMPORT_ROWS + 1)
                       throw new Error(
                         "File must contain a header and 1–5,000 data rows.",
                       );
@@ -412,23 +536,29 @@ export function OrderImport({
                       throw new Error(
                         "Use 1–100 unique, non-empty column headings.",
                       );
-                    const parsed = table.slice(1).map((row) => {
-                      if (row.length > names.length)
-                        throw new Error(
-                          "A row has more cells than the header.",
-                        );
-                      return Object.fromEntries(
-                        names.map((h, i) => [
-                          h,
-                          row[i] instanceof Date
-                            ? row[i].toISOString().slice(0, 10)
-                            : String(row[i] ?? ""),
-                        ]),
-                      );
-                    });
+                    const parsed: SourceRow[] = table
+                      .slice(1)
+                      .map((row, index) => {
+                        if (row.length > names.length)
+                          throw new Error(
+                            `Row ${index + 2} has more cells than the header.`,
+                          );
+                        return {
+                          sourceIndex: index,
+                          rowNumber: index + 2,
+                          data: Object.fromEntries(
+                            names.map((h, i) => [
+                              h,
+                              row[i] instanceof Date
+                                ? row[i].toISOString().slice(0, 10)
+                                : String(row[i] ?? ""),
+                            ]),
+                          ),
+                        };
+                      });
                     setFileName(file.name);
                     setHeaders(names);
-                    setRows(parsed);
+                    setSourceRows(parsed);
                     if (
                       selectedTemplate === PRESET_EXCEL ||
                       selectedTemplate === PRESET_COMPACT
@@ -436,13 +566,15 @@ export function OrderImport({
                       const detected = presetForHeaders(names);
                       setSelectedTemplate(detected.template);
                       setMapping(detected.mapping);
-                      setGroupByOrder(detected.template === PRESET_EXCEL);
+                      if (!groupTouched) {
+                        setGroupByOrder(detected.template === PRESET_EXCEL);
+                      }
                     }
                     setMessage(
                       `Loaded ${parsed.length} rows from ${file.name}. Review mapping and click Validate import.`,
                     );
                   } catch (error) {
-                    setMessage((error as Error).message);
+                    setErrorBanner((error as Error).message);
                   } finally {
                     setBusy(false);
                   }
@@ -457,7 +589,8 @@ export function OrderImport({
                 disabled={busy}
                 onChange={(e) => {
                   setGroupByOrder(e.target.checked);
-                  reset();
+                  setGroupTouched(true);
+                  resetResults();
                 }}
               />
               Combine rows sharing the same Order ID into one multi-item order
@@ -469,24 +602,29 @@ export function OrderImport({
               <Info size={16} /> Instructions
             </h3>
             <ul>
-              <li>Maximum 5,000 rows per file (up to 5 MB, processed in batches of 250).</li>
               <li>
-                Use the provided Excel template (`.xlsx`) to ensure all required
-                fields and headers match cleanly.
+                Limits: up to 5,000 rows per file (5 MB), 500 rows per request,
+                100 items per order, and 20 packages per order.
+              </li>
+              <li>
+                Rows sharing the same Order ID anywhere in the file are grouped
+                together before upload while preserving original spreadsheet row
+                numbers.
               </li>
               <li>Do not modify or duplicate column names in the first row.</li>
               <li>
-                Every order requires a unique Order ID (per customer); Parcel
-                Reference No is auto-generated uniquely if left blank.
+                Every order requires a unique Order ID (per customer); duplicate
+                Parcel Reference Nos across orders are rejected for all affected
+                groups.
               </li>
               <li>
                 Weight units (`kg`, `g`, `lb`), dimension units (`cm`, `mm`,
-                `in`), `Is COD Order` (`TRUE`/`FALSE`), and ISO country codes
-                (`IN`, `US`, `GB`) are converted automatically.
+                `in`, `m`), `Is COD Order` (`TRUE`/`FALSE`), and ISO country
+                codes (`IN`, `US`, `GB`) are converted automatically.
               </li>
               <li>
-                Existing order references are skipped safely and never
-                overwritten on retry.
+                Existing order references are skipped safely and linked for
+                review without ever overwriting saved orders.
               </li>
             </ul>
           </aside>
@@ -496,54 +634,70 @@ export function OrderImport({
           <div className="mapper-drawer">
             <h3>Manage Saved Mappers</h3>
             <p className="muted">
-              Saved templates belong privately to your account and let you reuse
-              custom client spreadsheet layouts.
+              Saved templates belong privately to your account and preserve both
+              your column mappings and multi-row Order ID grouping choice.
             </p>
             {mappings.length > 0 ? (
               <ul className="mapper-list">
-                {mappings.map((m) => (
-                  <li key={m.name}>
-                    <span>
-                      <strong>{m.name}</strong> ·{" "}
-                      {Object.values(m.mapping).filter(Boolean).length} mapped
-                      columns
-                    </span>
-                    <div className="op-actions">
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        disabled={busy}
-                        onClick={() => {
-                          applyTemplateChoice(m.name);
-                          setMessage(`Loaded saved mapper "${m.name}".`);
-                        }}
-                      >
-                        Use template
-                      </button>
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        disabled={busy}
-                        onClick={async () => {
-                          setBusy(true);
-                          try {
-                            await operation("mapping_delete", { name: m.name });
-                            if (selectedTemplate === m.name)
-                              applyTemplateChoice(PRESET_EXCEL);
-                            setMessage(`Deleted saved mapper "${m.name}".`);
-                            router.refresh();
-                          } catch (error) {
-                            setMessage((error as Error).message);
-                          } finally {
-                            setBusy(false);
-                          }
-                        }}
-                      >
-                        <Trash2 size={15} /> Delete
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                {mappings.map((m) => {
+                  const savedGroup = extractSavedGroupByOrder(m.mapping);
+                  const colCount = Object.values(
+                    stripMappingMeta(m.mapping),
+                  ).filter(Boolean).length;
+                  return (
+                    <li key={m.name}>
+                      <span>
+                        <strong>{m.name}</strong> · {colCount} mapped columns
+                        {savedGroup !== undefined && (
+                          <>
+                            {" "}
+                            ·{" "}
+                            {savedGroup
+                              ? "Group by Order ID"
+                              : "One row per order"}
+                          </>
+                        )}
+                      </span>
+                      <div className="op-actions">
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={busy}
+                          onClick={() => {
+                            applyTemplateChoice(m.name);
+                            setMessage(`Loaded saved mapper "${m.name}".`);
+                          }}
+                        >
+                          Use template
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={busy}
+                          onClick={async () => {
+                            setBusy(true);
+                            setErrorBanner("");
+                            try {
+                              await operation("mapping_delete", {
+                                name: m.name,
+                              });
+                              if (selectedTemplate === m.name)
+                                applyTemplateChoice(PRESET_EXCEL);
+                              setMessage(`Deleted saved mapper "${m.name}".`);
+                              router.refresh();
+                            } catch (error) {
+                              setErrorBanner((error as Error).message);
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                        >
+                          <Trash2 size={15} /> Delete
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p className="muted">
@@ -555,17 +709,17 @@ export function OrderImport({
         )}
       </section>
 
-      {rows.length > 0 && (
+      {sourceRows.length > 0 && (
         <section className="card op-panel">
           <h2>2. Review column mapping</h2>
           <p className="muted">
-            {rows.length} rows loaded ({headers.length} columns). Core order
-            fields are shown below; optional 71-column Excel fields are under
-            Advanced fields.
+            {sourceRows.length} rows loaded ({headers.length} columns). Core
+            order fields are shown below; optional 71-column Excel fields are
+            under Advanced fields.
           </p>
           <div className="op-grid">
             <label className="op-field">
-              Save current mapping as
+              Save current mapping & grouping as
               <input
                 maxLength={60}
                 value={name}
@@ -581,13 +735,23 @@ export function OrderImport({
                 disabled={busy || !name.trim()}
                 onClick={async () => {
                   setBusy(true);
+                  setErrorBanner("");
                   try {
-                    await operation("mapping", { name, mapping });
+                    const payload = withSavedGroupByOrder(
+                      mapping,
+                      groupByOrder,
+                    );
+                    await operation("mapping", {
+                      name: name.trim(),
+                      mapping: payload,
+                    });
                     setSelectedTemplate(name.trim());
-                    setMessage("Mapping saved for your account.");
+                    setMessage(
+                      "Mapping and grouping preference saved for your account.",
+                    );
                     router.refresh();
                   } catch (error) {
-                    setMessage((error as Error).message);
+                    setErrorBanner((error as Error).message);
                   } finally {
                     setBusy(false);
                   }
@@ -607,7 +771,7 @@ export function OrderImport({
                   disabled={busy}
                   onChange={(e) => {
                     setMapping({ ...mapping, [field]: e.target.value });
-                    reset();
+                    resetResults();
                   }}
                 >
                   <option value="">Not mapped</option>
@@ -633,7 +797,7 @@ export function OrderImport({
                     disabled={busy}
                     onChange={(e) => {
                       setMapping({ ...mapping, [field]: e.target.value });
-                      reset();
+                      resetResults();
                     }}
                   >
                     <option value="">Not mapped</option>
@@ -659,81 +823,177 @@ export function OrderImport({
               <tbody>
                 <tr>
                   {headers.map((h) => (
-                    <td key={h}>{rows[0][h]}</td>
+                    <td key={h}>{sourceRows[0].data[h]}</td>
                   ))}
                 </tr>
               </tbody>
             </table>
           </div>
-          <button
-            type="button"
-            className="button"
-            disabled={busy || !customer || !warehouse}
-            onClick={async () => {
-              setBusy(true);
-              setPreview(false);
-              try {
-                setResults(await submitRows(false));
-                setPreview(true);
-                setMessage("Preview checked. Nothing has been imported yet.");
-              } catch (error) {
-                setMessage((error as Error).message);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {busy ? "Checking…" : "Validate import"}
-          </button>
+          <div className="op-actions">
+            <button
+              type="button"
+              className="button"
+              disabled={busy || !customer || !warehouse}
+              onClick={() => handleValidate(false)}
+            >
+              {busy ? "Checking…" : "Validate import"}
+            </button>
+          </div>
         </section>
+      )}
+
+      {errorBanner && (
+        <div className="alert alert-error" role="alert">
+          <AlertTriangle size={18} />
+          <span>{errorBanner}</span>
+        </div>
       )}
 
       {results.length > 0 && (
         <section className="card op-panel">
-          <h2>3. Review row results</h2>
-          <p>
-            {results.filter((r) => r.status === "ready").length} ready ·{" "}
-            {results.filter((r) => r.status === "imported").length} imported ·{" "}
-            {results.filter((r) => r.status === "error").length} errors. Invalid
-            rows are skipped; existing orders are never overwritten.
-          </p>
+          <h2>3. Review order & row results</h2>
+          <div className="import-summary-grid" aria-label="Import totals">
+            <div className="import-stat">
+              <span>Orders</span>
+              <strong>
+                {summary.importedOrders > 0
+                  ? `${summary.importedOrders} imported`
+                  : `${summary.readyOrders} ready`}
+              </strong>
+              <small>
+                {summary.importedOrders > 0 && summary.readyOrders > 0
+                  ? `+ ${summary.readyOrders} ready · `
+                  : ""}
+                of {summary.totalOrders} total groups
+              </small>
+            </div>
+            <div className="import-stat">
+              <span>Items</span>
+              <strong>
+                {summary.importedOrders > 0
+                  ? summary.importedItems
+                  : summary.readyItems}
+              </strong>
+              <small>
+                {summary.importedOrders > 0 ? "saved items" : "valid items"} (
+                {summary.totalRows} file rows)
+              </small>
+            </div>
+            <div className="import-stat">
+              <span>Boxes</span>
+              <strong>
+                {summary.importedOrders > 0
+                  ? summary.importedBoxes
+                  : summary.readyBoxes}
+              </strong>
+              <small>
+                {summary.importedOrders > 0
+                  ? "saved packages"
+                  : "valid packages"}
+              </small>
+            </div>
+            <div
+              className={`import-stat ${summary.rejectedRows > 0 ? "is-error" : ""}`}
+            >
+              <span>Rejected rows</span>
+              <strong>{summary.rejectedRows}</strong>
+              <small>
+                {summary.rejectedOrders} group(s)
+                {summary.existingOrders > 0
+                  ? ` · ${summary.existingOrders} already exist`
+                  : ""}
+              </small>
+            </div>
+          </div>
+
+          {needsPartialConfirm && (
+            <label className="partial-confirm-box">
+              <input
+                type="checkbox"
+                checked={partialConfirmed}
+                disabled={busy}
+                onChange={(e) => setPartialConfirmed(e.target.checked)}
+              />
+              <span>
+                <strong>Confirm partial import:</strong>{" "}
+                {summary.rejectedRows} rejected row(s) across{" "}
+                {summary.rejectedOrders} order group(s) will be skipped cleanly
+                (no partial order is ever written). Only the{" "}
+                {summary.readyOrders} complete valid order(s) (
+                {summary.readyItems} items, {summary.readyBoxes} boxes) will be
+                saved.
+              </span>
+            </label>
+          )}
+
           <div className="op-actions">
             <button
               type="button"
               className="button"
               disabled={
-                busy || !preview || !results.some((r) => r.status === "ready")
+                busy ||
+                !previewReady ||
+                summary.readyOrders === 0 ||
+                (needsPartialConfirm && !partialConfirmed)
               }
-              onClick={async () => {
-                setBusy(true);
-                setPreview(false);
-                try {
-                  setResults(await submitRows(true));
-                  setMessage(
-                    "Import completed. Correct failed rows and upload again; existing references will be skipped.",
-                  );
-                  router.refresh();
-                } catch (error) {
-                  setMessage((error as Error).message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
+              onClick={handleImport}
             >
-              Import valid rows
+              {busy
+                ? "Importing…"
+                : summary.rejectedRows > 0
+                  ? `Import ${summary.readyOrders} valid order${summary.readyOrders === 1 ? "" : "s"}`
+                  : `Import ${summary.readyOrders} order${summary.readyOrders === 1 ? "" : "s"}`}
             </button>
+            {summary.rejectedRows > 0 && (
+              <>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={busy || !customer || !warehouse}
+                  onClick={() => handleValidate(true)}
+                >
+                  <RefreshCw size={15} />
+                  Re-validate failed groups
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    download(
+                      "avon-import-corrections.csv",
+                      buildCorrectionsCsv(headers, sourceRows, resultsByIndex),
+                    )
+                  }
+                >
+                  <FileWarning size={15} />
+                  Export corrections (.csv)
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={busy}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={15} />
+                  Upload corrected file
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="button button-secondary"
+              disabled={busy}
               onClick={() =>
                 download(
                   "avon-import-results.csv",
                   csv([
-                    ["Row", "Reference", "Status", "Message"],
+                    ["Row", "Reference", "Status", "Order ID", "Details"],
                     ...results.map((r) => [
                       r.row,
                       r.reference,
-                      r.status,
+                      r.existing_id ? "already_exists" : r.status,
+                      r.id || r.existing_id || "",
                       r.message,
                     ]),
                   ]),
@@ -743,31 +1003,97 @@ export function OrderImport({
               Download results
             </button>
           </div>
+
+          <div className="carrier-tabs" role="tablist" aria-label="Filter rows">
+            {(
+              [
+                ["all", "All rows", results.length],
+                ["error", "Rejected", summary.rejectedRows],
+                [
+                  "ready",
+                  "Ready",
+                  results.filter((r) => r.status === "ready").length,
+                ],
+                [
+                  "imported",
+                  "Imported",
+                  results.filter((r) => r.status === "imported").length,
+                ],
+              ] as const
+            ).map(([key, label, count]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={resultFilter === key}
+                className={`carrier-tab ${resultFilter === key ? "is-active" : ""}`}
+                onClick={() => setResultFilter(key)}
+              >
+                {label} <span className="tab-count">{count}</span>
+              </button>
+            ))}
+          </div>
+
           <div className="table-scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Row</th>
-                  <th>Reference</th>
-                  <th>Result</th>
+                  <th>Sheet Row</th>
+                  <th>Order Reference</th>
+                  <th>Status</th>
                   <th>Details</th>
                 </tr>
               </thead>
               <tbody>
-                {results.map((r) => (
-                  <tr key={r.row}>
-                    <td>{r.row}</td>
-                    <td>
-                      {r.id ? (
-                        <Link href={"/orders/" + r.id}>{r.reference}</Link>
-                      ) : (
-                        r.reference
-                      )}
+                {filteredResults.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="muted">
+                      No rows match this filter.
                     </td>
-                    <td>{r.status}</td>
-                    <td>{r.message}</td>
                   </tr>
-                ))}
+                ) : (
+                  filteredResults.map((r) => {
+                    const isExisting =
+                      r.status === "error" && Boolean(r.existing_id);
+                    return (
+                      <tr key={r.row}>
+                        <td>{r.row}</td>
+                        <td>
+                          {r.id ? (
+                            <Link href={"/orders/" + r.id} className="text-link">
+                              {r.reference}
+                            </Link>
+                          ) : isExisting && r.existing_id ? (
+                            <Link
+                              href={"/orders/" + r.existing_id}
+                              className="text-link"
+                            >
+                              {r.reference} (review existing →)
+                            </Link>
+                          ) : (
+                            r.reference || "—"
+                          )}
+                        </td>
+                        <td>
+                          <span
+                            className={`import-badge ${
+                              r.status === "imported"
+                                ? "is-imported"
+                                : r.status === "ready"
+                                  ? "is-ready"
+                                  : isExisting
+                                    ? "is-existing"
+                                    : "is-error"
+                            }`}
+                          >
+                            {isExisting ? "already exists" : r.status}
+                          </span>
+                        </td>
+                        <td>{r.message}</td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>

@@ -3629,8 +3629,145 @@ input[type="checkbox"] {
   background: #213d3f;
   color: #b7ebe4;
 }
+/* P1 Import summary, partial confirmation, badges & manual order summary */
+.import-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.import-stat {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #f6f9fa;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.import-stat span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.import-stat strong {
+  font-size: 18px;
+  color: var(--ink);
+}
+.import-stat small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.import-stat.is-error {
+  border-color: #f3c4c4;
+  background: #fdf4f4;
+}
+.import-stat.is-error strong {
+  color: #b91c1c;
+}
+.partial-confirm-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 15px;
+  margin-bottom: 16px;
+  border-radius: 10px;
+  border: 1px solid #d5e5ff;
+  background: #f0f6ff;
+  color: #1e3a5f;
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.partial-confirm-box input {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.import-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+.import-badge.is-imported {
+  background: #eaf8ee;
+  color: #15803d;
+}
+.import-badge.is-ready {
+  background: #e6f2f1;
+  color: var(--teal-dark);
+}
+.import-badge.is-existing {
+  background: #fef3c7;
+  color: #92400e;
+}
+.import-badge.is-error {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.manual-review-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #f6f9fa;
+}
+.manual-review-grid dt {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.manual-review-grid dd {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-word;
+}
+.app-shell[data-theme="dark"] .import-stat,
+.app-shell[data-theme="dark"] .manual-review-grid {
+  background: #14222b;
+}
+.app-shell[data-theme="dark"] .import-stat.is-error {
+  background: #351b1e;
+  border-color: #6b2b31;
+}
+.app-shell[data-theme="dark"] .import-stat.is-error strong {
+  color: #fca5a5;
+}
+.app-shell[data-theme="dark"] .partial-confirm-box {
+  background: #162a3d;
+  border-color: #274766;
+  color: #cfe0f5;
+}
+.app-shell[data-theme="dark"] .import-badge.is-imported {
+  background: #163b2a;
+  color: #86efac;
+}
+.app-shell[data-theme="dark"] .import-badge.is-ready {
+  background: #1d3c3b;
+  color: #99f6e4;
+}
+.app-shell[data-theme="dark"] .import-badge.is-existing {
+  background: #422e12;
+  color: #fcd34d;
+}
+.app-shell[data-theme="dark"] .import-badge.is-error {
+  background: #441c1f;
+  color: #fca5a5;
+}
 @media (max-width: 1150px) {
-  .carrier-grid {
+  .carrier-grid,
+  .import-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -3641,7 +3778,9 @@ input[type="checkbox"] {
   .carrier-grid,
   .carrier-form-grid,
   .service-checkbox-grid,
-  .carrier-review-grid {
+  .carrier-review-grid,
+  .import-summary-grid,
+  .manual-review-grid {
     grid-template-columns: 1fr;
   }
   .carrier-stepper {
