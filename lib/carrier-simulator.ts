@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type { Decision, Dispatch, OfflineProvider } from "./carrier-provider.ts";
 import { simulatorCarriers } from "./shipping-format.ts";
 import type { Address, Parcel } from "./orders.ts";
 
@@ -35,4 +38,34 @@ export function simulatedServices(
         : "Fictional domestic test service",
     })),
   );
+}
+
+export function simulatorProvider(db: DatabaseSync): OfflineProvider {
+  function lookup(ref: string): Decision {
+    const receipt = db.prepare(
+      "SELECT awb,price_paise FROM simulator_receipts WHERE booking_ref=?",
+    ).get(ref);
+    return receipt
+      ? { state: "accepted", awb: String(receipt.awb), price_paise: Number(receipt.price_paise) }
+      : { state: "unknown" };
+  }
+
+  function book(input: Dispatch): Decision {
+    const ref = input.booking_ref;
+    const awb = "SIM-" + randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase();
+    db.prepare(
+      `INSERT INTO simulator_receipts(booking_ref,awb,price_paise)
+       SELECT booking_ref,?,? FROM booking_attempts
+       WHERE booking_ref=? AND outcome='pending' AND attempts=?
+       ON CONFLICT(booking_ref) DO NOTHING`,
+    ).run(awb, input.price_paise, ref, input.attempt);
+    return lookup(ref);
+  }
+
+  return {
+    id: "local",
+    mode: "simulator",
+    capabilities: ["book", "lookup", "returns"],
+    book, lookup, returns: book,
+  };
 }

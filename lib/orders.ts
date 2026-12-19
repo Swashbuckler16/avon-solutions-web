@@ -588,7 +588,13 @@ function event(
     "INSERT INTO order_events(order_id,user_id,action,note,created_at) VALUES (?,?,?,?,?)",
   ).run(id, user.id, action, note, Date.now());
 }
+export function requireNoPendingBooking(db: DatabaseSync, orderId: string) {
+  if (db.prepare("SELECT 1 FROM booking_attempts WHERE order_id=? AND outcome='pending'").get(orderId))
+    throw new InputError("Booking pending. Reconcile this order before making changes.", 409);
+}
+
 function editable(db: DatabaseSync, order: Order) {
+  requireNoPendingBooking(db, order.id);
   if (
     !["new", "unprocessed"].includes(order.status) ||
     db

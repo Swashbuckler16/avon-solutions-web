@@ -9,13 +9,15 @@ import {
   writable,
   transaction,
   getOrder,
+  requireNoPendingBooking,
   validateOrder,
   address,
   date,
   type OrderData,
   type Address,
 } from "./orders.ts";
-import { simulatedServices } from "./carrier-simulator.ts";
+import type { Decision, Dispatch, OfflineProvider } from "./carrier-provider.ts";
+import { simulatedServices, simulatorProvider } from "./carrier-simulator.ts";
 import { manualServices } from "./rate-cards.ts";
 import { trackingStatuses, type TrackingStatus } from "./shipping-format.ts";
 
@@ -111,6 +113,7 @@ function eligibility(
   parentId?: string | null,
 ) {
   const order = getOrder(db, user, orderId);
+  requireNoPendingBooking(db, orderId);
   if (parentId) {
     const parent = getShipment(db, user, parentId);
     simulatorOnly(parent);
@@ -155,8 +158,9 @@ export function quoteShipment(
   now = Date.now(),
 ) {
   writable(user);
-  const v = record(input),
-    orderId = text(v.order_id, "Order ID"),
+  const v = record(input);
+  requireSimulator(v);
+  const orderId = text(v.order_id, "Order ID"),
     parentId = v.parent_id ? text(v.parent_id, "Parent shipment") : null;
   return transaction(db, () => {
     const order = eligibility(db, user, orderId, parentId);
@@ -206,6 +210,8 @@ export function quoteShipment(
           }))
         : fictional;
     const quotes = services.map((service) => {
+      if (!Number.isSafeInteger(service.price_paise) || service.price_paise < 0)
+        throw new InputError("Invalid quote amount.", 409);
       if (!service.available)
         return { ...service, id: null, expires_at: now + 900000 };
       const id = randomUUID();
@@ -230,135 +236,79 @@ export function quoteShipment(
     return { mode: "simulator", snapshot, quotes };
   });
 }
+export function requireSimulator(v: Record<string, unknown>) {
+  if (v.mode !== undefined && v.mode !== "simulator")
+    throw new InputError("Live shipping is unavailable. Only simulator mode is supported.", 503);
+}
+
 export type BookingResult = {
   state: "booked" | "retryable" | "unknown";
+  booking_ref?: string;
   id?: string;
+  price_paise?: number;
   message: string;
 };
-export function reconcileBooking(
-  db: DatabaseSync,
-  user: User,
-  input: unknown,
-): BookingResult {
-  writable(user);
-  const v = record(input),
-    key = text(v.request_key, "Request key", 80);
-  const attempt = db
-    .prepare(
-      "SELECT outcome,shipment_id FROM booking_attempts WHERE user_id=? AND request_key=?",
-    )
-    .get(user.id, key);
+type Attempt = {
+  provider: string;
+  booking_ref: string;
+  user_id: string;
+  order_id: string;
+  quote_id: string;
+  attempts: number;
+  scenario: string;
+  outcome: string;
+  shipment_id: string | null;
+  created_at: number;
+};
+
+function loadQuote(db: DatabaseSync, id: string): Quote {
+  const row = db.prepare("SELECT * FROM shipping_quotes WHERE id=?").get(id);
+  if (!row) throw new InputError("Quote not found.", 404);
+  return { ...row, snapshot: JSON.parse(String(row.snapshot)) } as Quote;
+}
+
+function status(db: DatabaseSync, user: User, attempt?: Attempt): BookingResult {
+  const booking_ref = attempt?.booking_ref;
   if (attempt?.shipment_id) {
-    const s = getShipment(db, user, String(attempt.shipment_id));
-    return {
-      state: "booked",
-      id: s.id,
-      message: "Existing simulated booking recovered.",
-    };
+    const s = getShipment(db, user, attempt.shipment_id);
+    return { state: "booked", booking_ref, id: s.id, price_paise: s.price_paise,
+      message: "Existing simulated booking recovered. No duplicate created." };
   }
   if (!attempt || attempt.outcome === "retryable")
-    return {
-      state: "retryable",
-      message: "No booking was created. You may fetch fresh services or retry.",
-    };
-  return {
-    state: "unknown",
-    message:
-      "Outcome unresolved. Keep this request key and do not create another booking.",
-  };
+    return { state: "retryable", booking_ref, message: "No booking recorded for this request. Check the order before retrying." };
+  return { state: "unknown", booking_ref, message: "Booking pending. Refresh its status before submitting another booking." };
 }
-export function bookShipment(
-  db: DatabaseSync,
-  user: User,
-  input: unknown,
-  now = Date.now(),
-): BookingResult {
-  writable(user);
-  const v = record(input),
-    quoteId = text(v.quote_id, "Quote ID"),
-    key = text(v.request_key, "Request key", 80),
-    scenario = text(v.scenario ?? "success", "Simulation scenario", 40);
-  if (!/^[a-zA-Z0-9_-]{8,80}$/.test(key))
-    throw new InputError(
-      "Use a stable request key of 8–80 letters, digits, _ or -.",
-    );
-  if (!["success", "fail_once", "timeout_after_booking"].includes(scenario))
-    throw new InputError("Unknown simulation scenario.");
+
+function settle(db: DatabaseSync, user: User, attempt: Attempt, result: Decision): BookingResult {
   return transaction(db, () => {
-    const row = db
-      .prepare("SELECT * FROM shipping_quotes WHERE id=?")
-      .get(quoteId);
-    if (!row) throw new InputError("Quote not found.", 404);
-    const quote = {
-      ...row,
-      snapshot: JSON.parse(String(row.snapshot)),
-    } as Quote;
-    getOrder(db, user, quote.order_id);
-    const previous = db
-      .prepare(
-        "SELECT * FROM booking_attempts WHERE user_id=? AND request_key=?",
-      )
-      .get(user.id, key);
-    if (
-      previous &&
-      (previous.quote_id !== quoteId || previous.scenario !== scenario)
-    )
-      throw new InputError(
-        "Request key was already used for a different booking.",
-        409,
-      );
-    if (previous?.shipment_id) {
-      const existing = getShipment(db, user, String(previous.shipment_id));
-      return {
-        state: "booked",
-        id: existing.id,
-        message: "Existing booking recovered. No duplicate created.",
-      };
+    const ref = attempt.booking_ref;
+    const current = db.prepare("SELECT * FROM booking_attempts WHERE booking_ref=?").get(ref) as Attempt;
+    getOrder(db, user, current.order_id);
+    if (current.outcome !== "pending" || current.attempts !== attempt.attempts)
+      return status(db, user, current);
+    if (result.state === "rejected") {
+      db.prepare("UPDATE booking_attempts SET outcome='retryable' WHERE booking_ref=?").run(ref);
+      return status(db, user, { ...current, outcome: "retryable" });
     }
-    if (quote.expires_at <= now)
-      throw new InputError("Quote expired. Fetch services again.", 409);
-    const order = eligibility(db, user, quote.order_id, quote.parent_id);
-    const bookingData = quote.parent_id ? quote.snapshot.order : order.details;
-    validateOrder(db, user, bookingData);
-    const warehouse = db
-      .prepare("SELECT revision FROM warehouses WHERE id=?")
-      .get(bookingData.warehouse_id)!;
-    if (
-      order.revision !== quote.order_revision ||
-      Number(warehouse.revision) !== quote.warehouse_revision
-    )
-      throw new InputError(
-        "Order or pickup changed. Fetch services again.",
-        409,
-      );
-    db.prepare(
-      "INSERT INTO booking_attempts(user_id,request_key,quote_id,scenario,attempts,outcome,created_at) VALUES (?,?,?,?,1,'pending',?) ON CONFLICT(user_id,request_key) DO UPDATE SET attempts=attempts+1,outcome='pending'",
-    ).run(user.id, key, quoteId, scenario, now);
-    if (scenario === "fail_once" && !previous) {
-      db.prepare(
-        "UPDATE booking_attempts SET outcome='retryable' WHERE user_id=? AND request_key=?",
-      ).run(user.id, key);
-      return {
-        state: "retryable",
-        message:
-          "Simulated provider failure before booking. Retry the same request safely.",
-      };
-    }
-    const id = randomUUID(),
-      awb =
-        "SIM-" + randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase();
+    if (result.state !== "accepted" || !Number.isSafeInteger(result.price_paise) ||
+        result.price_paise < 0 || typeof result.awb !== "string" || !result.awb.trim())
+      return status(db, user, current);
+
+    // Re-read the committed dispatch. An adapter cannot mutate the stored snapshot.
+    const quote = loadQuote(db, attempt.quote_id);
+    const now = attempt.created_at, id = randomUUID(), awb = result.awb;
     db.prepare(
       "INSERT INTO shipments(id,order_id,status,carrier,created_date,synthetic,mode,direction,parent_id,awb,service,price_paise,snapshot,created_at,last_event_at) VALUES (?,?,'info_received',?,?,1,'simulator',?,?,?,?,?,?,?,?)",
     ).run(
       id,
-      order.id,
+      quote.order_id,
       quote.carrier,
       new Date(now).toISOString().slice(0, 10),
       quote.snapshot.direction,
       quote.parent_id,
       awb,
       quote.service,
-      quote.price_paise,
+      result.price_paise,
       JSON.stringify(quote.snapshot),
       now,
       now,
@@ -380,12 +330,12 @@ export function bookShipment(
     if (!quote.parent_id) {
       db.prepare(
         "UPDATE orders SET status='shipped',revision=revision+1,updated_at=? WHERE id=?",
-      ).run(now, order.id);
+      ).run(now, quote.order_id);
       db.prepare(
         "INSERT INTO order_events(order_id,user_id,action,note,created_at) VALUES (?,?,?,?,?)",
       ).run(
-        order.id,
-        user.id,
+        quote.order_id,
+        attempt.user_id,
         "shipment_booked",
         "Local simulator: " + awb,
         now,
@@ -399,20 +349,137 @@ export function bookShipment(
       "Local simulator",
     );
     db.prepare(
-      "UPDATE booking_attempts SET outcome='booked',shipment_id=? WHERE user_id=? AND request_key=?",
-    ).run(id, user.id, key);
-    return scenario === "timeout_after_booking"
-      ? {
-          state: "unknown",
-          message:
-            "Simulated lost response after acceptance. Retry this same request to recover the booking.",
-        }
-      : {
-          state: "booked",
-          id,
-          message: "Simulated shipment booked. No real pickup or charge.",
-        };
+      "UPDATE booking_attempts SET outcome='booked',shipment_id=? WHERE booking_ref=?",
+    ).run(id, ref);
+    return { state: "booked", booking_ref: ref, id, price_paise: result.price_paise,
+      message: "Simulated shipment booked. No real pickup or charge." };
   });
+}
+
+function resolveAttempt(db: DatabaseSync, user: User, attempt: Attempt, provider: OfflineProvider) {
+  getOrder(db, user, attempt.order_id);
+  if (attempt.outcome !== "pending") return status(db, user, attempt);
+  if (attempt.provider !== provider.id || provider.mode !== "simulator" ||
+      !provider.capabilities.includes("lookup"))
+    throw new InputError("Original booking provider unavailable.", 503);
+
+  // Only the built-in simulator has an authoritative local receipt ledger.
+  // Fence a crashed sender under the same write lock as the negative lookup.
+  if (provider.id === "local") {
+    return transaction(db, () => {
+      const receipt = provider.lookup(attempt.booking_ref);
+      if (receipt.state === "unknown" && Date.now() - attempt.created_at >= 30000)
+        return settle(db, user, attempt, { state: "rejected" });
+      return settle(db, user, attempt, receipt);
+    });
+  }
+  let result: Decision;
+  try {
+    result = provider.lookup(attempt.booking_ref);
+  } catch {
+    return status(db, user, attempt);
+  }
+  return settle(db, user, attempt, result);
+}
+
+export function reconcileBooking(
+  db: DatabaseSync, user: User, input: unknown, provider = simulatorProvider(db),
+): BookingResult {
+  writable(user);
+  const v = record(input);
+  requireSimulator(v);
+  let row;
+  if (v.order_id !== undefined) {
+    const order = getOrder(db, user, text(v.order_id, "Order ID"));
+    row = db.prepare(
+      "SELECT * FROM booking_attempts WHERE order_id=? ORDER BY outcome='pending' DESC, created_at DESC,rowid DESC LIMIT 1",
+    ).get(order.id);
+  } else {
+    row = db.prepare(
+      "SELECT * FROM booking_attempts WHERE user_id=? AND request_key=?",
+    ).get(user.id, text(v.request_key, "Request key", 80));
+  }
+  if (!row) return status(db, user);
+  return resolveAttempt(db, user, row as Attempt, provider);
+}
+
+export function bookShipment(
+  db: DatabaseSync, user: User, input: unknown, now = Date.now(),
+  provider: OfflineProvider = simulatorProvider(db),
+): BookingResult {
+  writable(user);
+  const v = record(input);
+  requireSimulator(v);
+  if (db.isTransaction) throw new InputError("Booking needs its own committed intent.", 409);
+  const quoteId = text(v.quote_id, "Quote ID"),
+    key = text(v.request_key, "Request key", 80),
+    scenario = text(v.scenario ?? "success", "Simulation scenario", 40);
+  if (!/^[a-zA-Z0-9_-]{8,80}$/.test(key))
+    throw new InputError("Use a stable request key of 8–80 letters, digits, _ or -.");
+  if (!["success", "fail_once", "timeout_after_booking"].includes(scenario))
+    throw new InputError("Unknown simulation scenario.");
+  const intent = transaction(db, () => {
+    const quote = loadQuote(db, quoteId);
+    getOrder(db, user, quote.order_id);
+    const previous = db.prepare(
+      "SELECT * FROM booking_attempts WHERE user_id=? AND request_key=?",
+    ).get(user.id, key) as Attempt | undefined;
+    if (previous && (previous.quote_id !== quoteId || previous.scenario !== scenario || previous.provider !== provider.id))
+      throw new InputError("Request key was already used for a different booking.", 409);
+    if (previous && previous.outcome !== "retryable") return { attempt: previous };
+    const operation = quote.parent_id ? "returns" : "book";
+    if (provider.mode !== "simulator" || !provider.capabilities.includes(operation) ||
+        !provider[operation] || !provider.capabilities.includes("lookup"))
+      throw new InputError("Requested shipping capability is unavailable.", 503);
+    if (!Number.isSafeInteger(quote.price_paise) || quote.price_paise < 0)
+      throw new InputError("Invalid quote amount.", 409);
+    if (quote.expires_at <= now)
+      throw new InputError("Quote expired. Fetch services again.", 409);
+    const order = eligibility(db, user, quote.order_id, quote.parent_id);
+    const bookingData = quote.parent_id ? quote.snapshot.order : order.details;
+    validateOrder(db, user, bookingData);
+    const warehouse = db
+      .prepare("SELECT revision FROM warehouses WHERE id=?")
+      .get(bookingData.warehouse_id)!;
+    if (
+      order.revision !== quote.order_revision ||
+      Number(warehouse.revision) !== quote.warehouse_revision
+    )
+      throw new InputError(
+        "Order or pickup changed. Fetch services again.",
+        409,
+      );
+    const attempt = db.prepare(
+      `INSERT INTO booking_attempts(user_id,request_key,quote_id,scenario,attempts,outcome,created_at,booking_ref,order_id,provider)
+       VALUES (?,?,?,?,1,'pending',?,?,?,?)
+       ON CONFLICT(user_id,request_key) DO UPDATE SET
+         attempts=attempts+1,outcome='pending',created_at=excluded.created_at RETURNING *`,
+    ).get(user.id, key, quoteId, scenario, now, randomUUID(), order.id, provider.id) as Attempt;
+    const dispatch: Dispatch = {
+      booking_ref: attempt.booking_ref, attempt: attempt.attempts, quote_id: quoteId, carrier: quote.carrier,
+      service: quote.service, price_paise: quote.price_paise, expires_at: quote.expires_at,
+      snapshot: quote.snapshot,
+      parent_awb: quote.parent_id ? getShipment(db, user, quote.parent_id).awb : null,
+    };
+    return { attempt, dispatch };
+  });
+
+  const { attempt, dispatch } = intent;
+  if (!dispatch) return resolveAttempt(db, user, attempt, provider);
+  if (scenario === "fail_once" && attempt.attempts === 1)
+    return settle(db, user, attempt, { state: "rejected" });
+  let result: Decision;
+  try {
+    result = dispatch.snapshot.direction === "reverse"
+      ? provider.returns!(dispatch)
+      : provider.book(dispatch);
+  } catch {
+    // A transport error does not prove that the provider rejected the booking.
+    return status(db, user, attempt);
+  }
+  if (scenario === "timeout_after_booking" && result.state === "accepted")
+    return status(db, user, attempt);
+  return settle(db, user, attempt, result);
 }
 export function generateWaybill(
   db: DatabaseSync,
@@ -421,73 +488,74 @@ export function generateWaybill(
   now = Date.now(),
 ) {
   writable(user);
-  const v = record(input),
-    orderId = text(v.order_id, "Order ID"),
+  const v = record(input);
+  requireSimulator(v);
+  const orderId = text(v.order_id, "Order ID"),
     suppliedKey = v.request_key
       ? text(v.request_key, "Request key", 80)
       : null;
-  return transaction(db, () => {
-    const order = getOrder(db, user, orderId);
-    const key =
-      suppliedKey ||
-      `wb_${orderId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)}_r${order.revision}`;
-    const existing = db
-      .prepare(
-        "SELECT id,awb,carrier,service FROM shipments WHERE order_id=? AND direction='forward' AND status<>'cancelled' ORDER BY created_at DESC,id DESC LIMIT 1",
-      )
-      .get(orderId) as
-      | { id: string; awb: string | null; carrier: string; service: string }
-      | undefined;
-    if (existing) {
-      return {
-        state: "booked" as const,
-        id: existing.id,
-        awb: existing.awb || "",
-        carrier: existing.carrier,
-        service: existing.service,
-        reference: order.reference,
-        parcel_reference: order.parcel_reference || "",
-        message: "Existing simulated waybill ready.",
-      };
-    }
-    const quoted = quoteShipment(db, user, { order_id: orderId }, now);
-    const available = quoted.quotes.filter((q) => q.available && q.id);
-    if (!available.length)
-      throw new InputError(
-        "No simulated service is available for this order's route or weight.",
-        409,
-      );
-    const preferredCarrier = quoted.snapshot.order.carrier;
-    const chosen =
-      available.find((q) => q.carrier === preferredCarrier) ||
-      [...available].sort(
-        (a, b) =>
-          a.price_paise - b.price_paise || a.carrier.localeCompare(b.carrier),
-      )[0];
-    const booked = bookShipment(
-      db,
-      user,
-      { quote_id: chosen.id, request_key: key, scenario: "success" },
-      now,
-    );
-    const created = getShipment(db, user, booked.id!);
+  const order = getOrder(db, user, orderId);
+  const key =
+    suppliedKey ||
+    `wb_${orderId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)}_r${order.revision}`;
+  const existing = db
+    .prepare(
+      "SELECT id,awb,carrier,service FROM shipments WHERE order_id=? AND direction='forward' AND status<>'cancelled' ORDER BY created_at DESC,id DESC LIMIT 1",
+    )
+    .get(orderId) as
+    | { id: string; awb: string | null; carrier: string; service: string }
+    | undefined;
+  if (existing) {
     return {
       state: "booked" as const,
-      id: created.id,
-      awb: created.awb || "",
-      carrier: created.carrier,
-      service: created.service,
+      id: existing.id,
+      awb: existing.awb || "",
+      carrier: existing.carrier,
+      service: existing.service,
       reference: order.reference,
       parcel_reference: order.parcel_reference || "",
-      message:
-        "Simulated waybill generated with unique tracking number. No real pickup or charge.",
+      message: "Existing simulated waybill ready.",
     };
-  });
+  }
+  const quoted = quoteShipment(db, user, { order_id: orderId }, now);
+  const available = quoted.quotes.filter((q) => q.available && q.id);
+  if (!available.length)
+    throw new InputError(
+      "No simulated service is available for this order's route or weight.",
+      409,
+    );
+  const preferredCarrier = quoted.snapshot.order.carrier;
+  const chosen =
+    available.find((q) => q.carrier === preferredCarrier) ||
+    [...available].sort(
+      (a, b) =>
+        a.price_paise - b.price_paise || a.carrier.localeCompare(b.carrier),
+    )[0];
+  const booked = bookShipment(
+    db,
+    user,
+    { quote_id: chosen.id, request_key: key, scenario: "success" },
+    now,
+  );
+  if (!booked.id) throw new InputError(booked.message, 409);
+  const created = getShipment(db, user, booked.id!);
+  return {
+    state: "booked" as const,
+    id: created.id,
+    awb: created.awb || "",
+    carrier: created.carrier,
+    service: created.service,
+    reference: order.reference,
+    parcel_reference: order.parcel_reference || "",
+    message:
+      "Simulated waybill generated with unique tracking number. No real pickup or charge.",
+  };
 }
 export function cancelShipment(db: DatabaseSync, user: User, input: unknown) {
   writable(user);
-  const v = record(input),
-    id = text(v.id, "Shipment ID"),
+  const v = record(input);
+  requireSimulator(v);
+  const id = text(v.id, "Shipment ID"),
     note = multilineText(v.note, "Cancellation reason", 250);
   return transaction(db, () => {
     const s = getShipment(db, user, id);

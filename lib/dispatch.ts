@@ -19,6 +19,7 @@ import {
 import { profiles } from "./rate-cards.ts";
 import {
   quoteShipment,
+  requireSimulator,
   bookShipment,
   replayTracking,
   getShipment,
@@ -281,8 +282,9 @@ export function transformOrder(db: DatabaseSync, user: User, input: unknown) {
 
 export function bulkQuotes(db: DatabaseSync, user: User, input: unknown) {
   writable(user);
-  const v = record(input),
-    strategy = text(v.strategy ?? "cheapest", "Strategy");
+  const v = record(input);
+  requireSimulator(v);
+  const strategy = text(v.strategy ?? "cheapest", "Strategy");
   if (!["cheapest", "fastest", "balanced"].includes(strategy))
     throw new InputError("Unknown allocation strategy.");
   if (!Array.isArray(v.orders) || !v.orders.length || v.orders.length > 500)
@@ -334,6 +336,7 @@ export function bulkQuotes(db: DatabaseSync, user: User, input: unknown) {
 export function bulkBook(db: DatabaseSync, user: User, input: unknown) {
   writable(user);
   const v = record(input);
+  requireSimulator(v);
   if (!Array.isArray(v.rows) || !v.rows.length || v.rows.length > 500)
     throw new InputError("Confirm 1–500 prepared quotes.");
   return {
@@ -346,6 +349,8 @@ export function bulkBook(db: DatabaseSync, user: User, input: unknown) {
         return {
           id: result.id || id,
           status: result.state,
+          booking_ref: result.booking_ref,
+          price_paise: result.price_paise,
           message: result.message,
         };
       } catch (error) {

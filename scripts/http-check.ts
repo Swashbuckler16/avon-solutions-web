@@ -395,6 +395,10 @@ try {
       );
       assert.equal(quoted.status, 200);
       const quote = (await quoted.json()).quotes[0];
+      for (const action of ["shipping_quote", "shipping_book", "waybill_generate", "bulk_book", "bulk_quotes"]) {
+        const response = await op(action, { mode: "live", order_id: shippingOrder, quote_id: quote.id }, ca);
+        assert.equal(response.status, 503, action);
+      }
       const bookingRequest = {
         quote_id: quote.id,
         request_key: "http-shipping-001",

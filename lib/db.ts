@@ -38,6 +38,7 @@ export function openDatabase(path: string) {
     "010-waybill-and-bulk-fields.sql",
     "011-carrier-integrations.sql",
     "012-account-access.sql",
+    "013-booking-intent.sql",
   ].entries()) {
     const version = index + 1;
     if (

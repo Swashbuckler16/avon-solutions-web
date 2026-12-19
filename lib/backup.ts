@@ -41,7 +41,7 @@ export async function copyDatabase(
         .all();
       if (
         versions.map((v) => v.version).join(",") !==
-        "1,2,3,4,5,6,7,8,9,10,11,12"
+        "1,2,3,4,5,6,7,8,9,10,11,12,13"
       )
         throw new Error(
           "Backup schema does not match this release. Use the matching source version.",

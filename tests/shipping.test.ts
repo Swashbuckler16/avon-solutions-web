@@ -1,3 +1,4 @@
+import type { OfflineProvider } from "../lib/carrier-provider.ts";
 import test from "node:test";
 import { performance } from "../lib/performance.ts";
 import { reportRows } from "../lib/reports.ts";
@@ -671,4 +672,98 @@ test("1-click waybill generation assigns unique tracking no, survives cancellati
   } finally {
     x.db.close();
   }
+});
+
+test("P3 lost acceptance blocks other requests, edits and waybills until scoped lookup", () => {
+  const x = setup();
+  try {
+    const quote = x.quote(), alternate = x.quote();
+    const request = { quote_id: quote.id, request_key: "lost-acceptance", scenario: "timeout_after_booking" };
+    const pending = bookShipment(x.db, x.user, request, x.now);
+    assert.equal(pending.state, "unknown");
+    assert.ok(pending.booking_ref);
+    assert.equal(x.db.prepare("SELECT count(*) n FROM shipments").get()!.n, 0);
+    assert.equal(x.db.prepare("SELECT count(*) n FROM simulator_receipts").get()!.n, 1);
+    assert.throws(() => bookShipment(x.db, x.staff, {
+      quote_id: alternate.id, request_key: "second-click",
+    }, x.now), /pending/);
+    assert.throws(() => generateWaybill(x.db, x.staff, { order_id: x.order }), /pending/);
+    assert.throws(() => saveOrder(x.db, x.user, { ...x.data, revision: 1 }, x.order), /pending/);
+    assert.throws(() => reconcileBooking(x.db, x.other, request), /not found/);
+    assert.throws(() => reconcileBooking(x.db, x.other, { order_id: x.order }), /not found/);
+    assert.throws(() => x.db.prepare("UPDATE shipping_quotes SET price_paise=1 WHERE id=?").run(quote.id), /immutable/);
+    const recovered = reconcileBooking(x.db, x.staff, { order_id: x.order });
+    assert.equal(recovered.state, "booked");
+    assert.equal(recovered.booking_ref, pending.booking_ref);
+    assert.equal(recovered.price_paise, quote.price_paise);
+    assert.equal(bookShipment(x.db, x.user, request, x.now + 999999).id, recovered.id);
+    assert.equal(x.db.prepare("SELECT count(*) n FROM tracking_events").get()!.n, 1);
+  } finally { x.db.close(); }
+});
+
+test("P3 shipment write failure rolls back local changes but retains acceptance for recovery", () => {
+  const x = setup();
+  try {
+    const request = { quote_id: x.quote().id, request_key: "local-write-failed" };
+    x.db.exec("CREATE TEMP TRIGGER stop_event BEFORE INSERT ON tracking_events BEGIN SELECT RAISE(ABORT,'test failure'); END");
+    assert.throws(() => bookShipment(x.db, x.user, request, x.now), /test failure/);
+    x.db.exec("DROP TRIGGER stop_event");
+    assert.equal(getOrder(x.db, x.user, x.order).status, "new");
+    assert.equal(x.db.prepare("SELECT outcome FROM booking_attempts").get()!.outcome, "pending");
+    const recovered = reconcileBooking(x.db, x.user, request);
+    assert.equal(recovered.state, "booked");
+    assert.equal(x.db.prepare("SELECT count(*) n FROM shipments").get()!.n, 1);
+    assert.equal(x.db.prepare("SELECT count(*) n FROM simulator_receipts").get()!.n, 1);
+  } finally { x.db.close(); }
+});
+
+test("P3 transport errors never resubmit, even after expiry, and confirmed paise come from lookup", () => {
+  const x = setup();
+  try {
+    const request = { quote_id: x.quote().id, request_key: "transport-001" };
+    let calls = 0, ref = "", committed = false;
+    const provider: OfflineProvider = {
+      id: "test", mode: "simulator", capabilities: ["book", "lookup"],
+      book(input) {
+        calls++;
+        ref = input.booking_ref;
+        committed = !x.db.isTransaction && !!x.db.prepare(
+          "SELECT 1 FROM booking_attempts WHERE booking_ref=? AND outcome='pending'",
+        ).get(ref);
+        input.snapshot.pickup.city = "Mutated copy";
+        throw new Error("No response");
+      },
+      lookup() { return { state: "unknown" }; },
+    };
+    const first = bookShipment(x.db, x.user, request, x.now, provider);
+    assert.ok(committed);
+    assert.equal(first.state, "unknown");
+    assert.equal(first.booking_ref, ref);
+    assert.equal(bookShipment(x.db, x.user, request, x.now + 900001, provider).state, "unknown");
+    assert.throws(() => reconcileBooking(x.db, x.user, request), /provider unavailable/);
+    provider.lookup = () => ({ state: "accepted", awb: "SIM-LATE", price_paise: 12.5 });
+    assert.equal(reconcileBooking(x.db, x.user, request, provider).state, "unknown");
+    provider.lookup = () => ({ state: "accepted", awb: "SIM-LATE", price_paise: 12345 });
+    const result = reconcileBooking(x.db, x.user, request, provider);
+    assert.equal(result.state, "booked");
+    assert.equal(result.price_paise, 12345);
+    assert.equal(getShipment(x.db, x.user, result.id!).snapshot.pickup.city, "Chennai");
+    assert.equal(calls, 1);
+  } finally { x.db.close(); }
+});
+
+test("P3 local crash before acceptance allows a fenced retry only after lookup", () => {
+  const x = setup();
+  try {
+    const request = { quote_id: x.quote().id, request_key: "before-accept" };
+    x.db.exec("CREATE TEMP TRIGGER stop_receipt BEFORE INSERT ON simulator_receipts BEGIN SELECT RAISE(ABORT,'test interruption'); END");
+    const first = bookShipment(x.db, x.user, request, x.now - 60000);
+    x.db.exec("DROP TRIGGER stop_receipt");
+    assert.equal(first.state, "unknown");
+    assert.equal(reconcileBooking(x.db, x.user, request).state, "retryable");
+    const result = bookShipment(x.db, x.user, request, x.now);
+    assert.equal(result.state, "booked");
+    assert.equal(first.booking_ref, result.booking_ref);
+    assert.equal(x.db.prepare("SELECT attempts FROM booking_attempts").get()!.attempts, 2);
+  } finally { x.db.close(); }
 });
