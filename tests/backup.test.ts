@@ -50,11 +50,14 @@ test("WAL backup restores records, revokes sessions, pauses schedules and never 
     db.exec(
       "INSERT INTO report_definitions(id,user_id,name,filters,interval_hours,next_run) VALUES ('r','u','Report','{}',24,100)",
     );
+    db.exec("UPDATE report_definitions SET attempts=2,available_at=5000");
     await copyDatabase(source, snapshot);
     await copyDatabase(snapshot, restored, true);
     const copy = new DatabaseSync(restored);
     try {
       assert.equal(copy.prepare("SELECT count(*) n FROM users").get()?.n, 1);
+      assert.equal(copy.prepare("SELECT attempts FROM report_definitions").get()?.attempts, 0);
+      assert.equal(copy.prepare("SELECT available_at FROM report_definitions").get()?.available_at, 0);
       assert.equal(copy.prepare("SELECT count(*) n FROM sessions").get()?.n, 0);
       assert.equal(
         copy.prepare("SELECT interval_hours FROM report_definitions").get()

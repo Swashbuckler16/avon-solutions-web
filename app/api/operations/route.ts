@@ -188,7 +188,7 @@ export async function POST(request: Request) {
       case "report_tick":
         result = {
           message: "Due local schedules processed.",
-          results: runScheduledReports(db, Date.now(), user),
+          results: runScheduledReports(db, undefined, user),
         };
         break;
       case "shipping_quote":

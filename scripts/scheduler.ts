@@ -6,6 +6,8 @@ const tick = () => {
     console.log(
       JSON.stringify({
         time: new Date().toISOString(),
+        maxLagMs: Math.max(0, ...results.map((r) => r.lag_ms)),
+        retries: results.filter((r) => r.attempt > 1).length,
         ready: results.filter((r) => r.status === "ready").length,
         failed: results.filter((r) => r.status === "failed").length,
       }),

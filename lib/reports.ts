@@ -210,12 +210,12 @@ export function reportCsv(db: DatabaseSync, user: User, filters: unknown) {
     ]),
   ]);
 }
-export function reportDefinitions(db: DatabaseSync, user: User) {
+export function reportDefinitions(db: DatabaseSync, user: User, page = 1) {
   return db
     .prepare(
-      "SELECT * FROM report_definitions WHERE user_id=? AND scope_customer_id IS ? ORDER BY name,id",
+      "SELECT * FROM report_definitions WHERE user_id=? AND scope_customer_id IS ? ORDER BY name,id LIMIT 26 OFFSET ?",
     )
-    .all(user.id, user.customer_id ?? null)
+    .all(user.id, user.customer_id ?? null, (page - 1) * 25)
     .map(
       (r) =>
         ({ ...r, filters: JSON.parse(String(r.filters)) }) as {
@@ -223,6 +223,8 @@ export function reportDefinitions(db: DatabaseSync, user: User) {
           name: string;
           interval_hours: number;
           next_run: number;
+          attempts: number;
+          available_at: number;
           revision: number;
           format: string;
           filters: ReportFilters;
@@ -319,53 +321,101 @@ export function runReport(
     return { id: run, message, status };
   });
 }
+// A committed lease survives process termination. The result and schedule update
+// share one transaction, so a restarted worker cannot publish a second file.
+const leaseMs = 5 * 60_000;
+const maxAttempts = 3;
+
 export function runScheduledReports(
   db: DatabaseSync,
-  now = Date.now(),
+  at?: number,
   owner?: User,
 ) {
   if (owner) writable(owner);
-  return transaction(db, () => {
-    const due = db
-      .prepare(
-        `SELECT d.id,d.user_id,d.interval_hours,d.scope_customer_id FROM report_definitions d WHERE interval_hours>0 AND next_run<=? ${owner ? "AND user_id=? AND scope_customer_id IS ?" : ""} ORDER BY next_run,id LIMIT 50`,
-      )
-      .all(now, ...(owner ? [owner.id, owner.customer_id ?? null] : []));
-    return due.map((d) => {
-      const row = db
-        .prepare(
-          "SELECT u.id,u.email,u.name,u.role,u.customer_id FROM users u WHERE id=? AND u.enabled=1 AND u.password_hash<>'pending' AND (customer_id IS NULL OR EXISTS(SELECT 1 FROM customers c WHERE c.id=u.customer_id AND c.active=1))",
-        )
-        .get(d.user_id) as User | undefined;
+  if (db.isTransaction) throw new Error("Scheduling requires an independent connection transaction.");
+  const scanAt = at ?? Date.now();
+  const due = db.prepare(
+    `SELECT id,next_run,revision,attempts FROM report_definitions
+     WHERE interval_hours>0 AND next_run<=? AND available_at<=?
+     ${owner ? "AND user_id=? AND scope_customer_id IS ?" : ""}
+     ORDER BY next_run,id LIMIT 50`,
+  ).all(scanAt, scanAt, ...(owner ? [owner.id, owner.customer_id ?? null] : []));
+  const results = [];
+  for (const job of due) {
+    const now = at ?? Date.now();
+    const expired = job.attempts === maxAttempts;
+    const attempt = expired ? maxAttempts : Number(job.attempts) + 1;
+    const lease = now + leaseMs;
+    const claim = db.prepare(
+      `UPDATE report_definitions SET attempts=?,available_at=?
+       WHERE id=? AND revision=? AND next_run=? AND attempts=?
+       AND interval_hours>0 AND available_at<=?`,
+    ).run(attempt, lease, job.id, job.revision, job.next_run, job.attempts, now);
+    if (!claim.changes) continue;
+
+    const result = transaction(db, () => {
+      const d = db.prepare(
+        `SELECT * FROM report_definitions WHERE id=? AND revision=? AND next_run=?
+         AND attempts=? AND available_at=? AND interval_hours>0`,
+      ).get(job.id, job.revision, job.next_run, attempt, lease);
+      if (!d) return;
+      const row = db.prepare(
+        "SELECT id,email,name,role,customer_id FROM users WHERE id=? AND enabled=1 AND password_hash<>'pending'",
+      ).get(d.user_id) as User | undefined;
       const scope = d.scope_customer_id === null ? null : String(d.scope_customer_id);
-      if (!row || row.role === "viewer" ||
-          (row.customer_id && row.customer_id !== scope) ||
+      const failure = (message: string) => {
+        const id = randomUUID();
+        db.prepare(
+          "INSERT INTO report_runs(id,definition_id,user_id,created_at,status,message,recipient,format) VALUES (?,?,?,?,'failed',?,'',?)",
+        ).run(id, d.id, d.user_id, now, message, d.format);
+        return { id, status: "failed", message };
+      };
+      let run;
+      let pause = false;
+      if (!row || row.role === "viewer" || (row.customer_id && row.customer_id !== scope) ||
           (scope && !db.prepare("SELECT id FROM customers WHERE id=? AND active=1").get(scope))) {
-        db.prepare(
-          "UPDATE report_definitions SET interval_hours=0,revision=revision+1 WHERE id=?",
-        ).run(d.id);
-        db.prepare(
-          "INSERT INTO report_runs(id,definition_id,user_id,created_at,status,message,recipient) VALUES (?,?,?,?,'failed','Schedule paused: owner no longer has operational access.','')",
-        ).run(randomUUID(), d.id, d.user_id, now);
-        return {
-          id: String(d.id),
-          status: "failed",
-          message: "Owner unavailable; schedule paused.",
-        };
+        pause = true;
+        run = failure("Owner unavailable. Schedule paused.");
+      } else if (expired) {
+        run = failure("Last worker lease expired.");
+      } else {
+        try {
+          run = runReport(db, { ...row, customer_id: scope }, String(d.id), now);
+        } catch {
+          run = failure("Report generation interrupted.");
+        }
       }
-      const result = runReport(db, { ...row, customer_id: scope }, String(d.id), now);
-      // Coalesce missed intervals after downtime into one run; no duplicate catch-up storm.
+      if (run.status === "failed" && !pause) {
+        pause = attempt >= maxAttempts;
+        run.message += pause ? " Retry limit reached. Edit the schedule to resume."
+          : attempt === 1 ? " Retry in one minute." : " Retry in two minutes.";
+      }
       db.prepare(
-        "UPDATE report_definitions SET next_run=?,revision=revision+1 WHERE id=?",
-      ).run(now + Number(d.interval_hours) * 3600000, d.id);
-      return result;
+        "UPDATE report_runs SET scheduled_for=?,attempt=?,message=? WHERE id=?",
+      ).run(d.next_run, attempt, run.message, run.id);
+      if (pause) {
+        db.prepare(
+          "UPDATE report_definitions SET interval_hours=0,next_run=0,revision=revision+1 WHERE id=?",
+        ).run(d.id);
+      } else if (run.status === "ready") {
+        // Coalesce missed intervals. The schedule trigger clears the lease.
+        db.prepare(
+          "UPDATE report_definitions SET next_run=?,revision=revision+1 WHERE id=?",
+        ).run(now + Number(d.interval_hours) * 3600000, d.id);
+      } else {
+        db.prepare("UPDATE report_definitions SET available_at=? WHERE id=?")
+          .run(now + attempt * 60_000, d.id);
+      }
+      return { ...run, attempt, lag_ms: now - Number(d.next_run) };
     });
-  });
+    if (result) results.push(result);
+  }
+  return results;
 }
 export function reportRuns(db: DatabaseSync, user: User) {
   return db
     .prepare(
-      "SELECT r.id,r.created_at,r.status,r.message,r.recipient,r.delivery,r.format,d.name FROM report_runs r JOIN report_definitions d ON d.id=r.definition_id WHERE r.user_id=? AND d.scope_customer_id IS ? ORDER BY r.created_at DESC,r.id DESC LIMIT 100",
+      "SELECT r.id,r.created_at,r.scheduled_for,r.attempt,r.status,r.message,r.recipient,r.delivery,r.format,d.name FROM report_runs r JOIN report_definitions d ON d.id=r.definition_id WHERE r.user_id=? AND d.scope_customer_id IS ? ORDER BY r.created_at DESC,r.id DESC LIMIT 100",
     )
     .all(user.id, user.customer_id ?? null)
     .map((r) => ({ ...r }));

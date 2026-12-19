@@ -39,17 +39,13 @@ export async function copyDatabase(
       const versions = check
         .prepare("SELECT version FROM schema_migrations ORDER BY version")
         .all();
-      if (
-        versions.map((v) => v.version).join(",") !==
-        "1,2,3,4,5,6,7,8,9,10,11,12,13"
-      )
-        throw new Error(
-          "Backup schema does not match this release. Use the matching source version.",
-        );
       // Compare with this release's migrations, including columns, constraints
       // and indexes. The ledger alone does not prove the schema is complete.
       const expected = openDatabase(":memory:");
       try {
+        const ledger = expected.prepare("SELECT version FROM schema_migrations ORDER BY version").all();
+        if (versions.length !== ledger.length || versions.some((v,i) => v.version !== ledger[i].version))
+          throw new Error("Backup schema does not match this release. Use the matching source version.");
         const objects = expected.prepare(
           "SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'",
         ).all();

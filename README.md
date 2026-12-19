@@ -30,7 +30,7 @@ The HTTP check requires a production build and starts its own temporary database
 ## Data and access
 
 - Database: `.local/avon.sqlite`, overridable with `AVON_DB_PATH`.
-- Migration: `migrations/001-foundation.sql`, versioned and transaction-protected.
+- Migrations 001–014 apply transactionally on open. Back up with the matching prior version before upgrades. See [P4 workload and recovery](docs/production/p4-data.md).
 - Roles: Admin (including team directory), Operator, Viewer. Each user can edit their own display name; roles cannot be changed through that endpoint.
 - Sample fixtures: three warehouses, 48 orders and related shipment snapshots. Fictional business names and simulator records only.
 - Sessions: eight hours, HTTP-only cookie, opaque token hash at rest, immediate logout revocation.
@@ -38,7 +38,7 @@ The HTTP check requires a production build and starts its own temporary database
 
 ## Delivery workflow
 
-Ponytail is mandatory for implementation simplicity; CodeRabbit is mandatory for meaningful reviews and stage completion. Review results and limitations are recorded honestly. Review commands may require the normal Windows environment because the sandbox cannot see the saved CLI login.
+Use Ponytail and local checks at every step. Run the cumulative CodeRabbit review immediately after production P5 as specified in AGENTS.md.
 
 Stage 5 local implementation and validation are authorized. External carrier connections and hosting remain excluded. See `AGENTS.md` and `docs/five-stage-roadmap.md`.
 
@@ -52,7 +52,7 @@ An Avon administrator creates a customer under Customers, selects that record an
 
 Create a pickup location for the customer, then use Orders to create a dispatch with recipient, products, invoice reference and package details. Prices are final unit prices inclusive of any tax; the system stores an invoice reference rather than issuing a tax invoice. A preferred carrier preselects a matching available simulated service; booking still requires confirmation. Customers see only their own records; Avon staff can work across customers. Viewers cannot mutate records.
 
-Imports accept CSV, TSV and XLSX (first sheet), up to 1 MB and 500 orders per file. One row creates one order with one item/package; edit it afterwards to add more. Download the template, map columns, validate, then import valid rows. Failed rows can be corrected and retried; existing platform-wide references are skipped, never overwritten. Mappings are private to the signed-in account. Exports cover all matching orders, up to 10,000 rows, and escape spreadsheet formulas. Files and real customer data must never be committed.
+Imports accept CSV, TSV and XLSX (first sheet), up to 5,000,000 bytes and 5,000 data rows per file. Requests contain up to 500 rows. Optional grouping supports up to 100 items per order. Preview before import. Existing references within a customer are skipped without overwriting. Mappings are private to the signed-in account. Exports cover all matching orders, up to 10,000 rows, and escape spreadsheet formulas. Files and real customer data must never be committed.
 
 Split/merge operations are deliberately excluded until rules are agreed. Clone creates an independent order with a new reference; it does not split quantities, merge invoices or copy a booking. See docs/stage-2-validation.md for checks and limits.
 

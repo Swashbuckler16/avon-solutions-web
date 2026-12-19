@@ -39,6 +39,7 @@ export function openDatabase(path: string) {
     "011-carrier-integrations.sql",
     "012-account-access.sql",
     "013-booking-intent.sql",
+    "014-report-claims.sql",
   ].entries()) {
     const version = index + 1;
     if (

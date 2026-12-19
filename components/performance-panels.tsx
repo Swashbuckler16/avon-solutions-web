@@ -89,9 +89,7 @@ export function PerformancePanels({
                 )?.[1] || 0;
               return (
                 <g key={code} transform={`translate(${x * 61},${y * 60})`}>
-                  <title>
-                    {name}: {count} shipments
-                  </title>
+                  <title>{`${name}: ${count} shipments`}</title>
                   <rect
                     width="57"
                     height="54"

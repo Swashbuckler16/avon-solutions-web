@@ -35,21 +35,16 @@ export function overview(
   const orders = count(
     "SELECT count(*) count FROM orders WHERE created_date BETWEEN ? AND ?",
   );
-  const shipments = count(
-    "SELECT count(*) count FROM shipments WHERE created_date BETWEEN ? AND ?",
-  );
-  const delivered = count(
-    "SELECT count(*) count FROM shipments WHERE created_date BETWEEN ? AND ? AND status='delivered'",
-  );
-  const attention = count(
-    "SELECT count(*) count FROM shipments WHERE created_date BETWEEN ? AND ? AND status IN ('exception','rto')",
-  );
   const groups = prepare(
     "SELECT status,count(*) count FROM shipments WHERE created_date BETWEEN ? AND ? GROUP BY status",
   ).all(customerId, customerId, start, end) as {
     status: string;
     count: number;
   }[];
+  const shipments = groups.reduce((total, g) => total + g.count, 0);
+  const byStatus = (status: string) => groups.find(g => g.status === status)?.count ?? 0;
+  const delivered = byStatus("delivered");
+  const attention = byStatus("exception") + byStatus("rto");
   const dates = prepare(
     `SELECT created_date day,count(*) count,sum(CASE WHEN status='delivered' THEN 1 ELSE 0 END) delivered
     FROM shipments WHERE created_date BETWEEN ? AND ? GROUP BY created_date`,
@@ -70,8 +65,8 @@ export function overview(
   const search = "%" + query.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
   const where = `o.created_date BETWEEN ? AND ? AND (o.reference LIKE ? ESCAPE '\\' OR o.customer LIKE ? ESCAPE '\\' OR o.destination LIKE ? ESCAPE '\\')`;
   const activity = prepare(
-    `SELECT o.reference,o.customer,o.destination,o.created_date,o.amount_paise,o.payment_mode,COALESCE(s.status,o.status) status
-    FROM orders o LEFT JOIN shipments s ON s.id=(SELECT id FROM shipments WHERE order_id=o.id AND direction='forward' AND status<>'cancelled' ORDER BY created_at DESC,id DESC LIMIT 1) WHERE ${where} ORDER BY o.created_date DESC,o.reference DESC LIMIT 8`,
+    `SELECT o.reference,o.customer,o.destination,o.created_date,o.amount_paise,o.payment_mode,COALESCE((SELECT status FROM main.shipments WHERE order_id=o.id AND direction='forward' AND status<>'cancelled'),o.status) status
+    FROM orders o WHERE ${where} ORDER BY o.created_date DESC,o.reference DESC LIMIT 8`,
   ).all(
     customerId,
     customerId,
@@ -81,7 +76,7 @@ export function overview(
     search,
     search,
   ) as Activity[];
-  const matches = Number(
+  const matches = !query ? orders : Number(
     (
       prepare(`SELECT count(*) count FROM orders o WHERE ${where}`).get(
         customerId,

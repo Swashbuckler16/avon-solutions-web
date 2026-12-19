@@ -1,3 +1,4 @@
+import { mixedWorkload } from "./mixed-workload.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
@@ -10,6 +11,11 @@ import { listOrders } from "../lib/orders.ts";
 import { listShipments } from "../lib/shipping.ts";
 import { reportRows } from "../lib/reports.ts";
 import { overview } from "../lib/overview.ts";
+
+const level = process.argv.indexOf("--sessions");
+const sessions = level < 0 ? 0 : Number(process.argv[level + 1]);
+if (level >= 0 && ![5, 15, 30].includes(sessions))
+  throw new Error("Choose --sessions 5, 15 or 30.");
 
 const directory = mkdtempSync(join(tmpdir(), "avon-performance-"));
 const path = join(directory, "benchmark.sqlite"),
@@ -97,7 +103,7 @@ try {
     measurements[name + "MedianMs"] = Math.round(samples[5] * 10) / 10;
     measurements[name + "MaxMs"] = Math.round(samples[9] * 10) / 10;
     assert.ok(
-      samples[9] < 500,
+      sessions || samples[9] < 500,
       `${name} exceeded the 500 ms warm-query budget`,
     );
   }
@@ -180,7 +186,7 @@ try {
       Math.max(...samples),
     );
     assert.ok(
-      Math.max(...samples) < 2000,
+      sessions || Math.max(...samples) < 2000,
       `${route} exceeded the 2 second five-user HTTP budget`,
     );
   }
@@ -190,12 +196,13 @@ try {
     orders: 10000,
     shipments: 20000,
     trackingEvents: 100000,
-    concurrentUsers: 5,
+    concurrentUsers: sessions || 5,
+    mixed: sessions ? await mixedWorkload(db, users, origin, sessions) : undefined,
     measurements,
   };
   mkdirSync(".local", { recursive: true });
   writeFileSync(
-    ".local/stage-5-performance.json",
+    sessions ? ".local/p4-" + sessions + ".json" : ".local/stage-5-performance.json",
     JSON.stringify(result, null, 2),
   );
   console.log(JSON.stringify(result, null, 2));

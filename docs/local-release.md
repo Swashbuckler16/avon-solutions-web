@@ -10,14 +10,15 @@ Use Node 24 or newer (validated on 26.13.0), npm and a private local folder. Fro
 npm ci
 npm run db:setup
 npm run build
+$env:AVON_MODE = "demo"
 npm run start
 ```
 
 Open `http://127.0.0.1:3000`. Setup writes generated credentials to the ignored `.local/setup-credentials.txt`; rerunning setup preserves existing accounts and records. Admin creates customer accounts through Customers. Customer logins are scoped to their own records; staff operators handle shared operations; viewers are read-only. Only administrators configure local channels and provision customer logins. For source editing use `npm run dev` instead of `start`. Stop with Ctrl+C.
 
-`.env.example` contains only safe defaults. Next reads `.env.local`; standalone setup/scheduler/backup commands read shell environment variables, so set `$env:AVON_DB_PATH` explicitly when using an alternate database. All six migrations apply automatically and transactionally when the app opens the database. Do not edit applied migrations. Keep the source version with each backup.
+`.env.example` contains only safe defaults. Next reads `.env.local`; standalone setup/scheduler/backup commands read shell environment variables, so set `$env:AVON_DB_PATH` explicitly when using an alternate database. Migrations 001–014 apply automatically and transactionally when the app opens the database. Do not edit applied migrations. Keep the source version with each backup.
 
-Use `npm run scheduler -- --watch` in another terminal only when you want automatic local report generation; Ctrl+C stops it. Missed intervals coalesce. The app also has a Run due reports button. The private local outbox does not deliver email.
+Use `npm run scheduler -- --watch` in another terminal only when you want automatic local report generation; Ctrl+C stops it. Missed intervals coalesce. The scheduler processes at most 50 due jobs per tick with up to three attempts per occurrence. See [P4 data and recovery](production/p4-data.md). The app also has a Run due reports button. The private local outbox does not deliver email.
 
 ## Backup and restore drill
 
@@ -28,7 +29,7 @@ npm run db:backup -- .local/backups/avon-2026-11-20.sqlite
 npm run db:restore -- .local/backups/avon-2026-11-20.sqlite .local/avon-restored.sqlite
 ```
 
-Both commands require a new destination filename and reject overwrites, mismatched schemas, corrupt databases and foreign-key violations. A checked temporary snapshot is published only after validation. Restore does not modify the source or current database; it creates a separate copy with sessions revoked and report schedules paused. Passwords remain those from the backup. Keep those credentials in a password manager; setup does not reset them.
+Both commands require a new destination filename and reject overwrites, mismatched schemas, corrupt databases and foreign-key violations. A checked temporary snapshot is published only after validation. Restore does not modify the source or current database; it creates a separate copy with sessions and setup links revoked, report leases cleared and schedules paused. Preserve the matching credential key separately and verify encrypted settings on a disposable restore before switching. Passwords remain those from the backup. Keep those credentials in a password manager; setup does not reset them.
 
 After restore succeeds, stop the app and scheduler, then in the same PowerShell window:
 
@@ -72,7 +73,7 @@ On Windows, Turbopack needs permission to create junctions. If build reports acc
 - Blue Dart, DTDC and Delhivery names identify simulated service choices. Real rates, AWBs, booking, cancellation, tracking, POD and webhook signatures remain unverified until documentation/access is provided and integration is authorized.
 - External storefront sync, outbound webhooks, email/SMS, live payments/COD settlement, credit notes, contract pricing, AI POD scoring and GPS are not implemented. Local channel replay and the local outbox are the tested equivalents within the reduced scope.
 - Split/merge rules were never agreed and remain excluded. Clone creates an independent order; returns are full-shipment only.
-- Imports: 1 MB / 500 orders, one row creates one item/package; export: 10,000 orders. Reports: 5,000 shipments per filtered cohort, with an actionable filter error rather than silent truncation. Insight search: first 50 matches. Exception action selection: first 100 filtered cases. Rule candidates: newest 100 orders. Channel templates: newest 100 eligible orders per customer. Channel history: latest 50; report history: latest 100.
+- Imports: 5,000,000 bytes and 5,000 data rows per file, up to 500 rows per request and 100 items per grouped order; export: 10,000 orders. Reports: 5,000 shipments per filtered cohort, with an actionable filter error rather than silent truncation. Insight search: first 50 matches. Exception action selection: first 100 filtered cases. Rule candidates: newest 100 orders. Channel templates: newest 100 eligible orders per customer. Channel history: latest 50; report history: latest 100.
 - One SQLite writer, one local organization, no public signup/reset or hosted multi-tenant service. Larger deployments, encryption-at-rest, external identity and operational monitoring require a separately authorized deployment review.
 - Synthetic benchmark data exercises list/query volume, not realistic attachment storage, all mixed write workloads, or a live carrier. Accessibility validation covers selected keyboard and responsive workflows, not a WCAG certification.
 

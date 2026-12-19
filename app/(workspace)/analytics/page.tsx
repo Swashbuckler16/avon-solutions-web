@@ -44,7 +44,8 @@ export default async function Analytics({
     if (error instanceof InputError) filterError = error.message;
     else throw error;
   }
-  const definitions = reportDefinitions(db, user),
+  const page = Math.max(1, Math.min(1_000_000, Math.floor(Number(raw.savedPage)) || 1)),
+    definitions = reportDefinitions(db, user, page),
     runs = reportRuns(db, user),
     write = user.role !== "viewer",
     accessibleCustomers = customers(db, user),
@@ -239,7 +240,14 @@ export default async function Analytics({
         />
       )}
       <section className="card op-panel">
-        <h2>My saved reports</h2>
+        <h2 id="saved">My saved reports</h2>
+        {(page > 1 || definitions.length > 25) && (
+          <nav className="pagination" aria-label="Saved reports">
+            {page > 1 && <Link href={`/analytics?${query}&savedPage=${page - 1}#saved`}>Previous</Link>}
+            <span>Page {page}</span>
+            {definitions.length > 25 && <Link href={`/analytics?${query}&savedPage=${page + 1}#saved`}>Next</Link>}
+          </nav>
+        )}
         <p>
           Only you can view your definitions and generated files. Scheduled
           output is addressed to your account email in the local outbox; nothing
@@ -247,7 +255,7 @@ export default async function Analytics({
           minute-by-minute processing while this computer is on. Missed
           intervals coalesce into one run.
         </p>
-        {definitions.map((d) => (
+        {definitions.slice(0, 25).map((d) => (
           <details key={String(d.id)}>
             <summary>
               {String(d.name)} ·{" "}
@@ -265,7 +273,7 @@ export default async function Analytics({
             <p>
               Next scheduled run:{" "}
               {d.interval_hours
-                ? new Date(Number(d.next_run)).toLocaleString("en-IN", {
+                ? new Date(Math.max(d.next_run, d.available_at)).toLocaleString("en-IN", {
                     timeZone: "Asia/Kolkata",
                   }) + " IST"
                 : "disabled"}
