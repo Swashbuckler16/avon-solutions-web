@@ -4,7 +4,7 @@ A small-scale, local shipping workspace with isolated customer logins, pickup lo
 
 ## Run locally
 
-The P5 candidate pins Node.js 26.13.0 and npm 11.20.0. See the [release rehearsal runbook](docs/production/p5-runbook.md) for the built web service, scheduler, checks and rollback.
+The P5 candidate pins Node.js 26.15.1 and npm 11.20.0. See the [release rehearsal runbook](docs/production/p5-runbook.md) for the built web service, scheduler, checks and rollback.
 
 ```powershell
 npm ci

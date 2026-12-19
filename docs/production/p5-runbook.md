@@ -6,7 +6,7 @@
 
 ## 1. Install and build
 
-Start with a clean checkout of the exact candidate SHA in a private, unsynced folder. Use a different folder from the regular workspace. Record the SHA and confirm there are no existing environment files or business records. Keep the prior release and backup available separately. Use Node **26.13.0** from `.node-version` and npm **11.20.0** from package.json. Use the committed lockfile. Reproducibility here means the same source, runtime, dependency tree and verification procedure. Framework build IDs may differ.
+Start with a clean checkout of the exact candidate SHA in a private, unsynced folder. Use a different folder from the regular workspace. Record the SHA and confirm there are no existing environment files or business records. Keep the prior release and backup available separately. Use Node **26.15.1** from `.node-version` and npm **11.20.0** from package.json. Use the committed lockfile. Reproducibility here means the same source, runtime, dependency tree and verification procedure. Framework build IDs may differ.
 
 Run from the checkout root. The examples use PowerShell. On other platforms use npm and equivalent process environment settings. Stop at any nonzero exit.
 

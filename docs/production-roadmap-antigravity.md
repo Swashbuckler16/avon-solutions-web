@@ -141,7 +141,7 @@ Repeat the clean install and rollback from the runbook. Record the release decis
 
 ## Every phase ends here
 
-Run from the integrated checkout with Node 24 or newer supported by the project. Use a clean worktree for build checks. Keep local user files and databases intact.
+Run from the integrated checkout with the [pinned Node and npm versions](local-release.md). Use a clean worktree for build checks. Keep local user files and databases intact.
 
 ~~~powershell
 npm.cmd ci

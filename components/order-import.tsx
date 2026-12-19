@@ -263,6 +263,8 @@ export function OrderImport({
     setPartialConfirmed(false);
     try {
       // A duplicate must not become valid just because its sibling was excluded on retry.
+      // An interrupted preview may have left entire batches unchecked.
+      if (resultsByIndex.size < sourceRows.length) failedOnly = false;
       const localErrors = failedOnly
         ? planImportBatches(sourceRows, mapping, groupByOrder).localErrors
         : new Map<number, ImportResult>();
@@ -356,6 +358,7 @@ export function OrderImport({
               <Download size={16} />
               Download Excel Template (.xlsx)
             </a>
+            <small>For international orders, add one HSN column and fill it for every product.</small>
             <button
               type="button"
               className="button button-secondary"

@@ -63,6 +63,14 @@ test("simulator keeps exact weight boundaries and rounds fractional volume up", 
   assert.equal(simulatedServices(address, address, [{weight: "0.1", length: "25.001", width: "10", height: "10"}])[0].chargeable_kg, 1);
 });
 
+test("historical shipments cannot produce a simulated waybill", () => {
+  const x = setup();
+  try {
+    x.db.prepare("INSERT INTO shipments(id,order_id,status,carrier,created_date,mode) VALUES ('old',?,'delivered','Local simulator','2026-11-18','fixture')").run(x.order);
+    assert.throws(() => generateWaybill(x.db, x.user, { order_id: x.order }), /no printable simulated waybill/);
+  } finally { x.db.close(); }
+});
+
 test("shipment worklists normalize dates and sort historical records chronologically", () => {
   const x = setup();
   try {

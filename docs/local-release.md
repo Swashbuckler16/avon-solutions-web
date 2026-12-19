@@ -4,7 +4,7 @@ This is an independently built local working model, not a certified copy of ever
 
 ## Start and stop
 
-Use Node 26.13.0, npm 11.20.0 and a private local folder. See the [P5 runbook](production/p5-runbook.md) before upgrading. From the repository root:
+Use Node 26.15.1, npm 11.20.0 and a private local folder. See the [P5 runbook](production/p5-runbook.md) before upgrading. From the repository root:
 
 ```powershell
 npm ci

@@ -119,7 +119,6 @@ export function DispatchWorkbench({
   function resetWork() {
     setQuotes([]);
     setAttempts([]);
-    setBulkResults([]);
     setPlan(null);
     setQuantities([]);
     setA("");
@@ -161,7 +160,6 @@ export function DispatchWorkbench({
     setSelected([]);
     setQuotes([]);
     setAttempts([]);
-    setBulkResults([]);
     setPlan(null);
     router.refresh();
   }
@@ -441,7 +439,6 @@ export function DispatchWorkbench({
                     setStrategy(e.target.value);
                     setQuotes([]);
                     setAttempts([]);
-                    setBulkResults([]);
                   }}
                 >
                   <option value="cheapest">Lowest estimated cost</option>
@@ -457,7 +454,6 @@ export function DispatchWorkbench({
                     setBulkScenario(e.target.value);
                     setQuotes([]);
                     setAttempts([]);
-                    setBulkResults([]);
                   }}
                 >
                   <option value="success">Successful bookings</option>
@@ -478,11 +474,10 @@ export function DispatchWorkbench({
                 run(async () => {
                   const rows = await operation<ReturnType<typeof bulkQuotes>>(
                     "bulk_quotes",
-                    { orders: selected, strategy },
+                    { orders: picked.map((order) => order.id), strategy },
                   );
                   setQuotes(rows);
                   setResults([]);
-                  setBulkResults([]);
                   setAttempts(
                     rows.flatMap((r) =>
                       r.quote?.id
@@ -561,15 +556,20 @@ export function DispatchWorkbench({
                   <button
                     type="button"
                     className="button"
-                    disabled={busy || !attempts.length || bulkResults.length > 0}
+                    disabled={busy || !attempts.length}
                     onClick={() =>
                       run(async () => {
-                        setBulkResults(attempts.map((attempt) => ({
+                        const unresolved = bulkResults.filter(
+                          (row) => row.status === "unknown" || row.status === "retryable",
+                        );
+                        setQuotes([]);
+                        setAttempts([]);
+                        setBulkResults([...unresolved, ...attempts.map((attempt) => ({
                           id: attempt.quote_id,
                           attempt,
                           status: "unknown",
                           message: "Awaiting confirmation. Refresh status if the response is lost.",
-                        })));
+                        }))]);
                         const r = await operation<{
                           message: string;
                           results: Result[];
@@ -583,12 +583,13 @@ export function DispatchWorkbench({
                           ),
                         });
                         setMessage(r.message);
-                        setBulkResults(
-                          r.results.map((res, idx) => ({
+                        setBulkResults([
+                          ...unresolved,
+                          ...r.results.map((res, idx) => ({
                             ...res,
                             attempt: attempts[idx],
                           })),
-                        );
+                        ]);
                         router.refresh();
                       })
                     }
@@ -616,7 +617,7 @@ export function DispatchWorkbench({
                   </thead>
                   <tbody>
                     {bulkResults.map((row, idx) => (
-                      <tr key={row.attempt.quote_id}>
+                      <tr key={row.attempt.request_key}>
                         <td>
                           <strong>{row.attempt.reference}</strong>
                           <div className="muted">

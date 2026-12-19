@@ -95,6 +95,7 @@ export function OrderList({
             <button
               type="button"
               className="text-link"
+              disabled={busy}
               onClick={() => setSelected([])}
             >
               Clear selection
@@ -183,6 +184,7 @@ export function OrderList({
                   <input
                     aria-label={`Select all ${rows.length} visible orders on page ${page}`}
                     type="checkbox"
+                    disabled={busy}
                     checked={!!rows.length && visibleSelected.length === rows.length}
                     onChange={(e) =>
                       setSelected(e.target.checked ? rows.map((r) => r.id) : [])
@@ -207,6 +209,7 @@ export function OrderList({
                     <input
                       type="checkbox"
                       aria-label={`Select ${row.reference}`}
+                      disabled={busy}
                       checked={selected.includes(row.id)}
                       onChange={() =>
                         setSelected(

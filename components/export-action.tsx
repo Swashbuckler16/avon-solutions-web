@@ -33,9 +33,15 @@ export function ExportAction({
   const [errorText, setErrorText] = useState("");
   const [expired, setExpired] = useState(false);
 
-  useEffect(() => () => {
-    controllerRef.current?.abort();
-    controllerRef.current = null;
+  useEffect(() => {
+    setPhase("idle");
+    setStatusText("");
+    setErrorText("");
+    setExpired(false);
+    return () => {
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+    };
   }, [scopeCustomer]);
 
   function cancelExport() {
@@ -74,6 +80,7 @@ export function ExportAction({
       });
       if (!response.ok) {
         const body = (await response.text().catch(() => "")).trim().slice(0, 260);
+        if (controllerRef.current !== controller) return;
         if (response.status === 401) {
           setExpired(true);
           throw new Error("Your session expired. Sign in again to download this export.");

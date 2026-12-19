@@ -760,7 +760,7 @@ export function CarrierIntegrations({
                     </select>
                     <small className="field-help">
                       ZPL thermal format is disabled until a carrier adapter
-                      generates native ZPL output.
+                      generates native ZPL output. If an older profile uses ZPL, choose PDF or HTML before saving.
                     </small>
                   </label>
 

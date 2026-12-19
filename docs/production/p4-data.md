@@ -4,7 +4,7 @@ Start from P3 `430f212`. Continue on `codex/prod-p4`. Avon requested measurement
 
 ## Repeat the measurement
 
-Use Node 24 or newer and a clean checkout. Run each command separately, with no competing benchmark or server on ports 3011 and 3012. Save the results before repeating. Never point the workload at a business database.
+Use the [pinned release runtime](../local-release.md) and a clean checkout. Run each command separately, with no competing benchmark or server on ports 3011 and 3012. Save the results before repeating. Never point the workload at a business database.
 
 ~~~powershell
 npm.cmd ci

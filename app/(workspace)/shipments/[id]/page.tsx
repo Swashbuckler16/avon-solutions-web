@@ -32,7 +32,7 @@ export default async function ShipmentDetail({
     isStaff = !user.customer_id && editable,
     openCases = db
       .prepare(
-        "SELECT id, kind, status, reason, follow_up_date FROM exception_cases WHERE shipment_id=? ORDER BY created_at DESC LIMIT 5",
+        "SELECT id, kind, status, reason, follow_up_date FROM exception_cases WHERE shipment_id=? ORDER BY status='resolved',created_at DESC,id DESC LIMIT 5",
       )
       .all(s.id) as {
       id: string;

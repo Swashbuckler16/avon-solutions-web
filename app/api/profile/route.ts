@@ -8,9 +8,12 @@ export async function POST(request: NextRequest) {
   if (!validOrigin(origin))
     return new NextResponse("Invalid request origin", { status: 403 });
   const base = redirectOrigin(origin);
-  const data = await request.formData();
   const user = await currentUser();
   if (!user) return new NextResponse("Sign in required", { status: 401 });
+  const length = Number(request.headers.get("content-length"));
+  if (!Number.isSafeInteger(length) || length < 1 || length > 8192)
+    return new NextResponse("Use a profile form up to 8 KB.", { status: 413 });
+  const data = await request.formData();
   const name = String(data.get("name") || "").trim();
   if (name.length < 2 || name.length > 80 || /[\x00-\x1f\x7f]/.test(name)) {
     return NextResponse.redirect(new URL("/settings?error=name", base), 303);

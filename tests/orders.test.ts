@@ -624,6 +624,7 @@ test("group limits, shared parcel conflicts and unaffected orders", () => {
   try {
     const tooMany = Array.from({length:101}, () => bulkRow());
     const result = importOrders(db, userA, groupedInput(data, ...tooMany), true);
+    assert.equal(result.length, tooMany.length);
     assert.ok(result.every(r => r.status === "error"));
     const other = bulkRow({"Order ID":"INDEPENDENT", "Parcel Reference No":"OTHER"});
     const mixed = groupedInput(data, bulkRow(), other, bulkRow({"Order ID":"DIFFERENT"}));

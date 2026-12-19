@@ -282,6 +282,7 @@ export function Shell({
   const [switchError, setSwitchError] = useState("");
   const themeLock = useRef(false);
   const switching = useRef(false);
+  const recheckScope = useRef<() => void>(() => {});
   const sidebar = useRef<HTMLElement>(null);
   const currentFingerprint = scopeFingerprint(user);
   const activeCustomerName = user.customer_id
@@ -308,6 +309,7 @@ export function Shell({
         }
       }
     };
+    recheckScope.current = checkScope;
     const unsubscribe = subscribeScopeSync(checkScope);
     return () => { sequence++; unsubscribe(); };
   }, [currentFingerprint]);
@@ -317,7 +319,7 @@ export function Shell({
     const previous = document.activeElement as HTMLElement | null;
     document.querySelector<HTMLElement>("#customer-switcher-panel :is(select,input,button)")?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !switching.current) {
         setSwitchOpen(false);
         setSwitchError("");
       }
@@ -366,6 +368,7 @@ export function Shell({
         setSwitchError("Unable to switch customer context. Reload and try again.");
       }
       switching.current = false;
+      recheckScope.current();
       setSwitchBusy(false);
     }
   }
@@ -592,6 +595,7 @@ export function Shell({
               <button
                 type="button"
                 className="scope-trigger-btn"
+                disabled={switchBusy}
                 aria-expanded={switchOpen}
                 aria-controls="customer-switcher-panel"
                 onClick={() => {
@@ -608,6 +612,7 @@ export function Shell({
               <button
                 type="button"
                 className="scope-trigger-btn is-return"
+                disabled={switchBusy}
                 aria-expanded={switchOpen}
                 aria-controls="customer-switcher-panel"
                 onClick={() => {
@@ -695,6 +700,7 @@ export function Shell({
               <button
                 type="button"
                 className="scope-banner-btn"
+                disabled={switchBusy}
                 onClick={() => {
                   setSwitchOpen(true);
                   setSwitchError("");

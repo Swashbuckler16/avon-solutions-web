@@ -129,6 +129,7 @@ try {
       ).status,
       403,
     );
+    assert.equal((await post("/api/profile", { name: "x".repeat(8193) }, cookie)).status, 413);
     assert.match(
       (await post("/api/profile", { name: "x" }, cookie)).headers.get(
         "location",

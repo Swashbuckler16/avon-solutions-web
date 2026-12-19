@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import {
   Check,
@@ -101,16 +101,19 @@ export function AccessManager({
     setError("Account request failed. Reload and try again.");
   }
 
+  const refreshSequence = useRef(0);
   async function refreshAll() {
+    const sequence = ++refreshSequence.current;
     try {
       const [nextUsers, ctx] = await Promise.all([
         fetchAdminUsers(),
         fetchAccessContext(),
       ]);
+      if (sequence !== refreshSequence.current) return;
       setUsers(nextUsers);
       setHistory(ctx.history);
     } catch (err) {
-      handleApiError(err);
+      if (sequence === refreshSequence.current) handleApiError(err);
     }
   }
 

@@ -404,7 +404,7 @@ export function runScheduledReports(
         ).run(now + Number(d.interval_hours) * 3600000, d.id);
       } else {
         db.prepare("UPDATE report_definitions SET available_at=? WHERE id=?")
-          .run(now + attempt * 60_000, d.id);
+          .run((at ?? Date.now()) + attempt * 60_000, d.id);
       }
       return { ...run, attempt, lag_ms: now - Number(d.next_run) };
     });

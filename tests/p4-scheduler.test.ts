@@ -93,7 +93,7 @@ test("P4 two scheduler processes drain 60 due jobs once across bounded passes", 
     const tick = () => promisify(execFile)(process.execPath, [
       "--experimental-strip-types", "scripts/scheduler.ts",
     ], { env: { ...process.env, AVON_MODE: "demo", AVON_DB_PATH: path,
-      AVON_ORIGIN: "http://127.0.0.1:3000" }, windowsHide: true });
+      AVON_HOST: "127.0.0.1", AVON_PORT: "3000", AVON_ORIGIN: "http://127.0.0.1:3000" }, windowsHide: true });
     const passes = await Promise.all([tick(), tick()]);
     for (const pass of passes) assert.ok(JSON.parse(pass.stdout).ready <= 50);
     runScheduledReports(db);

@@ -25,7 +25,12 @@ export async function operation<T>(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, data, id }),
   });
-  const result = (await response.json().catch(() => ({}))) as {
+  const result = (await response.json().catch(() => {
+    if (response.ok) throw new Error(
+      "Could not confirm the result. Check whether the change was saved before trying again.",
+    );
+    return {};
+  })) as {
     error?: string;
   };
   if (response.status === 401 && typeof window !== "undefined") {
@@ -50,6 +55,7 @@ export function Field({
   onChange: (value: string) => void;
   type?: string;
   required?: boolean;
+  disabled?: boolean;
   min?: number;
   max?: number;
   step?: string;
@@ -494,12 +500,14 @@ export function DirectoryEditor({
             <Field
               label="User name"
               value={loginName}
+              disabled={busy}
               onChange={setLoginName}
               maxLength={80}
             />
             <Field
               label="Login email"
               value={loginEmail}
+              disabled={busy}
               onChange={setLoginEmail}
               type="email"
               maxLength={160}
@@ -520,6 +528,7 @@ export function DirectoryEditor({
             <Field
               label="Business reason (audit history)"
               value={loginReason}
+              disabled={busy}
               onChange={setLoginReason}
               maxLength={200}
             />
@@ -630,6 +639,8 @@ export function OrderEditor({
   const isInternational = Boolean(
     value.shipping && value.shipping.country && value.shipping.country !== "IN",
   );
+  const { address, city, state, pincode } = value.recipient;
+  const addressParts = [address, city, state, pincode, isInternational ? value.shipping?.country : "IN"];
   return (
     <form
       className="order-editor"
@@ -1114,15 +1125,9 @@ export function OrderEditor({
                   ? ` (${value.recipient.phone.trim()})`
                   : ""}
                 <br />
-                {[
-                  value.recipient.address,
-                  value.recipient.city,
-                  value.recipient.state,
-                  value.recipient.pincode,
-                  isInternational ? value.shipping?.country : "IN",
-                ]
-                  .filter((part) => Boolean(part && part.trim()))
-                  .join(", ") || "Address incomplete"}
+                {addressParts.every((part) => part?.trim())
+                  ? addressParts.join(", ")
+                  : "Address incomplete"}
               </dd>
             </div>
             <div>

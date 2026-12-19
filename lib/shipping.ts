@@ -516,16 +516,18 @@ export function generateWaybill(
     `wb_${orderId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)}_r${order.revision}`;
   const existing = db
     .prepare(
-      "SELECT id,awb,carrier,service FROM shipments WHERE order_id=? AND direction='forward' AND status<>'cancelled' ORDER BY created_at DESC,id DESC LIMIT 1",
+      "SELECT id,awb,carrier,service,mode FROM shipments WHERE order_id=? AND direction='forward' AND status<>'cancelled' ORDER BY created_at DESC,id DESC LIMIT 1",
     )
     .get(orderId) as
-    | { id: string; awb: string | null; carrier: string; service: string }
+    | { id: string; awb: string | null; carrier: string; service: string; mode: string }
     | undefined;
   if (existing) {
+    if (existing.mode !== "simulator" || !existing.awb)
+      throw new InputError("This shipment has no printable simulated waybill.", 409);
     return {
       state: "booked" as const,
       id: existing.id,
-      awb: existing.awb || "",
+      awb: existing.awb,
       carrier: existing.carrier,
       service: existing.service,
       reference: order.reference,

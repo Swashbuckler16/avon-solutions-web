@@ -12,6 +12,8 @@ async function start() {
   await app.prepare();
   const handle = app.getRequestHandler();
   let draining = false;
+  let activeHandlers = 0;
+  const idle = Promise.withResolvers<void>();
   const server = createServer(async (req, res) => {
     const id = randomUUID(), start = performance.now();
     req.headers["x-request-id"] = id;
@@ -30,12 +32,16 @@ async function start() {
       res.end(JSON.stringify({ ok }));
       return;
     }
+    activeHandlers++;
     try {
       await handle(req, res);
     } catch {
       log("web", "handler_failed", {}, id);
-      if (!res.headersSent) res.writeHead(500);
-      res.end();
+      if (res.headersSent) res.destroy();
+      else res.writeHead(500).end();
+    } finally {
+      activeHandlers--;
+      if (draining && !activeHandlers) idle.resolve();
     }
   });
   server.listen(port, host);
@@ -51,6 +57,7 @@ async function start() {
     }, 15000).unref();
     server.close(async () => {
       try {
+        if (activeHandlers) await idle.promise;
         await app.close();
         closeDb();
         log("web", "stopped");
