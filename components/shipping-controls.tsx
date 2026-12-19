@@ -9,16 +9,10 @@ import {
   trackingStatuses,
   trackingEventTime,
 } from "@/lib/shipping-format";
-import type { Shipment, BookingResult, quoteShipment } from "@/lib/shipping";
+import type { Shipment, BookingResult, quoteShipment, pendingBookingForOrder } from "@/lib/shipping";
 type QuoteResult = ReturnType<typeof quoteShipment>;
 
-export type PendingBookingInfo = {
-  booking_ref: string;
-  carrier: string;
-  service: string;
-  price_paise: number;
-  created_at: number;
-};
+type PendingBookingInfo = NonNullable<ReturnType<typeof pendingBookingForOrder>>;
 
 function formatIstTime(ms: number) {
   try {
@@ -250,11 +244,7 @@ export function BookingPanel({
       );
       setBooking(response);
       setMessage(response.message);
-      if (response.state === "booked") {
-        setPendingReload(null);
-        setTransportUncertain(false);
-        router.refresh();
-      } else if (response.state === "retryable") {
+      if (response.state !== "unknown") {
         setPendingReload(null);
         setTransportUncertain(false);
         router.refresh();
@@ -272,8 +262,7 @@ export function BookingPanel({
       <div className="shipping-mode-bar">
         <span className="import-badge is-ready">Mode: Local Simulator</span>
         <span className="muted">
-          Live carrier booking is unavailable (503) — simulator never falls back
-          silently from live mode.
+          Live carrier booking is unavailable. No pickup or payment will be made.
         </span>
       </div>
       <p className="notice">{simulationNotice}</p>
@@ -365,7 +354,7 @@ export function BookingPanel({
           Return warehouse
           <select
             value={returnWarehouse}
-            disabled={busy || !!attempt || isUnknownLocked}
+            disabled={busy || !!attempt || isUnknownLocked || isBooked}
             onChange={(e) => {
               setReturnWarehouse(e.target.value);
               setResult(null);
@@ -535,7 +524,7 @@ export function BookingPanel({
                     : "Confirm simulated booking"}
               </button>
             )}
-            {attempt && !isBooked && (
+            {attempt && !isBooked && !isUnknownLocked && (
               <button
                 type="button"
                 className="button button-secondary"

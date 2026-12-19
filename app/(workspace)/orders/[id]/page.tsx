@@ -1,3 +1,4 @@
+import { pendingBookingForOrder } from "@/lib/shipping";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
@@ -15,7 +16,6 @@ import { ShippingDetailsSummary } from "@/components/shipping-details";
 import {
   GenerateWaybillButton,
   PendingBookingNotice,
-  type PendingBookingInfo,
 } from "@/components/shipping-controls";
 export default async function Detail({
   params,
@@ -48,25 +48,7 @@ export default async function Detail({
           mode: string;
         }
       | undefined,
-    rawPending = db
-      .prepare(
-        `SELECT b.booking_ref, q.carrier, q.service, q.price_paise, b.created_at
-         FROM booking_attempts b
-         JOIN shipping_quotes q ON q.id = b.quote_id
-         WHERE b.order_id = ? AND b.outcome = 'pending'
-         ORDER BY b.created_at DESC
-         LIMIT 1`,
-      )
-      .get(id) as Record<string, unknown> | undefined,
-    pendingBooking: PendingBookingInfo | null = rawPending
-      ? {
-          booking_ref: String(rawPending.booking_ref),
-          carrier: String(rawPending.carrier),
-          service: String(rawPending.service),
-          price_paise: Number(rawPending.price_paise),
-          created_at: Number(rawPending.created_at),
-        }
-      : null,
+    pendingBooking = pendingBookingForOrder(db, user, id),
     unbooked =
       ["new", "unprocessed"].includes(order.status) &&
       !activeShipment &&
@@ -95,7 +77,7 @@ export default async function Detail({
           </Link>
         )}
       </PageHeading>
-      {pendingBooking && (
+      {editable && pendingBooking && (
         <PendingBookingNotice orderId={id} pending={pendingBooking} />
       )}
       {editable && unbooked && order.status === "new" && d.recipient && (

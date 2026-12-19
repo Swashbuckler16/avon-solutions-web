@@ -4,7 +4,8 @@ import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { getOrder, listOrders, InputError } from "@/lib/orders";
 import { PageHeading } from "@/components/ui";
-import { BookingPanel, type PendingBookingInfo } from "@/components/shipping-controls";
+import { pendingBookingForOrder } from "@/lib/shipping";
+import { BookingPanel } from "@/components/shipping-controls";
 export default async function CreateShipment({
   searchParams,
 }: {
@@ -20,29 +21,9 @@ export default async function CreateShipment({
       </p>
     );
   let order;
-  let pendingBooking: PendingBookingInfo | null = null;
   if (typeof params.order === "string") {
     try {
       order = getOrder(db, user, params.order);
-      const rawPending = db
-        .prepare(
-          `SELECT b.booking_ref, q.carrier, q.service, q.price_paise, b.created_at
-           FROM booking_attempts b
-           JOIN shipping_quotes q ON q.id = b.quote_id
-           WHERE b.order_id = ? AND b.outcome = 'pending'
-           ORDER BY b.created_at DESC
-           LIMIT 1`,
-        )
-        .get(order.id) as Record<string, unknown> | undefined;
-      if (rawPending) {
-        pendingBooking = {
-          booking_ref: String(rawPending.booking_ref),
-          carrier: String(rawPending.carrier),
-          service: String(rawPending.service),
-          price_paise: Number(rawPending.price_paise),
-          created_at: Number(rawPending.created_at),
-        };
-      }
     } catch (error) {
       if (error instanceof InputError && error.status === 404) notFound();
       throw error;
@@ -81,7 +62,7 @@ export default async function CreateShipment({
             key={`${user.customer_id || "workspace"}:${order.id}`}
             orderId={order.id}
             customerName={order.customer}
-            initialPending={pendingBooking}
+            initialPending={pendingBookingForOrder(db, user, order.id)}
           />
         </>
       ) : (

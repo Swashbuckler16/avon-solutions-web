@@ -2584,11 +2584,14 @@ input[type="checkbox"] {
     padding: 18px;
   }
   .print-sheet table {
+    table-layout: fixed;
+    overflow-wrap: anywhere;
     font-size: 10px;
   }
   .print-sheet th,
   .print-sheet td {
-    padding: 8px;
+    white-space: normal;
+    padding: 5px;
   }
 }
 @media print {

@@ -494,15 +494,15 @@ export function DispatchWorkbench({
                   <button
                     type="button"
                     className="button"
-                    disabled={
-                      !attempts.length ||
-                      (bulkResults.length > 0 &&
-                        bulkResults.every(
-                          (x) => x.status === "booked" || x.status === "unknown",
-                        ))
-                    }
+                    disabled={busy || !attempts.length || bulkResults.length > 0}
                     onClick={() =>
                       run(async () => {
+                        setBulkResults(attempts.map((attempt) => ({
+                          id: attempt.quote_id,
+                          attempt,
+                          status: "unknown",
+                          message: "Awaiting confirmation. Refresh status if the response is lost.",
+                        })));
                         const r = await operation<{
                           message: string;
                           results: Result[];
@@ -526,7 +526,7 @@ export function DispatchWorkbench({
                       })
                     }
                   >
-                    Confirm / safely retry {attempts.length} simulated booking
+                    Confirm {attempts.length} simulated booking
                     {attempts.length === 1 ? "" : "s"}
                   </button>
                 </div>

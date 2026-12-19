@@ -19,6 +19,7 @@ import {
   type OrderData,
 } from "../lib/orders.ts";
 import {
+  pendingBookingForOrder,
   quoteShipment,
   bookShipment,
   generateWaybill,
@@ -682,6 +683,8 @@ test("P3 lost acceptance blocks other requests, edits and waybills until scoped 
     const pending = bookShipment(x.db, x.user, request, x.now);
     assert.equal(pending.state, "unknown");
     assert.ok(pending.booking_ref);
+    assert.equal(pendingBookingForOrder(x.db, x.user, x.order)?.booking_ref, pending.booking_ref);
+    assert.equal(pendingBookingForOrder(x.db, x.other, x.order), null);
     assert.equal(x.db.prepare("SELECT count(*) n FROM shipments").get()!.n, 0);
     assert.equal(x.db.prepare("SELECT count(*) n FROM simulator_receipts").get()!.n, 1);
     assert.throws(() => bookShipment(x.db, x.staff, {
@@ -695,6 +698,7 @@ test("P3 lost acceptance blocks other requests, edits and waybills until scoped 
     const recovered = reconcileBooking(x.db, x.staff, { order_id: x.order });
     assert.equal(recovered.state, "booked");
     assert.equal(recovered.booking_ref, pending.booking_ref);
+    assert.equal(pendingBookingForOrder(x.db, x.user, x.order), null);
     assert.equal(recovered.price_paise, quote.price_paise);
     assert.equal(bookShipment(x.db, x.user, request, x.now + 999999).id, recovered.id);
     assert.equal(x.db.prepare("SELECT count(*) n FROM tracking_events").get()!.n, 1);

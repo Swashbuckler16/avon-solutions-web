@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { InputError } from "@/lib/orders";
-import { getShipment, listShipments } from "@/lib/shipping";
+import { getShipment, listShipments, pendingBookingForOrder } from "@/lib/shipping";
 import { PageHeading } from "@/components/ui";
 import { BookingPanel } from "@/components/shipping-controls";
 export default async function CreateReturn({
@@ -49,7 +49,9 @@ export default async function CreateReturn({
         </Link>
       </PageHeading>
       {shipment ? (
-        <BookingPanel orderId={shipment.order_id} parentId={shipment.id}
+        <BookingPanel key={shipment.id} orderId={shipment.order_id} parentId={shipment.id}
+          customerName={shipment.customer}
+          initialPending={pendingBookingForOrder(db, user, shipment.order_id)}
           originalWarehouseId={shipment.snapshot.order.warehouse_id}
           returnWarehouses={db.prepare("SELECT id,name FROM warehouses WHERE customer_id=? AND active=1 ORDER BY name,id").all(shipment.customer_id).map(w => ({id: String(w.id), name: String(w.name)}))} />
       ) : (

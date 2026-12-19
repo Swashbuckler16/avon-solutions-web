@@ -241,6 +241,22 @@ export function requireSimulator(v: Record<string, unknown>) {
     throw new InputError("Live shipping is unavailable. Only simulator mode is supported.", 503);
 }
 
+export function pendingBookingForOrder(db: DatabaseSync, user: User, orderId: string) {
+  const row = db.prepare(
+    `SELECT b.booking_ref, q.carrier, q.service, q.price_paise, b.created_at
+     FROM booking_attempts b JOIN shipping_quotes q ON q.id=b.quote_id
+     JOIN orders o ON o.id=b.order_id
+     WHERE b.order_id=? AND b.outcome='pending' AND (? IS NULL OR o.customer_id=?)`,
+  ).get(orderId, user.customer_id ?? null, user.customer_id ?? null);
+  return row ? {
+    booking_ref: String(row.booking_ref),
+    carrier: String(row.carrier),
+    service: String(row.service),
+    price_paise: Number(row.price_paise),
+    created_at: Number(row.created_at),
+  } : null;
+}
+
 export type BookingResult = {
   state: "booked" | "retryable" | "unknown";
   booking_ref?: string;

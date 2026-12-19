@@ -1,3 +1,4 @@
+import { Worker } from "node:worker_threads";
 import assert from "node:assert/strict";
 import http from "node:http";
 import https from "node:https";
@@ -328,7 +329,7 @@ test("P3 offline fake: rejected PIN, quote boundary expiry, lost response, delay
             fx.db,
             fx.user,
             { quote_id: quoteId, request_key: "exp-at-boundary" },
-            now + 900_001,
+            now + 900_000,
             fake,
           ),
         /expired/i,
@@ -547,34 +548,24 @@ test("P3 concurrent submissions across two separate SQLite connections produce e
     const q1 = quoteShipment(fx.db, fx.user, { order_id: orderId }, now).quotes[0];
     const q2 = quoteShipment(db2, fx.user, { order_id: orderId }, now).quotes[0];
 
-    // Two distinct clicks submitted across two independent SQLite connections
-    const fake1 = new IndependentFakeProvider();
-    const fake2 = new IndependentFakeProvider();
-    const [r1, r2] = await Promise.allSettled([
-      Promise.resolve().then(() =>
-        bookShipment(
-          fx.db,
-          fx.user,
-          { quote_id: q1.id, request_key: "race-click-1" },
-          now,
-          fake1,
-        ),
-      ),
-      Promise.resolve().then(() =>
-        bookShipment(
-          db2,
-          fx.user,
-          { quote_id: q2.id, request_key: "race-click-2" },
-          now,
-          fake2,
-        ),
-      ),
-    ]);
-
-    const fulfilled = [r1, r2].filter((r) => r.status === "fulfilled");
-    const rejected = [r1, r2].filter((r) => r.status === "rejected");
-    assert.equal(fulfilled.length, 1);
-    assert.equal(rejected.length, 1);
+    const barrier = new Int32Array(new SharedArrayBuffer(4));
+    const clicks = [q1, q2].map((quote, i) => new Promise<string>((resolve, reject) => {
+      const request = { quote_id: quote.id, request_key: "race-click-" + i };
+      const worker = new Worker(new URL("./p3-booking-worker.ts", import.meta.url), {
+        workerData: { dbPath, user: fx.user, request, now, barrier },
+      });
+      let result = "";
+      worker.once("message", (value) => { result = value; });
+      worker.once("error", reject);
+      worker.once("exit", (code) => code ? reject(new Error("Worker failed")) : resolve(result));
+    }));
+    const results = await Promise.allSettled(clicks);
+    const outcomes = results.map((result) => {
+      if (result.status === "rejected") throw result.reason;
+      return result.value;
+    });
+    assert.deepEqual(outcomes.sort(), ["booked", "conflict"]);
+    assert.equal(fx.db.prepare("SELECT count(*) n FROM simulator_receipts").get()!.n, 1);
 
     // Both connections observe exactly 1 shipment, 1 journal row, and 1 booking timeline event
     for (const conn of [fx.db, db2]) {
