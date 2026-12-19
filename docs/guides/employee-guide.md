@@ -10,7 +10,7 @@
 | **Workspace Operator** | All customers (or switched to one customer) | Operational read/write (orders, dispatch, simulated bookings, exceptions, returns, reports); cannot manage users or carrier accounts |
 | **Workspace Viewer** | All customers (cannot switch) | Read-only across workspace pages; write controls are hidden and write APIs return `403` |
 
-- **Inviting users (Admin → `/settings`):** Enter name, email, role, and optional customer assignment. The app displays a **one-use local setup code** once (30-minute expiry). Share it privately; no email is sent and codes are never re-displayed. The user redeems it at `/setup`.
+- **Inviting users (Admin → `/settings`):** Enter the name, email, role and business reason. Choose workspace access for staff or assign one customer for a customer account. Verify the scope before confirming. The app displays a **one-use local setup code** once (30-minute expiry). Share it privately; no email is sent and codes are never re-displayed. The user redeems it at `/setup`.
 - **Password reset & disabling (Admin → `/settings`):** Resetting or disabling an account immediately revokes all active sessions. If a user's session expires or is revoked, the app redirects to `/login?error=expired`.
 - **Customer switching (Admin / Operator → topbar `Switch customer`):** Enter one active customer with a brief business reason (no secrets). While switched, you act with customer-operator privileges, a visible scope banner appears, and all lists, selections, drafts, and exports are restricted to that customer. Switching clears selections and aborts any in-flight export in other tabs. Click **Return to workspace** with a reason when done. Every switch is logged in the access history.
 
@@ -26,16 +26,16 @@
 - **Single booking (`/shipments/new` or order detail):** Compare simulated services (Blue Dart, DTDC, Delhivery, or matching manual rate cards from `/dispatch`). Quotes expire after **15 minutes** and lock to order/warehouse revisions — if either changes or the quote expires, request a fresh quote. PIN `999999` and chargeable weights above 100 kg return unavailable.
 - **Safe retries & lost responses:**
   - `booked`: One shipment, `SIM-` AWB, and confirmed simulated charge (paise) are recorded.
-  - `retryable`: Safe to click **Retry** with the same request while the quote is valid.
-  - `unknown` (lost response): Do **not** start a second booking. Click **Refresh status** (`shipping_reconcile`) to recover the existing booking reference and prevent duplicates.
+  - `retryable`: Safe to click **Retry same booking safely** with the same request while the quote is valid.
+  - `unknown` (lost response): Do **not** start a second booking. Click **Refresh booking status** (`shipping_reconcile`) to recover the existing booking reference and prevent duplicates.
 - **Bulk dispatch (`/dispatch`):** Bounded to 25 unbooked orders per page with URL-persisted customer and search filters. Supports SKU packing preview/apply, split/merge (cancelling source orders with lineage), and per-order bulk booking results.
-- **Printing (`/shipments/[id]/documents`):** Open Waybill, Shipping Label, or Manifest and use **Print** (`Ctrl+P`). Every document is clearly stamped as a local simulation. ZPL thermal output remains disabled until a real carrier adapter generates valid ZPL.
+- **Printing (`/shipments/[id]/documents`):** Open the waybill or invoice summary and use **Print / save as PDF** (`Ctrl+P`). Every document is clearly stamped as a local simulation. ZPL thermal output remains disabled until a real carrier adapter generates valid ZPL.
 
 ## 4. Tracking, exceptions (NDR/NPR), returns & POD
 
 - **Tracking (`/shipments/[id]` or `/dispatch` tracking upload):** Replay single events or import CSV/TSV (up to 1,000 rows). Duplicate event keys are idempotent; late/out-of-order scans are stored for audit without rolling back terminal states (`delivered`, `rto`, `cancelled`).
 - **Exceptions (`/exceptions`):** Applied tracking exceptions auto-open an NDR case; staff may also open NPR (pickup) or NDR (delivery) cases manually. The queue is bounded to 25 cases/page with URL-persisted search, queue, and status filters. Staff can record actions, set local follow-up reminders, resolve, or reopen cases. Closing an exception does **not** alter shipment tracking status.
-- **Delivery proofs (`/pod` & `/shipments/[id]`):** Review uploaded private PNG/JPEG/WebP proofs and mark them **Verified** or **Rejected**.
+- **Delivery proofs (`/pod` & `/shipments/[id]`):** Review uploaded private PNG or JPEG proofs (up to 1 MB and 16 megapixels) and mark them **Verified** or **Rejected**.
 - **Returns (`/returns`, `/returns/new`):** Book a full reverse shipment for a delivered forward shipment. After reverse delivery, staff record Quality Check (`accepted` / `rejected`). No automated refund or credit note is created.
 
 ## 5. Freight differences, feedback & reports
@@ -45,7 +45,7 @@
 
 ## 6. Empty states, keyboard, mobile & support
 
-- **Empty states:** Fresh customers and filtered lists display explicit empty messages with reset or next-action links instead of blank tables.
-- **Keyboard & mobile (`320 px`):** Press `Tab` from the top for **Skip to content**; sidebar toggles, modals (`Escape` to close), pagination links, select-all checkboxes, and export/cancel buttons work keyboard-only and stack cleanly down to `320 px`.
+- **Empty states** — Check the active customer and clear filters before creating a new record.
+- **Keyboard and mobile** — Press Tab and then Enter on **Skip to content**. On narrow screens, open the navigation menu to change sections. Check the selected rows again before a bulk action.
 - **Support & escalation:** If an action fails, note the visible error message, the active customer banner, the affected order/waybill reference, and the response `X-Request-ID` header (from browser DevTools) for the operator running the local server. Never paste passwords, session cookies, or `AVON_CREDENTIAL_KEY` values into tickets.
 - **Carrier settings (`/integrations` — Admin only):** Stored carrier credentials are encrypted locally with AES-256-GCM and checked offline only. If a restored database reports **Encryption key required**, do **not** overwrite credentials — ask the secret custodian to provision the original `AVON_CREDENTIAL_KEY` and restart.

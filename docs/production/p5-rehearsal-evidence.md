@@ -1,9 +1,13 @@
 # P5 Step 2 | Release Rehearsal Evidence & Reference Gaps
 
-**Candidate SHA:** `528a3249f6d16697f1472d3c1d3a887983923651` (`codex/prod-p5`)  
-**Older Rollback SHA:** `abcb4bc8908fdec663a1f91dcb307beb6d3f2cf4` (P4 `main`, schema 014)  
-**Rehearsal Owner:** Antigravity (Neon and Hydrogen together — P5 Step 2 only)  
-**Date (UTC):** `2026-12-19T16:09:59Z`  
+**Candidate SHA:** `528a3249f6d16697f1472d3c1d3a887983923651` (`codex/prod-p5`)
+
+**Older Rollback SHA:** `abcb4bc8908fdec663a1f91dcb307beb6d3f2cf4` (P4 `main`, schema 014)
+
+**Rehearsal Owner:** Antigravity (Neon and Hydrogen together — P5 Step 2 only)
+
+**Date (UTC):** `2026-12-19T16:09:59Z`
+
 **Scope:** Local loopback release rehearsal (`AVON_MODE=demo`, `127.0.0.1`), synthetic accounts and orders, offline simulated carriers, private disposable directories. No deployment, live carrier calls, interim CodeRabbit review, or commercial sign-off occurred. Business capacity approval remains open.
 
 - **Employee Guide:** [docs/guides/employee-guide.md](../guides/employee-guide.md)
@@ -53,7 +57,7 @@ Both journeys ran end-to-end against the built `npm.cmd run start` server (`http
 | **Empty States** | Fresh Customer Alpha opens `/orders`, `/shipments`, `/exceptions`, `/analytics` | PASS — explicit empty messages rendered (`No orders match`, `No shipments match`, `No matching cases`, `No shipments match these filters`) |
 | **Single & Bulk Orders** | Invalid negative price rejected (`400`, `0` writes); Admin creates `P5-EMP-PRE-01` & `P5-EMP-COD-01`; bulk preview+commit imports `P5-BULK-PRE-01` & `P5-BULK-COD-01` while rejecting malformed `P5-BULK-BAD-01`; replay returns `existing_id` without overwriting; Customer Alpha creates `P5-CUST-COD-01`; Beta order hidden from Alpha (`notFound()` shell, zero Beta leakage) | PASS |
 | **Simulated Booking, Expiry & Retry** | Immutable quote trigger blocks `UPDATE shipping_quotes`; order edit invalidates stale quote (`409`); 15-minute boundary expiry rejected; `fail_once` returns `retryable` then books cleanly on same `request_key`; `timeout_after_booking` returns `unknown` then `shipping_reconcile` recovers exact single shipment | PASS |
-| **Printing & Labels** | `/shipments/[id]/documents?type=waybill`, `label`, `manifest` return `200` with `SIM-` AWB and prominent simulated/not-for-carrier watermark; `@media print` present in `app/globals.css`; ZPL format rejected (`400`) in carrier settings | PASS |
+| **Printing & Labels** | `/shipments/[id]/documents?type=waybill`, `label`, `manifest` return `200` with `SIM-` AWB and prominent simulated/not-for-carrier watermark; `@media print` present in `app/globals.css`; Step 3 confirmed that label and manifest parameters both fall back to a waybill. Only invoice selects a different document. ZPL format rejected (`400`) in carrier settings | PASS |
 | **Tracking, NDR/NPR & POD** | `in_transit` -> `exception` auto-opens NDR case; Customer Alpha requests reattempt; Admin resolves case (tracking unchanged); `delivered` + duplicate scan deduplicated; Customer Alpha uploads PNG POD & Admin marks `verified`; NPR case opened & `/exceptions?queue=npr&status=open` persists filter | PASS |
 | **Returns & QA** | Customer Alpha quotes & books full reverse shipment on delivered `P5-EMP-PRE-01`; reverse `delivered` replayed; Admin accepts Return QA (`qa_status = 'accepted'`) | PASS |
 | **Freight & Feedback** | Admin records supplied quote (`INR 150.00`) vs. invoice (`INR 185.00`) -> variance `+INR 35.00` (`+3,500` paise) & resolves discrepancy; Customer Alpha submits `9/10` feedback | PASS |
@@ -103,9 +107,9 @@ Benchmarked against [docs/reference-audit.md](../reference-audit.md), [docs/eshi
 |---|---|---|---|
 | **Authentication & Invites** | Login inspected; Google OAuth & email recovery unseen | Local salted passwords, one-use 30-min local codes, immediate session revocation on disable/reset/archive, customer switching with audit log | External email/SMS delivery, SSO/Google OAuth, and initial hosted admin bootstrap remain pending hosting approval (Avon) |
 | **Orders & Bulk Import** | Shipped worklist, single order form & 5,000-row bulk uploader inspected; submission unverified | Full single & 71-column Excel/CSV/TSV import with whole-file grouping, atomic per-order writes, error CSV export, safe replay, URL-persisted filters, visible-page select-all | External marketplace/storefront live sync (Shopify/WooCommerce webhooks) not connected — local authenticated channel replay only (Avon) |
-| **Carrier Booking & Labels** | Carrier catalog & Create Shipment form inspected; live rate/book/print unverified | Offline deterministic simulator, immutable quotes, 15-min expiry, intent-first booking journal, `shipping_reconcile` recovery, simulated HTML/print waybills/labels/manifests | **Live Blue Dart (and DTDC/Delhivery) API adapters** pending official API docs & sandbox access; ZPL thermal generation disabled until real adapter exists (Avon) |
-| **Tracking, POD & Exceptions** | NDR/NPR queues & POD counters inspected; AI POD claim unverified | Deduplicated tracking replay/CSV upload, auto-opened NDR cases, bounded 25/page NDR/NPR queues with URL filters, private PNG/JPEG/WebP POD upload & manual staff review | Carrier tracking webhooks/polling, carrier-side NDR/NPR dispatch, and automated AI POD scoring are not implemented (Avon) |
-| **Returns, Freight & Analytics** | Returns QA, Freight Audit, NPS, Reports & Hawk Eye listed/inspected; Hawk Eye blocked | Full reverse booking & staff QA, supplied quote-vs-invoice variance reconciliation, customer NPS, bounded CSV/XLSX exports with progress/cancel & local scheduled outbox (3 retries) | Partial-item returns, automated refunds/credit notes, carrier COD remittance/postpaid wallets, scheduled email delivery, and embedded Hawk Eye BI remain out of local scope (Avon) |
+| **Carrier Booking & Labels** | Carrier catalog & Create Shipment form inspected; live rate/book/print unverified | Offline deterministic simulator, immutable quotes, 15-min expiry, intent-first booking journal, `shipping_reconcile` recovery, simulated printable waybills and invoice summaries | **Live Blue Dart (and DTDC/Delhivery) API adapters** pending official API docs & sandbox access; Separate manifests and labels unavailable. ZPL thermal generation disabled until real adapter exists (Avon) |
+| **Tracking, POD & Exceptions** | NDR/NPR queues & POD counters inspected; AI POD claim unverified | Deduplicated tracking replay/CSV upload, auto-opened NDR cases, bounded 25/page NDR/NPR queues with URL filters, private PNG/JPEG POD upload & manual staff review | Carrier tracking webhooks/polling, carrier-side NDR/NPR dispatch, and automated AI POD scoring are not implemented (Avon) |
+| **Returns, Freight & Analytics** | Returns QA, Freight Audit, NPS, Reports & Hawk Eye listed/inspected; Hawk Eye blocked | Full reverse booking & staff QA, supplied quote-vs-invoice variance reconciliation, customer NPS, bounded CSV/XLSX exports with progress/cancel & local scheduled outbox (three attempts total) | Partial-item returns, automated refunds/credit notes, carrier COD remittance/postpaid wallets, scheduled email delivery, and embedded Hawk Eye BI remain out of local scope (Avon) |
 | **Capacity & Hosting** | Not applicable to local SQLite | Verified 5/15/30 short local mixed bursts in P4 (`p4-report.md`); pinned runtime, health/ready probes, redacted logs, backup/restore & rollback | Production concurrency budget, RPO/RTO targets, managed PostgreSQL migration, TLS proxy, secret manager, and commercial go-live approval remain open (Avon) |
 
 ---
