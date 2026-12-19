@@ -276,14 +276,12 @@ export function Shell({
   );
   const [themeBusy, setThemeBusy] = useState(false);
   const [switchOpen, setSwitchOpen] = useState(false);
-  const [switchTarget, setSwitchTarget] = useState(
-    access.customers[0]?.id || "",
-  );
+  const [switchTarget, setSwitchTarget] = useState("");
   const [switchReason, setSwitchReason] = useState("");
   const [switchBusy, setSwitchBusy] = useState(false);
   const [switchError, setSwitchError] = useState("");
   const themeLock = useRef(false);
-  const syncInFlight = useRef(false);
+  const switching = useRef(false);
   const sidebar = useRef<HTMLElement>(null);
   const currentFingerprint = scopeFingerprint(user);
   const activeCustomerName = user.customer_id
@@ -292,29 +290,32 @@ export function Shell({
     : null;
 
   useEffect(() => {
+    let sequence = 0;
     const checkScope = async () => {
-      if (syncInFlight.current) return;
-      syncInFlight.current = true;
+      if (switching.current) return;
+      const id = ++sequence;
       try {
-        const ctx = await fetchAccessContext();
+        const ctx = await fetchAccessContext(true);
+        if (id !== sequence || switching.current) return;
         if (scopeFingerprint(ctx.user) !== currentFingerprint) {
-          window.location.assign("/dashboard");
+          switching.current = true;
+          window.location.replace("/dashboard");
         }
       } catch (err) {
-        if (err instanceof AccessApiError && err.status === 401) {
-          window.location.assign("/login?error=expired");
+        if (id === sequence && !switching.current && err instanceof AccessApiError && err.status === 401) {
+          switching.current = true;
+          window.location.replace("/login?error=expired");
         }
-      } finally {
-        syncInFlight.current = false;
       }
     };
-    return subscribeScopeSync(() => {
-      void checkScope();
-    });
+    const unsubscribe = subscribeScopeSync(checkScope);
+    return () => { sequence++; unsubscribe(); };
   }, [currentFingerprint]);
 
   useEffect(() => {
     if (!switchOpen) return;
+    const previous = document.activeElement as HTMLElement | null;
+    document.querySelector<HTMLElement>("#customer-switcher-panel :is(select,input,button)")?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setSwitchOpen(false);
@@ -322,11 +323,14 @@ export function Shell({
       }
     };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      previous?.focus();
+    };
   }, [switchOpen]);
 
   async function submitSwitch(targetCustomerId: string | null) {
-    if (switchBusy) return;
+    if (switching.current) return;
     const cleanReason = switchReason.trim();
     if (!cleanReason) {
       setSwitchError("Enter a brief business reason before switching context.");
@@ -336,6 +340,7 @@ export function Shell({
       setSwitchError("Select an active customer.");
       return;
     }
+    switching.current = true;
     setSwitchBusy(true);
     setSwitchError("");
     try {
@@ -349,7 +354,7 @@ export function Shell({
       });
       broadcastScopeChange(scopeFingerprint(result.user));
       // Hard navigation clears all in-memory drafts, selections, filters and cached exports.
-      window.location.assign("/dashboard");
+      window.location.replace("/dashboard");
     } catch (err) {
       if (err instanceof AccessApiError) {
         if (err.status === 401) {
@@ -360,6 +365,7 @@ export function Shell({
       } else {
         setSwitchError("Unable to switch customer context. Reload and try again.");
       }
+      switching.current = false;
       setSwitchBusy(false);
     }
   }
@@ -388,7 +394,7 @@ export function Shell({
     const panel = sidebar.current;
     const controls = () =>
       Array.from(
-        panel?.querySelectorAll<HTMLElement>("a[href], button") || [],
+        panel?.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)") || [],
       ).filter((el) => el.getClientRects().length > 0);
     controls()[0]?.focus();
     const onKey = (event: KeyboardEvent) => {
@@ -591,9 +597,7 @@ export function Shell({
                 onClick={() => {
                   setSwitchOpen((open) => !open);
                   setSwitchError("");
-                  if (!switchTarget && access.customers[0]) {
-                    setSwitchTarget(access.customers[0].id);
-                  }
+                  setSwitchTarget("");
                 }}
               >
                 <ArrowLeftRight size={14} />
@@ -744,6 +748,7 @@ export function Shell({
                     required
                     onChange={(e) => setSwitchTarget(e.target.value)}
                   >
+                    <option value="">Choose a customer</option>
                     {access.customers.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}

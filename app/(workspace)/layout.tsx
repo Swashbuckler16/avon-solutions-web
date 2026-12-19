@@ -1,6 +1,5 @@
-import { cookies } from "next/headers";
-import { COOKIE, requireUser } from "@/lib/auth";
-import { accessContext } from "@/lib/access";
+import { requireUser } from "@/lib/auth";
+import { workspaceAccess } from "@/lib/access";
 import { Shell } from "@/components/shell";
 import { getDb } from "@/lib/db";
 import { workspace } from "@/lib/workspace";
@@ -14,8 +13,7 @@ export default async function WorkspaceLayout({
 }) {
   const user = await requireUser();
   const db = getDb();
-  const token = (await cookies()).get(COOKIE)?.value ?? "";
-  const ctx = accessContext(db, token);
+  const ctx = workspaceAccess(db, user);
   return (
     <Shell
       user={user}
@@ -23,10 +21,7 @@ export default async function WorkspaceLayout({
       access={{
         canSwitch: ctx.canSwitch,
         local: ctx.local,
-        customers: (ctx.customers as Record<string, unknown>[]).map((c) => ({
-          id: String(c.id),
-          name: String(c.name),
-        })),
+        customers: ctx.customers,
       }}
     >
       {children}

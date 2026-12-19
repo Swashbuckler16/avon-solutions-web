@@ -1,16 +1,13 @@
-import { cookies } from "next/headers";
 import Link from "next/link";
 import { Check, Database, ShieldCheck, Users, Warehouse } from "lucide-react";
-import { COOKIE, requireUser } from "@/lib/auth";
-import { can } from "@/lib/auth-core";
-import { accessContext } from "@/lib/access";
+import { requireUser } from "@/lib/auth";
+import { accountDirectory, accessHistory, workspaceAccess } from "@/lib/access";
 import { getDb } from "@/lib/db";
 import { PageHeading } from "@/components/ui";
 import { workspace } from "@/lib/workspace";
 import { carrierSummary } from "@/lib/carriers";
 import { WorkspaceSettings } from "@/components/workspace-settings";
 import { AccessManager } from "@/components/access-manager";
-import type { AdminUserRecord } from "@/lib/access-client";
 
 export default async function Settings({
   searchParams,
@@ -30,29 +27,8 @@ export default async function Settings({
     code: string;
   }[];
   const carriers = carrierSummary(db, user);
-  const isWorkspaceAdmin = !user.customer_id && can(user.role, "manage_users");
-  const users = isWorkspaceAdmin
-    ? (
-        db
-          .prepare(
-            "SELECT id,name,email,role,customer_id,enabled,access_revision,password_hash='pending' AS pending FROM users ORDER BY name",
-          )
-          .all() as Record<string, unknown>[]
-      ).map(
-        (u): AdminUserRecord => ({
-          id: String(u.id),
-          name: String(u.name),
-          email: String(u.email),
-          role: String(u.role) as AdminUserRecord["role"],
-          customer_id: u.customer_id === null ? null : String(u.customer_id),
-          enabled: Number(u.enabled),
-          pending: Number(u.pending),
-          access_revision: Number(u.access_revision),
-        }),
-      )
-    : null;
-  const token = (await cookies()).get(COOKIE)?.value ?? "";
-  const access = isWorkspaceAdmin ? accessContext(db, token) : null;
+  const users = accountDirectory(db, user);
+  const access = users ? workspaceAccess(db, user) : null;
   return (
     <>
       <PageHeading
@@ -202,21 +178,8 @@ export default async function Settings({
             currentUserId={user.id}
             localMode={access.local}
             initialUsers={users}
-            customers={(access.customers as Record<string, unknown>[]).map(
-              (c) => ({ id: String(c.id), name: String(c.name) }),
-            )}
-            initialHistory={(access.history as Record<string, unknown>[]).map(
-              (h) => ({
-                id: Number(h.id),
-                actor_id: String(h.actor_id),
-                target_id: String(h.target_id),
-                customer_id:
-                  h.customer_id === null ? null : String(h.customer_id),
-                action: String(h.action),
-                reason: String(h.reason),
-                created_at: Number(h.created_at),
-              }),
-            )}
+            customers={access.customers}
+            initialHistory={accessHistory(db, user)}
           />
         ) : (
           <div className="restricted-state">

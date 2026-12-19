@@ -1,3 +1,4 @@
+import { demoMode } from "@/lib/runtime";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/auth-core";
 import { getDb } from "@/lib/db";
@@ -17,7 +18,7 @@ export default async function Customers() {
         kind="customer"
         customers={customers(getDb(), user)}
         editable={!user.customer_id && can(user.role, "operate")}
-        admin={!user.customer_id && user.role === "admin"}
+        admin={!user.customer_id && user.role === "admin" && demoMode()}
       />
     </>
   );

@@ -91,11 +91,14 @@ export function subscribeScopeSync(onNotify: () => void) {
   const onVisibility = () => {
     if (document.visibilityState === "visible") onNotify();
   };
+  const onRestore = (event: PageTransitionEvent) => { if (event.persisted) onNotify(); };
+  window.addEventListener("pageshow", onRestore);
   window.addEventListener("storage", onStorage);
   window.addEventListener("focus", onFocus);
   document.addEventListener("visibilitychange", onVisibility);
   return () => {
     channel?.close();
+    window.removeEventListener("pageshow", onRestore);
     window.removeEventListener("storage", onStorage);
     window.removeEventListener("focus", onFocus);
     document.removeEventListener("visibilitychange", onVisibility);
@@ -130,8 +133,10 @@ export async function postAccess<T = Record<string, unknown>>(
   return payload as T;
 }
 
-export async function fetchAccessContext(): Promise<AccessContextPayload> {
-  const response = await fetch("/api/access", {
+export function fetchAccessContext(): Promise<AccessContextPayload>;
+export function fetchAccessContext(scopeOnly: true): Promise<{user: AccessUser}>;
+export async function fetchAccessContext(scopeOnly = false) {
+  const response = await fetch(scopeOnly ? "/api/access?scope" : "/api/access", {
     cache: "no-store",
   });
   const payload = (await response.json().catch(() => ({}))) as {

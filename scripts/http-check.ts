@@ -254,6 +254,11 @@ try {
       const enter = {action:"switch", from:null, customer_id:b, reason};
       assert.equal((await access(enter,ca)).status,403);
       assert.equal((await access(enter)).status,200);
+      const probe = await get("/api/access?scope");
+      assert.equal(probe.headers.get("cache-control"),"no-store");
+      const info = await probe.json();
+      assert.deepEqual(Object.keys(info),["user"]);
+      assert.equal(info.user.customer_id,b);
       const context = await (await get("/api/access")).json();
       assert.equal(context.user.customer_id,b);
       assert.equal(context.user.role,"operator");
@@ -281,6 +286,7 @@ try {
       assert.equal((await access(disable)).status,200);
       assert.equal((await customerGet("/api/orders/export",scopedCookie)).status,401);
       assert.equal((await customerGet("/api/access",scopedCookie)).status,401);
+      assert.equal((await customerGet("/api/access?scope",scopedCookie)).status,401);
       const log = await (await get("/api/access")).json();
       assert.ok(log.history.some((h:{action:string})=>h.action==="disable"));
       assert.ok(!JSON.stringify(log).includes(link.code));

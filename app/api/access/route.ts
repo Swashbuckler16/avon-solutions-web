@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { accessContext, manageAccess, redeemAccess } from "@/lib/access";
 import { COOKIE } from "@/lib/auth";
-import { validOrigin } from "@/lib/auth-core";
+import { sessionUser, validOrigin } from "@/lib/auth-core";
 import { getDb } from "@/lib/db";
 import { InputError, record } from "@/lib/orders";
 
@@ -11,7 +11,13 @@ const json = (body: unknown, status = 200) =>
 async function handle(request: Request) {
   try {
     const token = (await cookies()).get(COOKIE)?.value ?? "";
-    if (request.method === "GET") return json(accessContext(getDb(), token));
+    if (request.method === "GET") {
+      if (new URL(request.url).searchParams.has("scope")) {
+        const user = sessionUser(getDb(), token);
+        return user ? json({ user }) : json({error:"Sign in required."},401);
+      }
+      return json(accessContext(getDb(), token));
+    }
     if (!validOrigin(request.headers.get("origin"))) return json({error:"Invalid origin."},403);
     const length = Number(request.headers.get("content-length"));
     if (!length || length > 8192) throw new InputError("Use a JSON body up to 8 KB.",413);

@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { digest, hashPassword, sessionUser, type User } from "./auth-core.ts";
 import { InputError, record, text, transaction } from "./orders.ts";
+import type { AccessCustomerOption, AccessHistoryEntry, AdminUserRecord } from "./access-client.ts";
 import { demoMode } from "./runtime.ts";
 
 function actor(db: DatabaseSync, token: string) {
@@ -16,17 +17,31 @@ function history(db: DatabaseSync, user: User, target: string, customer: string 
     .run(user.id, target, customer, action, reason, Date.now());
 }
 
+// Resolve the effective session once per request. Never send SQLite row prototypes to React.
+export function workspaceAccess(db: DatabaseSync, user: User & { switched: boolean }) {
+  const canSwitch = user.switched || (!user.customer_id && user.role !== "viewer");
+  const rows = user.customer_id
+    ? db.prepare("SELECT id,name FROM customers WHERE id=?").all(user.customer_id)
+    : canSwitch ? db.prepare("SELECT id,name FROM customers WHERE active=1 ORDER BY name,id").all() : [];
+  const customers = (rows as AccessCustomerOption[]).map(row => ({ ...row }));
+  return { user, canSwitch, local: demoMode(), customers };
+}
+
+export function accountDirectory(db: DatabaseSync, user: User) {
+  if (user.customer_id || user.role !== "admin") return null;
+  const rows = db.prepare("SELECT id,name,email,role,customer_id,enabled,access_revision,password_hash='pending' AS pending FROM users ORDER BY name").all();
+  return (rows as AdminUserRecord[]).map(row => ({ ...row }));
+}
+
+export function accessHistory(db: DatabaseSync, user: User) {
+  if (user.customer_id || user.role !== "admin") return [];
+  const rows = db.prepare("SELECT id,actor_id,target_id,customer_id,action,reason,created_at FROM access_history ORDER BY id DESC LIMIT 100").all();
+  return (rows as AccessHistoryEntry[]).map(row => ({ ...row }));
+}
+
 export function accessContext(db: DatabaseSync, token: string) {
   const user = actor(db, token);
-  const admin = !user.customer_id && user.role === "admin";
-  const canSwitch = user.switched || (!user.customer_id && user.role !== "viewer");
-  return {
-    user, canSwitch, local: demoMode(),
-    customers: canSwitch && !user.switched
-      ? db.prepare("SELECT id,name FROM customers WHERE active=1 ORDER BY name,id").all()
-      : user.customer_id ? db.prepare("SELECT id,name FROM customers WHERE id=?").all(user.customer_id) : [],
-    history: admin ? db.prepare("SELECT * FROM access_history ORDER BY id DESC LIMIT 100").all() : [],
-  };
+  return { ...workspaceAccess(db, user), history: accessHistory(db, user) };
 }
 
 function activeCustomer(db: DatabaseSync, id: string) {

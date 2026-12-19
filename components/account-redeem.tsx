@@ -30,6 +30,7 @@ export function AccountRedeemForm({ localMode }: { localMode: boolean }) {
 
   return (
     <form
+      method="post"
       className="login-form"
       onSubmit={async (e) => {
         e.preventDefault();

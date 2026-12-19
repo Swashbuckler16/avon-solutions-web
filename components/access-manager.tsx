@@ -65,7 +65,7 @@ export function AccessManager({
   const [history, setHistory] = useState<AccessHistoryEntry[]>(initialHistory);
   const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteCustomer, setInviteCustomer] = useState<string>("");
+  const [inviteCustomer, setInviteCustomer] = useState("");
   const [inviteRole, setInviteRole] = useState<"admin" | "operator" | "viewer">(
     "operator",
   );
@@ -92,6 +92,8 @@ export function AccessManager({
       }
       setError(err.message);
       if (err.status === 409) {
+        setPendingAction(null);
+        setError("The directory changed. Review the refreshed account and choose the action again.");
         void refreshAll();
       }
       return;
@@ -120,7 +122,8 @@ export function AccessManager({
     setCopied(false);
     setBusy(true);
     try {
-      const customer_id = inviteCustomer ? inviteCustomer : null;
+      if (!inviteCustomer) throw new AccessApiError("Select an account scope.", 400);
+      const customer_id = inviteCustomer === "workspace" ? null : inviteCustomer;
       const role = customer_id && inviteRole === "admin" ? "operator" : inviteRole;
       const result = await postAccess<IssuedAccessCode>({
         action: "invite",
@@ -138,6 +141,8 @@ export function AccessManager({
       });
       setInviteName("");
       setInviteEmail("");
+      setInviteCustomer("");
+      setInviteRole("operator");
       setInviteReason("");
       setStatus(
         "Pending account created. Hand the local setup code below to the user privately (no email was sent).",
@@ -206,7 +211,7 @@ export function AccessManager({
     }
   }
 
-  const allowedInviteRoles: ("admin" | "operator" | "viewer")[] = inviteCustomer
+  const allowedInviteRoles: ("admin" | "operator" | "viewer")[] = inviteCustomer !== "workspace"
     ? ["operator", "viewer"]
     : ["admin", "operator", "viewer"];
 
@@ -216,10 +221,7 @@ export function AccessManager({
         <div className="alert alert-error" role="alert">
           <ShieldAlert size={18} />
           <span>
-            Release mode active: no external delivery service is configured, so
-            local invitations and recovery resets return{" "}
-            <code>503 Nothing was sent</code>. Role changes and enable/disable
-            controls remain available.
+            Invitations and password resets require a delivery service. You can still change roles and enable or disable accounts.
           </span>
         </div>
       )}
@@ -295,7 +297,7 @@ export function AccessManager({
         </section>
       )}
 
-      <form className="access-invite-form" onSubmit={submitInvite}>
+      {localMode && <form className="access-invite-form" onSubmit={submitInvite}>
         <div className="access-subhead">
           <h3>
             <UserPlus size={17} /> Invite workspace or customer account
@@ -333,15 +335,17 @@ export function AccessManager({
           <label className="op-field">
             Account scope *
             <select
+              required
               value={inviteCustomer}
               disabled={busy}
               onChange={(e) => {
                 const next = e.target.value;
                 setInviteCustomer(next);
-                if (next && inviteRole === "admin") setInviteRole("operator");
+                if (next !== "workspace" && inviteRole === "admin") setInviteRole("operator");
               }}
             >
-              <option value="">Workspace staff (all customers)</option>
+              <option value="">Choose who this user may work with</option>
+              <option value="workspace">Workspace staff (all customers)</option>
               {customers.map((c) => (
                 <option key={c.id} value={c.id}>
                   Customer: {c.name}
@@ -391,7 +395,7 @@ export function AccessManager({
             <RefreshCw size={15} /> Refresh directory
           </button>
         </div>
-      </form>
+      </form>}
 
       {pendingAction && (
         <form className="access-action-panel" onSubmit={submitRowAction}>
@@ -543,7 +547,7 @@ export function AccessManager({
                         <button
                           type="button"
                           className="card-action-btn"
-                          disabled={busy || !u.enabled}
+                          disabled={busy || !u.enabled || !localMode}
                           onClick={() =>
                             setPendingAction({
                               account: u,
