@@ -5,6 +5,9 @@ export const MAX_BATCH_ROWS = 500;
 export const DEFAULT_BATCH_TARGET = 250;
 export const MAX_ITEMS_PER_ORDER = 100;
 export const MAX_PACKAGES_PER_ORDER = 20;
+// Leave 100 KB for the mapping and request envelope under the API's 2 MB cap.
+const ROW_BUDGET = 1_900_000;
+const encoder = new TextEncoder();
 
 export const MAPPING_GROUP_KEY = "__group_by_order";
 
@@ -145,6 +148,7 @@ export function planImportBatches(
     refKey: string;
     reference: string;
     rows: SourceRow[];
+    bytes: number;
   };
 
   const groups: GroupEntry[] = [];
@@ -177,11 +181,13 @@ export function planImportBatches(
 
     let entry = groupByOwner.get(ownerKey);
     if (!entry) {
-      entry = { ownerKey, refKey, reference, rows: [] };
+      entry = { ownerKey, refKey, reference, rows: [], bytes: 0 };
       groupByOwner.set(ownerKey, entry);
       groups.push(entry);
     }
     entry.rows.push(row);
+    // Include a quoted 64-character preview key and both array separators.
+    entry.bytes += encoder.encode(JSON.stringify(row.data)).length + 68;
 
     const parcel = cellValue(row.data, mapping, "parcel_reference").toLowerCase();
     if (parcel) {
@@ -207,6 +213,8 @@ export function planImportBatches(
       errorMessage = `Include 1–${MAX_ITEMS_PER_ORDER} items per order.`;
     } else if (countBoxesInGroup(group.rows, mapping) > MAX_PACKAGES_PER_ORDER) {
       errorMessage = `Include 1–${MAX_PACKAGES_PER_ORDER} packages per order.`;
+    } else if (group.bytes > ROW_BUDGET) {
+      errorMessage = "This order exceeds the request size limit. Remove unused columns and shorten long fields.";
     }
 
     if (errorMessage) {
@@ -225,16 +233,16 @@ export function planImportBatches(
 
   const batches: PlannedBatch[] = [];
   let current: SourceRow[] = [];
+  let bytes = 0;
   for (const group of validGroups) {
-    if (current.length > 0 && current.length + group.rows.length > batchLimit) {
+    if (current.length && (current.length + group.rows.length > batchLimit ||
+        bytes + group.bytes > ROW_BUDGET)) {
       batches.push({ batchIndex: batches.length, rows: current });
       current = [];
+      bytes = 0;
     }
     current.push(...group.rows);
-    if (current.length >= batchLimit) {
-      batches.push({ batchIndex: batches.length, rows: current });
-      current = [];
-    }
+    bytes += group.bytes;
   }
   if (current.length > 0) {
     batches.push({ batchIndex: batches.length, rows: current });
@@ -264,6 +272,8 @@ export function mapServerBatchResults(
   serverResults: ImportResult[],
 ): Map<number, ImportResult> {
   const mapped = new Map<number, ImportResult>();
+  if (serverResults.length !== batch.rows.length)
+    throw new Error("Incomplete import response. Re-validate before retrying.");
   for (let i = 0; i < batch.rows.length; i++) {
     const source = batch.rows[i];
     const res = serverResults[i];
@@ -381,17 +391,15 @@ export function buildCorrectionsCsv(
   resultsByIndex: Map<number, ImportResult>,
 ): string {
   const failed = failedSourceRows(sourceRows, resultsByIndex);
-  const cleanHeaders = headers.filter(
-    (h) => h !== "Original Row" && h !== "Error Details",
-  );
-  const includeMeta = cleanHeaders.length <= 98;
+  const includeMeta = headers.length <= 98 &&
+    !headers.includes("Original Row") && !headers.includes("Error Details");
   return csv([
     includeMeta
-      ? ["Original Row", "Error Details", ...cleanHeaders]
-      : cleanHeaders,
+      ? ["Original Row", "Error Details", ...headers]
+      : headers,
     ...failed.map((r) => {
       const res = resultsByIndex.get(r.sourceIndex);
-      const cells = cleanHeaders.map((h) => r.data[h] ?? "");
+      const cells = headers.map((h) => r.data[h] ?? "");
       return includeMeta
         ? [r.rowNumber, res?.message || "Invalid row", ...cells]
         : cells;

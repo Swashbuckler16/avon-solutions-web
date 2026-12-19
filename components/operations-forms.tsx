@@ -641,6 +641,7 @@ export function OrderEditor({
                 value={value.customer_id}
                 onChange={(e) => {
                   genSeq.current++;
+                  setGenerating(false);
                   updateValue((old) => ({
                     ...old,
                     customer_id: e.target.value,
@@ -1076,6 +1077,12 @@ export function OrderEditor({
                   ? `${totalWeight.toFixed(3).replace(/\.?0+$/, "")} kg total`
                   : "Weight pending"}{" "}
                 · {value.carrier}
+                {value.packages.map((box, index) => (
+                  <div key={index}>
+                    Box {box.box_no || index + 1} · {box.weight || "—"} kg ·{" "}
+                    {box.length || "—"} × {box.width || "—"} × {box.height || "—"} cm
+                  </div>
+                ))}
               </dd>
             </div>
             <div>

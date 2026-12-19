@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Customer, Order, Warehouse } from "@/lib/orders";
 import { OrderEditor } from "./operations-forms";
 import { OrderImport } from "./order-import";
@@ -22,6 +22,7 @@ export function CreateOrderWorkspace({
   const [mode, setMode] = useState<"single" | "bulk">(
     clone || order ? "single" : initialMode,
   );
+  useEffect(() => setMode(initialMode), [initialMode]);
   if (clone || order) {
     return (
       <OrderEditor
@@ -38,12 +39,22 @@ export function CreateOrderWorkspace({
         className="mode-switch-bar"
         role="tablist"
         aria-label="Order creation mode"
+        onKeyDown={(event) => {
+          const key = event.key;
+          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+          event.preventDefault();
+          const single = key === "Home" || (key !== "End" && mode === "bulk");
+          const next = single ? "single" : "bulk";
+          setMode(next);
+          document.getElementById("order-tab-" + next)?.focus();
+        }}
       >
         <button
           id="order-tab-single"
           type="button"
           role="tab"
           aria-selected={mode === "single"}
+          tabIndex={mode === "single" ? 0 : -1}
           aria-controls="order-panel-single"
           className={`mode-pill ${mode === "single" ? "active" : ""}`}
           onClick={() => setMode("single")}
@@ -55,6 +66,7 @@ export function CreateOrderWorkspace({
           type="button"
           role="tab"
           aria-selected={mode === "bulk"}
+          tabIndex={mode === "bulk" ? 0 : -1}
           aria-controls="order-panel-bulk"
           className={`mode-pill ${mode === "bulk" ? "active" : ""}`}
           onClick={() => setMode("bulk")}

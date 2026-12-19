@@ -107,6 +107,7 @@ export function OrderImport({
   mappings: { name: string; mapping: Record<string, string> }[];
 }) {
   const router = useRouter();
+  const correcting = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [customer, setCustomer] = useState(
       customers.find((c) => c.active)?.id || "",
@@ -155,14 +156,12 @@ export function OrderImport({
       setGroupByOrder(false);
       setGroupTouched(false);
     } else {
-      const saved = mappings.find((m) => m.name === value);
+      const saved = mappings.find((m) => "saved:" + m.name === value);
       if (saved) {
         setMapping(stripMappingMeta(saved.mapping));
         const savedGrouping = extractSavedGroupByOrder(saved.mapping);
-        if (savedGrouping !== undefined) {
-          setGroupByOrder(savedGrouping);
-          setGroupTouched(true);
-        }
+        setGroupByOrder(savedGrouping ?? false);
+        setGroupTouched(true);
       }
     }
   }
@@ -256,24 +255,23 @@ export function OrderImport({
 
   async function handleValidate(failedOnly = false) {
     setBusy(true);
+    setPreviewReady(false);
     setErrorBanner("");
     setPartialConfirmed(false);
     try {
+      // A duplicate must not become valid just because its sibling was excluded on retry.
+      const localErrors = failedOnly
+        ? planImportBatches(sourceRows, mapping, groupByOrder).localErrors
+        : new Map<number, ImportResult>();
       const target = failedOnly
-        ? failedSourceRows(sourceRows, resultsByIndex)
+        ? failedSourceRows(sourceRows, resultsByIndex).filter(r => !localErrors.has(r.sourceIndex))
         : sourceRows;
       if (!target.length) {
-        setMessage("No failed rows remain to re-validate.");
+        setPreviewReady(summary.readyOrders > 0);
+        setMessage("Correct the rejected rows in the file and upload it again.");
         return;
       }
-      const preserved = failedOnly
-        ? new Map(
-            Array.from(resultsByIndex.entries()).filter(
-              ([, res]) => res.status !== "error",
-            ),
-          )
-        : new Map<number, ImportResult>();
-      const updated = await runBatches(target, false, preserved);
+      const updated = await runBatches(target, false, failedOnly ? resultsByIndex : new Map());
       const stats = summarizeImport(sourceRows, mapping, groupByOrder, updated);
       setPreviewReady(stats.readyOrders > 0);
       if (stats.readyOrders === 0 && stats.rejectedRows > 0) {
@@ -301,9 +299,9 @@ export function OrderImport({
     setPreviewReady(false);
     setPartialConfirmed(false);
     try {
-      // Only send rows not already imported in an earlier pass; keep already-imported rows intact.
+      // Keep rejected groups out of the write request, including on partial retries.
       const pendingRows = sourceRows.filter(
-        (r) => resultsByIndex.get(r.sourceIndex)?.status !== "imported",
+        (r) => resultsByIndex.get(r.sourceIndex)?.status === "ready",
       );
       const updated = await runBatches(pendingRows, true, resultsByIndex);
       const stats = summarizeImport(sourceRows, mapping, groupByOrder, updated);
@@ -312,7 +310,7 @@ export function OrderImport({
       ];
       if (stats.existingOrders > 0) {
         parts.push(
-          `${stats.existingOrders} already existed (skipped without overwriting)`,
+          `${stats.existingOrders} reference conflicts (skipped without overwriting)`,
         );
       }
       if (stats.rejectedRows - stats.existingRows > 0) {
@@ -342,8 +340,8 @@ export function OrderImport({
             <h2>Upload Excel File</h2>
             <p className="muted">
               Upload your order Excel or CSV file to create multiple orders at
-              once. Whole-file grouping combines matching Order IDs across any
-              row positions before sending complete orders to the server.
+              once. Enable “Combine rows” to group matching Order IDs anywhere in the file.
+              When disabled, each row needs a unique Order ID.
             </p>
           </div>
           <div className="op-actions">
@@ -471,7 +469,7 @@ export function OrderImport({
                   Avon Compact CSV Template (20 columns)
                 </option>
                 {mappings.map((m) => (
-                  <option key={m.name} value={m.name}>
+                  <option key={m.name} value={"saved:" + m.name}>
                     Saved: {m.name}
                   </option>
                 ))}
@@ -488,11 +486,14 @@ export function OrderImport({
               </span>
               <input
                 ref={fileInputRef}
+                onClick={(e) => { if (e.isTrusted) correcting.current = false; }}
                 disabled={busy}
                 type="file"
                 accept=".csv,.tsv,.xlsx"
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
+                  const keepMapping = correcting.current;
+                  correcting.current = false;
                   e.target.value = "";
                   resetResults();
                   setSourceRows([]);
@@ -507,6 +508,7 @@ export function OrderImport({
                         "File exceeds 5 MB. Split it into smaller files.",
                       );
                     let table: unknown[][];
+                    const lineNumbers: number[] = [];
                     if (file.name.toLowerCase().endsWith(".xlsx")) {
                       const { readSheet } = await import(
                         "read-excel-file/browser"
@@ -516,11 +518,18 @@ export function OrderImport({
                       const { parse } = await import(
                         "csv-parse/browser/esm/sync"
                       );
-                      table = parse(await file.text(), {
+                      // The parser reports the final physical line for each record.
+                      const records = parse((await file.text()).replace(/\r\n?/g, "\n"), {
+                        info: true,
                         bom: true,
                         skip_empty_lines: true,
                         delimiter: /\.tsv$/i.test(file.name) ? "\t" : ",",
                         max_record_size: 40000,
+                      }) as unknown as {record: string[]; info: {lines: number}}[];
+                      table = records.map(({record, info}) => {
+                        const breaks = record.reduce((n, cell) => n + cell.split("\n").length - 1, 0);
+                        lineNumbers.push(info.lines - breaks);
+                        return record;
                       });
                     } else throw new Error("Choose CSV, TSV or XLSX.");
                     if (table.length < 2 || table.length > MAX_IMPORT_ROWS + 1)
@@ -545,7 +554,7 @@ export function OrderImport({
                           );
                         return {
                           sourceIndex: index,
-                          rowNumber: index + 2,
+                          rowNumber: lineNumbers[index + 1] ?? index + 2,
                           data: Object.fromEntries(
                             names.map((h, i) => [
                               h,
@@ -560,8 +569,8 @@ export function OrderImport({
                     setHeaders(names);
                     setSourceRows(parsed);
                     if (
-                      selectedTemplate === PRESET_EXCEL ||
-                      selectedTemplate === PRESET_COMPACT
+                      !keepMapping && (selectedTemplate === PRESET_EXCEL ||
+                      selectedTemplate === PRESET_COMPACT)
                     ) {
                       const detected = presetForHeaders(names);
                       setSelectedTemplate(detected.template);
@@ -607,9 +616,8 @@ export function OrderImport({
                 100 items per order, and 20 packages per order.
               </li>
               <li>
-                Rows sharing the same Order ID anywhere in the file are grouped
-                together before upload while preserving original spreadsheet row
-                numbers.
+                With “Combine rows” enabled, matching Order IDs form one order.
+                Add an HSN column for international shipments.
               </li>
               <li>Do not modify or duplicate column names in the first row.</li>
               <li>
@@ -664,7 +672,7 @@ export function OrderImport({
                           className="button button-secondary"
                           disabled={busy}
                           onClick={() => {
-                            applyTemplateChoice(m.name);
+                            applyTemplateChoice("saved:" + m.name);
                             setMessage(`Loaded saved mapper "${m.name}".`);
                           }}
                         >
@@ -681,7 +689,7 @@ export function OrderImport({
                               await operation("mapping_delete", {
                                 name: m.name,
                               });
-                              if (selectedTemplate === m.name)
+                              if (selectedTemplate === "saved:" + m.name)
                                 applyTemplateChoice(PRESET_EXCEL);
                               setMessage(`Deleted saved mapper "${m.name}".`);
                               router.refresh();
@@ -745,7 +753,7 @@ export function OrderImport({
                       name: name.trim(),
                       mapping: payload,
                     });
-                    setSelectedTemplate(name.trim());
+                    setSelectedTemplate("saved:" + name.trim());
                     setMessage(
                       "Mapping and grouping preference saved for your account.",
                     );
@@ -900,7 +908,7 @@ export function OrderImport({
               <small>
                 {summary.rejectedOrders} group(s)
                 {summary.existingOrders > 0
-                  ? ` · ${summary.existingOrders} already exist`
+                  ? ` · ${summary.existingOrders} reference conflicts`
                   : ""}
               </small>
             </div>
@@ -973,7 +981,10 @@ export function OrderImport({
                   type="button"
                   className="button button-secondary"
                   disabled={busy}
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => {
+                    correcting.current = true;
+                    fileInputRef.current?.click();
+                  }}
                 >
                   <Upload size={15} />
                   Upload corrected file
@@ -992,7 +1003,7 @@ export function OrderImport({
                     ...results.map((r) => [
                       r.row,
                       r.reference,
-                      r.existing_id ? "already_exists" : r.status,
+                      r.existing_id ? "reference_conflict" : r.status,
                       r.id || r.existing_id || "",
                       r.message,
                     ]),
@@ -1004,7 +1015,7 @@ export function OrderImport({
             </button>
           </div>
 
-          <div className="carrier-tabs" role="tablist" aria-label="Filter rows">
+          <div className="carrier-tabs" role="group" aria-label="Filter rows">
             {(
               [
                 ["all", "All rows", results.length],
@@ -1024,8 +1035,7 @@ export function OrderImport({
               <button
                 key={key}
                 type="button"
-                role="tab"
-                aria-selected={resultFilter === key}
+                aria-pressed={resultFilter === key}
                 className={`carrier-tab ${resultFilter === key ? "is-active" : ""}`}
                 onClick={() => setResultFilter(key)}
               >
@@ -1086,7 +1096,7 @@ export function OrderImport({
                                     : "is-error"
                             }`}
                           >
-                            {isExisting ? "already exists" : r.status}
+                            {isExisting ? "reference conflict" : r.status}
                           </span>
                         </td>
                         <td>{r.message}</td>

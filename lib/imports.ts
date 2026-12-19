@@ -353,10 +353,13 @@ export function importOrders(db: DatabaseSync, user: User, input: unknown, commi
           existingId = String(existing.id);
           throw new InputError("Reference already exists; skipped without overwriting.");
         }
-        if (data.parcel_reference && db.prepare(
+        const parcelOwner = data.parcel_reference && db.prepare(
           "SELECT id FROM orders WHERE lower(parcel_reference)=lower(?) AND customer_id=?",
-        ).get(data.parcel_reference, customerId))
+        ).get(data.parcel_reference, customerId);
+        if (parcelOwner) {
+          existingId = String(parcelOwner.id);
           throw new InputError("Parcel reference already exists; skipped without overwriting.");
+        }
 
         // Bind the preview to the entire group and both mutable pickup records.
         const revisions = db.prepare(

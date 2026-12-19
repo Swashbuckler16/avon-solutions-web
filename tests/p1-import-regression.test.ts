@@ -231,6 +231,7 @@ test("P1 fixture: rows 1 and 251 sharing an Order ID group together across batch
     assert.equal(preview.results.get(250)?.row, 252);
     assert.equal(preview.results.get(0)?.status, "ready");
     assert.equal(preview.results.get(250)?.status, "ready");
+    assert.ok(preview.results.get(0)?.preview_key);
     assert.equal(
       preview.results.get(0)?.preview_key,
       preview.results.get(250)?.preview_key,
@@ -597,6 +598,14 @@ test("P1 fixtures: cross-batch duplicate parcels, lost-response retry with exist
     );
     assert.equal(retrySummary.importedOrders, 0);
     assert.equal(retrySummary.existingOrders, 1);
+    const parcelConflict = runClientImportFlow(
+      db, userA, customerA, warehouseA,
+      toSourceRows([rowData({ "Order ID": "OTHER", "Parcel Reference No": "shared-prc-01" })]),
+      false,
+    ).results.get(0)!;
+    assert.equal(parcelConflict.status, "error");
+    assert.equal(parcelConflict.existing_id, savedAId);
+    assert.match(parcelConflict.message, /parcel reference/i);
 
     // Customer B imports the exact same Order ID & Parcel Ref cleanly
     const previewB = runClientImportFlow(
@@ -661,4 +670,34 @@ test("P1 helpers: mapper grouping choice round-trip preserves true/false and str
   const savedSingle = withSavedGroupByOrder(bulkExcelPresetMapping, false);
   assert.equal(extractSavedGroupByOrder(savedSingle), false);
   assert.equal(extractSavedGroupByOrder(bulkExcelPresetMapping), undefined);
+});
+
+test("P1 batches bound UTF-8 request bytes without splitting groups", () => {
+  const rows = toSourceRows(Array.from({length: 100}, (_, i) => rowData({
+    "Order ID": "B-" + (i % 2),
+    "Parcel Reference No": "P-" + (i % 2),
+    "Extra": "क".repeat(7000),
+  })));
+  const plan = planImportBatches(rows, bulkExcelPresetMapping, true);
+  assert.deepEqual(plan.batches.map(b => b.rows.length), [50, 50]);
+  for (const batch of plan.batches) {
+    assert.equal(new Set(batch.rows.map(r => r.data["Order ID"])).size, 1);
+    assert.throws(() => mapServerBatchResults(batch, []), /Incomplete/);
+  }
+  for (const row of rows) {
+    row.data["Order ID"] = "ONE";
+    row.data["Parcel Reference No"] = "PARCEL";
+  }
+  const oversized = planImportBatches(rows, bulkExcelPresetMapping, true);
+  assert.equal(oversized.batches.length, 0);
+  assert.equal(oversized.localErrors.size, 100);
+  assert.match(oversized.localErrors.get(0)!.message, /size limit/);
+});
+
+test("correction CSV keeps source data even when metadata headings collide", () => {
+  const rows = toSourceRows([{"Original Row":"A", "Error Details":"B"}]);
+  const results = new Map([[0, {row:2,reference:"",status:"error",message:"reason"}]]);
+  const csv = buildCorrectionsCsv(["Original Row", "Error Details"], rows, results);
+  assert.match(csv, /"Original Row","Error Details"/);
+  assert.match(csv, /"A","B"/);
 });
