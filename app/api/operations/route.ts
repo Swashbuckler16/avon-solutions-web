@@ -1,5 +1,6 @@
+import { demoMode } from "@/lib/runtime";
 import { randomBytes, randomUUID } from "node:crypto";
-import { currentUser } from "@/lib/auth";
+import { currentUser, recheckUser } from "@/lib/auth";
 import { validOrigin, hashPassword } from "@/lib/auth-core";
 import { getDb } from "@/lib/db";
 import {
@@ -86,6 +87,7 @@ export async function POST(request: Request) {
     const body = record(parsed),
       data = body.data,
       db = getDb();
+    await recheckUser(user);
     let result: unknown;
     switch (body.action) {
       case "reconciliation_preview":
@@ -211,7 +213,7 @@ export async function POST(request: Request) {
         result = reviewReturn(db, user, data);
         break;
       case "pod_upload":
-        result = await uploadProof(db, user, data);
+        result = await uploadProof(db, user, data, () => recheckUser(user));
         break;
       case "pod_review":
         result = reviewProof(db, user, data);
@@ -298,6 +300,7 @@ export async function POST(request: Request) {
         break;
       }
       case "account": {
+        if (!demoMode()) throw new InputError("Direct password provisioning is disabled.", 403);
         if (user.customer_id || user.role !== "admin")
           throw new InputError(
             "Only Avon administrators can create customer logins.",
@@ -311,6 +314,7 @@ export async function POST(request: Request) {
           throw new InputError("Enter a valid name and email.");
         const password = randomBytes(18).toString("base64url"),
           hash = await hashPassword(password);
+        await recheckUser(user);
         transaction(db, () => {
           if (
             !db

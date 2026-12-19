@@ -25,7 +25,7 @@ const server = spawn(
     "3011",
   ],
   {
-    env: { ...process.env, AVON_DB_PATH: path, AVON_ORIGIN: origin },
+    env: { ...process.env, AVON_MODE: "demo", AVON_DB_PATH: path, AVON_ORIGIN: origin },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   },
@@ -239,6 +239,46 @@ try {
       const id = (await created.json()).id;
       const customerGet = (route: string, session: string) =>
         request(route, { headers: { Cookie: session } });
+      const access = (body: unknown, session = cookie) => request("/api/access", {
+        method: "POST",
+        headers: { Cookie: session, Origin: origin, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const reason = "Synthetic access check";
+      const enter = {action:"switch", from:null, customer_id:b, reason};
+      assert.equal((await access(enter,ca)).status,403);
+      assert.equal((await access(enter)).status,200);
+      const context = await (await get("/api/access")).json();
+      assert.equal(context.user.customer_id,b);
+      assert.equal(context.user.role,"operator");
+      assert.equal(context.user.switched,true);
+      assert.equal(context.history.length,0);
+      assert.equal((await get("/api/admin/users")).status,403);
+      assert.equal((await op("order",{...data,reference:"SCOPED-OTHER"})).status,404);
+      assert.doesNotMatch(await (await get("/api/orders/export")).text(),/HTTP-CUSTOMER-ORDER/);
+      assert.equal((await access({...enter,from:b,customer_id:null})).status,200);
+      assert.equal((await get("/api/admin/users")).status,200);
+      const email = "p2-test@example.test";
+      const invite = await access({action:"invite",reason,email,name:"Test Staff",customer_id:a,role:"viewer"});
+      assert.equal(invite.status,200);
+      assert.equal(invite.headers.get("cache-control"),"no-store");
+      const link = await invite.json();
+      assert.equal(link.sent,false);
+      const redemption = {action:"redeem",code:link.code,password:"Synthetic-only-setup"};
+      assert.equal((await access(redemption,"")).status,200);
+      assert.equal((await access(redemption,"")).status,400);
+      const login = await post("/api/login",{email,password:redemption.password});
+      const scopedCookie = login.headers.get("set-cookie")!.split(";")[0];
+      assert.equal((await customerGet("/api/access",scopedCookie)).status,200);
+      assert.equal((await op("order",data,scopedCookie)).status,403);
+      const disable = {action:"disable",reason,id:link.id,revision:2};
+      assert.equal((await access(disable)).status,200);
+      assert.equal((await customerGet("/api/orders/export",scopedCookie)).status,401);
+      assert.equal((await customerGet("/api/access",scopedCookie)).status,401);
+      const log = await (await get("/api/access")).json();
+      assert.ok(log.history.some((h:{action:string})=>h.action==="disable"));
+      assert.ok(!JSON.stringify(log).includes(link.code));
+      console.log("PASS P2 local invitations, switched permissions, export scope, history and disabled sessions");
       assert.equal((await customerGet("/orders/" + id, ca)).status, 200);
       // Next may stream the shell with HTTP 200 before rendering notFound().
       const deniedDetail = await (

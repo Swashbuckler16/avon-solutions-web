@@ -213,9 +213,9 @@ export function reportCsv(db: DatabaseSync, user: User, filters: unknown) {
 export function reportDefinitions(db: DatabaseSync, user: User) {
   return db
     .prepare(
-      "SELECT * FROM report_definitions WHERE user_id=? ORDER BY name,id",
+      "SELECT * FROM report_definitions WHERE user_id=? AND scope_customer_id IS ? ORDER BY name,id",
     )
-    .all(user.id)
+    .all(user.id, user.customer_id ?? null)
     .map(
       (r) =>
         ({ ...r, filters: JSON.parse(String(r.filters)) }) as {
@@ -244,8 +244,8 @@ export function saveReport(db: DatabaseSync, user: User, input: unknown) {
     const id = v.id ? text(v.id, "Report") : randomUUID();
     if (v.id) {
       const old = db
-        .prepare("SELECT * FROM report_definitions WHERE id=? AND user_id=?")
-        .get(id, user.id);
+        .prepare("SELECT * FROM report_definitions WHERE id=? AND user_id=? AND scope_customer_id IS ?")
+        .get(id, user.id, user.customer_id ?? null);
       if (!old) throw new InputError("Report not found.", 404);
       if (old.revision !== Number(v.revision))
         throw new InputError("Report changed. Reload.", 409);
@@ -260,7 +260,7 @@ export function saveReport(db: DatabaseSync, user: User, input: unknown) {
       );
     } else
       db.prepare(
-        "INSERT INTO report_definitions(id,user_id,name,filters,interval_hours,next_run) VALUES (?,?,?,?,?,?)",
+        "INSERT INTO report_definitions(id,user_id,name,filters,interval_hours,next_run,scope_customer_id) VALUES (?,?,?,?,?,?,?)",
       ).run(
         id,
         user.id,
@@ -268,6 +268,7 @@ export function saveReport(db: DatabaseSync, user: User, input: unknown) {
         JSON.stringify(filters),
         hours,
         Date.now() + hours * 3600000,
+        user.customer_id ?? null,
       );
     db.prepare("UPDATE report_definitions SET format=? WHERE id=?").run(
       format,
@@ -288,8 +289,8 @@ export function runReport(
   writable(user);
   return transaction(db, () => {
     const definition = db
-      .prepare("SELECT * FROM report_definitions WHERE id=? AND user_id=?")
-      .get(id, user.id);
+      .prepare("SELECT * FROM report_definitions WHERE id=? AND user_id=? AND scope_customer_id IS ?")
+      .get(id, user.id, user.customer_id ?? null);
     if (!definition) throw new InputError("Report not found.", 404);
     let content = "",
       workbook = "",
@@ -327,16 +328,19 @@ export function runScheduledReports(
   return transaction(db, () => {
     const due = db
       .prepare(
-        `SELECT d.id,d.user_id,d.interval_hours FROM report_definitions d WHERE interval_hours>0 AND next_run<=? ${owner ? "AND user_id=?" : ""} ORDER BY next_run,id LIMIT 50`,
+        `SELECT d.id,d.user_id,d.interval_hours,d.scope_customer_id FROM report_definitions d WHERE interval_hours>0 AND next_run<=? ${owner ? "AND user_id=? AND scope_customer_id IS ?" : ""} ORDER BY next_run,id LIMIT 50`,
       )
-      .all(now, ...(owner ? [owner.id] : []));
+      .all(now, ...(owner ? [owner.id, owner.customer_id ?? null] : []));
     return due.map((d) => {
       const row = db
         .prepare(
-          "SELECT u.id,u.email,u.name,u.role,u.customer_id FROM users u WHERE id=? AND (customer_id IS NULL OR EXISTS(SELECT 1 FROM customers c WHERE c.id=u.customer_id AND c.active=1))",
+          "SELECT u.id,u.email,u.name,u.role,u.customer_id FROM users u WHERE id=? AND u.enabled=1 AND u.password_hash<>'pending' AND (customer_id IS NULL OR EXISTS(SELECT 1 FROM customers c WHERE c.id=u.customer_id AND c.active=1))",
         )
         .get(d.user_id) as User | undefined;
-      if (!row || row.role === "viewer") {
+      const scope = d.scope_customer_id === null ? null : String(d.scope_customer_id);
+      if (!row || row.role === "viewer" ||
+          (row.customer_id && row.customer_id !== scope) ||
+          (scope && !db.prepare("SELECT id FROM customers WHERE id=? AND active=1").get(scope))) {
         db.prepare(
           "UPDATE report_definitions SET interval_hours=0,revision=revision+1 WHERE id=?",
         ).run(d.id);
@@ -349,7 +353,7 @@ export function runScheduledReports(
           message: "Owner unavailable; schedule paused.",
         };
       }
-      const result = runReport(db, { ...row }, String(d.id), now);
+      const result = runReport(db, { ...row, customer_id: scope }, String(d.id), now);
       // Coalesce missed intervals after downtime into one run; no duplicate catch-up storm.
       db.prepare(
         "UPDATE report_definitions SET next_run=?,revision=revision+1 WHERE id=?",
@@ -361,15 +365,15 @@ export function runScheduledReports(
 export function reportRuns(db: DatabaseSync, user: User) {
   return db
     .prepare(
-      "SELECT r.id,r.created_at,r.status,r.message,r.recipient,r.delivery,r.format,d.name FROM report_runs r JOIN report_definitions d ON d.id=r.definition_id WHERE r.user_id=? ORDER BY r.created_at DESC,r.id DESC LIMIT 100",
+      "SELECT r.id,r.created_at,r.status,r.message,r.recipient,r.delivery,r.format,d.name FROM report_runs r JOIN report_definitions d ON d.id=r.definition_id WHERE r.user_id=? AND d.scope_customer_id IS ? ORDER BY r.created_at DESC,r.id DESC LIMIT 100",
     )
-    .all(user.id)
+    .all(user.id, user.customer_id ?? null)
     .map((r) => ({ ...r }));
 }
 export function reportDownload(db: DatabaseSync, user: User, id: string) {
   const row = db
-    .prepare("SELECT content,status FROM report_runs WHERE id=? AND user_id=?")
-    .get(id, user.id);
+    .prepare("SELECT content,status FROM report_runs WHERE id=? AND user_id=? AND definition_id IN (SELECT id FROM report_definitions WHERE scope_customer_id IS ?)")
+    .get(id, user.id, user.customer_id ?? null);
   if (!row) throw new InputError("Report run not found.", 404);
   if (row.status !== "ready")
     throw new InputError("Failed report has no download.", 409);
@@ -480,9 +484,9 @@ export function savedWorkbook(
 ): Workbook {
   const r = db
     .prepare(
-      "SELECT workbook,status,format FROM report_runs WHERE id=? AND user_id=?",
+      "SELECT workbook,status,format FROM report_runs WHERE id=? AND user_id=? AND definition_id IN (SELECT id FROM report_definitions WHERE scope_customer_id IS ?)",
     )
-    .get(id, user.id);
+    .get(id, user.id, user.customer_id ?? null);
   if (!r) throw new InputError("Report run not found.", 404);
   if (r.status !== "ready" || r.format !== "xlsx")
     throw new InputError("This run has no Excel snapshot.", 409);

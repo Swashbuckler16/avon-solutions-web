@@ -1,4 +1,4 @@
-import { currentUser } from "@/lib/auth";
+import { currentUser, recheckUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { InputError } from "@/lib/orders";
 import {
@@ -17,7 +17,9 @@ export async function GET(request: Request) {
       const workbook = params.has("run")
         ? savedWorkbook(getDb(), user, params.get("run")!)
         : reportWorkbook(getDb(), user, Object.fromEntries(params));
-      return new Response(new Uint8Array(await excel(workbook)), {
+      const bytes = new Uint8Array(await excel(workbook));
+      await recheckUser(user);
+      return new Response(bytes, {
         headers: {
           "Content-Type":
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

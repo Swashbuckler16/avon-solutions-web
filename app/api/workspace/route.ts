@@ -1,4 +1,4 @@
-import { currentUser } from "@/lib/auth";
+import { currentUser, recheckUser } from "@/lib/auth";
 import { validOrigin } from "@/lib/auth-core";
 import { getDb } from "@/lib/db";
 import { InputError } from "@/lib/orders";
@@ -30,6 +30,7 @@ export async function POST(request: Request) {
     } catch {
       throw new InputError("Invalid JSON.");
     }
+    await recheckUser(user);
     return Response.json(saveWorkspace(getDb(), user, input));
   } catch (error) {
     if (error instanceof InputError)

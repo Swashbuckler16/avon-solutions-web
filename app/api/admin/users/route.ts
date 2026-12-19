@@ -6,13 +6,13 @@ export async function GET() {
   const user = await currentUser();
   if (!user)
     return Response.json({ error: "Sign in required" }, { status: 401 });
-  if (!can(user.role, "manage_users"))
+  if (user.customer_id || !can(user.role, "manage_users"))
     return Response.json(
       { error: "Administrator access required" },
       { status: 403 },
     );
   return Response.json(
-    getDb().prepare("SELECT id,name,email,role FROM users ORDER BY name").all(),
+    getDb().prepare("SELECT id,name,email,role,customer_id,enabled,access_revision,password_hash='pending' AS pending FROM users ORDER BY name").all(),
     { headers: { "Cache-Control": "no-store" } },
   );
 }

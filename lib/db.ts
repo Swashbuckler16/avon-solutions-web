@@ -1,3 +1,4 @@
+import { demoMode } from "./runtime.ts";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, readFileSync, openSync, closeSync, statSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -36,6 +37,7 @@ export function openDatabase(path: string) {
     "009-customer-references.sql",
     "010-waybill-and-bulk-fields.sql",
     "011-carrier-integrations.sql",
+    "012-account-access.sql",
   ].entries()) {
     const version = index + 1;
     if (
@@ -75,6 +77,14 @@ export function openDatabase(path: string) {
 
 export function getDb() {
   // ponytail: one SQLite writer suits a local team; migrate to PostgreSQL if concurrent writes become a bottleneck.
-  connection ??= openDatabase(process.env.AVON_DB_PATH || ".local/avon.sqlite");
+  if (!connection) {
+    const demo = demoMode();
+    const db = openDatabase(process.env.AVON_DB_PATH || ".local/avon.sqlite");
+    if (!demo && db.prepare("SELECT 1 FROM users WHERE email LIKE '%@avon.local' UNION ALL SELECT 1 FROM orders WHERE synthetic=1 LIMIT 1").get()) {
+      db.close();
+      throw new Error("Release cannot use the seeded demo database.");
+    }
+    connection = db;
+  }
   return connection;
 }

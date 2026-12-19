@@ -1,3 +1,4 @@
+import { demoMode } from "./runtime.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { digest, hashPassword, type Role } from "./auth-core.ts";
@@ -15,6 +16,7 @@ export async function seed(
     if (devPassword.length < 8)
       throw new Error("AVON_DEV_PASSWORD must be at least 8 characters.");
   }
+  if (!demoMode()) throw new Error("Demo seeding disabled in release mode.");
   const accounts: { email: string; password: string; role: Role }[] = [];
   const prepared = await Promise.all(
     (["admin", "operator", "viewer"] as Role[]).map(async (role) => {

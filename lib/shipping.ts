@@ -689,6 +689,7 @@ export async function uploadProof(
   db: DatabaseSync,
   user: User,
   input: unknown,
+  recheck?: () => Promise<void>,
 ) {
   writable(user);
   const v = record(input),
@@ -723,6 +724,7 @@ export async function uploadProof(
       "Upload a valid PNG or JPEG image, up to 16 megapixels.",
     );
   }
+  if (recheck) await recheck();
   if (content.length > 2_000_000)
     throw new InputError("Decoded proof exceeds 2 MB. Resize the image.", 413);
   return transaction(db, () => {

@@ -26,7 +26,7 @@ export default async function Settings({
     code: string;
   }[];
   const carriers = carrierSummary(db, user);
-  const users = can(user.role, "manage_users")
+  const users = !user.customer_id && can(user.role, "manage_users")
     ? (db
         .prepare("SELECT name,email,role,id FROM users ORDER BY role")
         .all() as User[])

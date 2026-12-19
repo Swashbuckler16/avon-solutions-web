@@ -41,7 +41,7 @@ export async function copyDatabase(
         .all();
       if (
         versions.map((v) => v.version).join(",") !==
-        "1,2,3,4,5,6,7,8,9,10,11"
+        "1,2,3,4,5,6,7,8,9,10,11,12"
       )
         throw new Error(
           "Backup schema does not match this release. Use the matching source version.",
@@ -65,7 +65,7 @@ export async function copyDatabase(
       }
       if (restore) {
         check.exec(
-          "BEGIN IMMEDIATE; DELETE FROM sessions; UPDATE report_definitions SET interval_hours=0,next_run=0; COMMIT;",
+          "BEGIN IMMEDIATE; DELETE FROM sessions; DELETE FROM access_links; UPDATE report_definitions SET interval_hours=0,next_run=0; COMMIT;",
         );
       }
       check.exec(

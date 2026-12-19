@@ -42,27 +42,39 @@ export function createSession(
 ) {
   const token = randomBytes(32).toString("hex");
   db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now);
-  db.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(
+  const created = db.prepare(
+    "INSERT INTO sessions SELECT ?, id, ? FROM users WHERE id=? AND enabled=1 AND password_hash<>'pending' AND (customer_id IS NULL OR (role<>'admin' AND EXISTS(SELECT 1 FROM customers WHERE id=users.customer_id AND active=1)))",
+  ).run(
     digest(token),
-    userId,
     now + SESSION_SECONDS * 1000,
+    userId,
   );
+  if (!created.changes) throw new Error("Account unavailable.");
   return token;
 }
 export function sessionUser(
   db: DatabaseSync,
   token?: string,
   now = Date.now(),
-): User | null {
+): (User & {switched: boolean}) | null {
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
   const row = db
     .prepare(
-      `SELECT u.id,u.email,u.name,u.role,u.customer_id FROM sessions s JOIN users u ON u.id=s.user_id
-    WHERE s.token_hash=? AND s.expires_at>? AND (u.customer_id IS NULL OR EXISTS(SELECT 1 FROM customers c WHERE c.id=u.customer_id AND c.active=1))`,
+      `SELECT u.id,u.email,u.name,
+      CASE WHEN sc.customer_id IS NOT NULL THEN 'operator' ELSE u.role END role,
+      COALESCE(u.customer_id,sc.customer_id) customer_id,
+      sc.customer_id IS NOT NULL switched
+    FROM sessions s JOIN users u ON u.id=s.user_id
+    LEFT JOIN session_scopes sc ON sc.token_hash=s.token_hash
+    WHERE s.token_hash=? AND s.expires_at>? AND u.enabled=1 AND u.password_hash<>'pending'
+      AND (u.customer_id IS NULL OR u.role<>'admin')
+      AND (sc.customer_id IS NULL OR (u.customer_id IS NULL AND u.role IN ('admin','operator')))
+      AND (COALESCE(u.customer_id,sc.customer_id) IS NULL OR EXISTS(
+        SELECT 1 FROM customers c WHERE c.id=COALESCE(u.customer_id,sc.customer_id) AND c.active=1))`,
     )
-    .get(digest(token), now) as User | undefined;
+    .get(digest(token), now) as (User & {switched: number}) | undefined;
   // SQLite returns null-prototype rows; React server/client boundaries require plain objects.
-  return row ? { ...row } : null;
+  return row ? { ...row, switched: Boolean(row.switched) } : null;
 }
 export function revokeSession(db: DatabaseSync, token: string) {
   db.prepare("DELETE FROM sessions WHERE token_hash=?").run(digest(token));
@@ -89,15 +101,17 @@ export async function authenticate(
   email: string,
   password: string,
 ): Promise<User | null> {
-  const row = db
-    .prepare(
-      "SELECT id,email,name,role,customer_id,password_hash FROM users WHERE email=? AND (customer_id IS NULL OR EXISTS(SELECT 1 FROM customers WHERE id=users.customer_id AND active=1))",
-    )
-    .get(email) as (User & { password_hash: string }) | undefined;
+  const lookup = db.prepare(
+    "SELECT id,email,name,role,customer_id,password_hash,access_revision FROM users WHERE email=? AND enabled=1 AND (customer_id IS NULL OR (role<>'admin' AND EXISTS(SELECT 1 FROM customers WHERE id=users.customer_id AND active=1)))",
+  );
+  const row = lookup.get(email) as (User & { password_hash: string; access_revision: number }) | undefined;
   // Equal-cost password derivation for nonexistent users avoids a quick account-existence signal.
   const fallback = "0".repeat(32) + ":" + "0".repeat(128);
   const valid = await verifyPassword(password, row?.password_hash || fallback);
   if (!row || !valid) return null;
+  // Access can change while scrypt runs.
+  const current = lookup.get(email);
+  if (!current || current.id !== row.id || current.access_revision !== row.access_revision) return null;
   db.prepare("DELETE FROM login_attempts WHERE key=?").run(digest(email));
   return {
     id: row.id,

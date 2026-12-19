@@ -55,7 +55,7 @@ test("migrations and seeding are repeatable; records and profile survive reopeni
           n: number;
         }
       ).n,
-      11,
+      12,
     );
     assert.throws(() =>
       db.prepare("UPDATE users SET role='superuser' WHERE id='admin'").run(),
@@ -226,7 +226,9 @@ test("optional local AVON_DEV_PASSWORD sets and updates seeded test accounts out
       /production/,
     );
   } finally {
-    (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+    const env: Record<string, string | undefined> = process.env;
+    if (prevNodeEnv === undefined) delete env.NODE_ENV;
+    else env.NODE_ENV = prevNodeEnv;
     db.close();
   }
 });

@@ -1,3 +1,4 @@
+import { demoMode } from "@/lib/runtime";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import {
@@ -32,7 +33,7 @@ export async function POST(request: NextRequest) {
   response.cookies.set(COOKIE, createSession(db, user.id), {
     httpOnly: true,
     sameSite: "strict",
-    secure: new URL(request.url).protocol === "https:",
+    secure: !demoMode() || new URL(request.url).protocol === "https:",
     path: "/",
     maxAge: SESSION_SECONDS,
   });

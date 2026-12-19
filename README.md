@@ -25,7 +25,7 @@ npm run build
 npm run test:http
 ```
 
-The HTTP check requires a production build and starts its own temporary database/server. It does not change the normal workspace. For a local production-mode preview, run `npm run start` after building. Do not run development and production servers on the same port at the same time.
+The HTTP check requires a production build and starts its own temporary database/server. It does not change the normal workspace. For a local production-build rehearsal in PowerShell, set `$env:AVON_MODE="demo"` in the current terminal and run `npm.cmd run start` after building. See [P2 account and release configuration](docs/production/p2-access.md) before using any other environment. Do not run development and production servers on the same port at the same time.
 
 ## Data and access
 

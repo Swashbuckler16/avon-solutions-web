@@ -121,7 +121,7 @@ try {
       "3012",
     ],
     {
-      env: { ...process.env, AVON_DB_PATH: path, AVON_ORIGIN: origin },
+      env: { ...process.env, AVON_MODE: "demo", AVON_DB_PATH: path, AVON_ORIGIN: origin },
       stdio: "pipe",
       windowsHide: true,
     },
