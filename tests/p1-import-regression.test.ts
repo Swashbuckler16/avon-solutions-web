@@ -701,3 +701,44 @@ test("correction CSV keeps source data even when metadata headings collide", () 
   assert.match(csv, /"Original Row","Error Details"/);
   assert.match(csv, /"A","B"/);
 });
+
+test("P1 reports committed rows and stops after an unexpected database failure", async () => {
+  const {db, userA, customerA, warehouseA} = await makeFixture();
+  try {
+    const source = toSourceRows(["FIRST","SECOND","THIRD"].map(id => rowData({
+      "Order ID": id, "Parcel Reference No": "P-" + id,
+    })));
+    const preview = runClientImportFlow(db,userA,customerA,warehouseA,source,false);
+    const batch = preview.plan.batches[0];
+    const malformed = [...preview.results.values()];
+    delete malformed[1];
+    assert.throws(() => mapServerBatchResults(batch, malformed), /Incomplete/);
+    db.exec("CREATE TRIGGER fail_second BEFORE INSERT ON orders WHEN NEW.reference='SECOND' BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;");
+    const saved = runClientImportFlow(db,userA,customerA,warehouseA,source,true,preview.results);
+    assert.equal(saved.results.get(0)?.status, "imported");
+    assert.match(saved.results.get(1)!.message, /interrupted/);
+    assert.match(saved.results.get(2)!.message, /Not attempted/);
+    assert.equal(db.prepare("SELECT count(*) n FROM orders WHERE customer_id=?").get(customerA)!.n, 1);
+  } finally { db.close(); }
+});
+
+test("P1 converts leading decimals and bounds generated international descriptions", async () => {
+  const {db, userA, customerA, warehouseA} = await makeFixture();
+  try {
+    const rows = toSourceRows(["A","B","C"].map(letter => rowData({
+      "Product Name": letter.repeat(90), "Parcel Contents":"", "Receiver Country Code":"GB",
+      HSN:"6109", "Weight UOM":"lb", "Dimensions UOM":"in",
+      "Parcel Weight":".5", "Parcel Length":".5",
+    })));
+    const preview = runClientImportFlow(db,userA,customerA,warehouseA,rows,false);
+    const saved = runClientImportFlow(db,userA,customerA,warehouseA,rows,true,preview.results);
+    const order = getOrder(db,userA,saved.results.get(0)!.id!).details as OrderData;
+    assert.equal(order.packages[0].weight, "0.227");
+    assert.equal(order.packages[0].length, "1.27");
+    assert.ok(order.shipping!.description.length <= 250);
+    assert.match(order.shipping!.description, /2 other products/);
+    for (const r of rows) r.data["Parcel Contents"] = "X".repeat(251);
+    const invalid = runClientImportFlow(db,userA,customerA,warehouseA,rows,false);
+    assert.match(invalid.results.get(0)!.message, /description/i);
+  } finally { db.close(); }
+});

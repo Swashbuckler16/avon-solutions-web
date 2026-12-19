@@ -70,7 +70,7 @@ function convertWeight(raw: string, uomRaw: string) {
   if (!uom || uom === "kg" || uom === "kgs" || uom === "kilogram" || uom === "kilograms")
     return clean;
   const n = Number(clean);
-  if (!/^\d+(\.\d+)?$/.test(clean) || !Number.isFinite(n) || n <= 0)
+  if (!/^(?:\d+|\d*\.\d+)$/.test(clean) || !Number.isFinite(n) || n <= 0)
     throw new InputError("Package measurements must be positive decimals.");
   if (["g", "gm", "gms", "gram", "grams"].includes(uom))
     return String(Math.round(n) / 1000);
@@ -86,7 +86,7 @@ function convertDimension(raw: string, uomRaw: string) {
   if (!uom || uom === "cm" || uom === "cms" || uom === "centimeter" || uom === "centimeters")
     return clean;
   const n = Number(clean);
-  if (!/^\d+(\.\d+)?$/.test(clean) || !Number.isFinite(n) || n <= 0)
+  if (!/^(?:\d+|\d*\.\d+)$/.test(clean) || !Number.isFinite(n) || n <= 0)
     throw new InputError("Package measurements must be positive decimals.");
   if (["mm", "millimeter", "millimeters"].includes(uom))
     return String(Math.round(n * 100) / 1000);
@@ -271,10 +271,13 @@ function combine(rows: Parsed[]) {
   const data = { ...first.data, items, packages, parcel_reference: parcel };
   if (data.shipping) {
     const total = items.reduce((sum, it) => sum + money(it.price) * it.quantity, 0);
+    const names = [...new Set(items.map(it => it.name))];
+    const joined = names.join(", ");
+    const fallback = joined.length <= 250 ? joined : names[0] + " (+" + (names.length - 1) + " other products)";
     data.shipping = {
       ...data.shipping,
       declared_value: declared || (total / 100).toFixed(2),
-      description: first.contents || [...new Set(items.map(it => it.name))].join(", "),
+      description: first.contents || fallback,
     };
   }
   return data;
@@ -337,10 +340,12 @@ export function importOrders(db: DatabaseSync, user: User, input: unknown, commi
     }
   }
 
+  let interrupted = false;
   for (const [key, indices] of groups) {
     const reference = mapped(record(rows[indices[0]]), mapping, "reference");
     let existingId: string | undefined;
     try {
+      if (interrupted) throw new InputError("Not attempted after a batch failure. Re-validate before retrying.");
       if (conflicts.has(key)) throw new InputError("Duplicate parcel reference within this file.");
       if (indices.length > 100) throw new InputError("Include 1–100 items per order.");
       const data = combine(indices.map(i => parseMappedRow(rows[i], mapping, customerId, warehouseId)));
@@ -379,9 +384,16 @@ export function importOrders(db: DatabaseSync, user: User, input: unknown, commi
       for (const i of indices)
         results[i] = { row: i + 2, reference, status: commit ? "imported" : "ready", message, ...output };
     } catch (error) {
-      if (!(error instanceof InputError)) throw error;
+      if (!(error instanceof InputError)) {
+        if (!commit) throw error;
+        // Earlier groups are durable. Stop writing and let the client reconcile this one.
+        interrupted = true;
+        console.error("Import interrupted", error instanceof Error ? error.name : "unknown");
+      }
+      const message = error instanceof InputError ? error.message
+        : "Save interrupted. Re-validate this order to check its status before retrying.";
       for (const i of indices)
-        results[i] = { row: i + 2, reference, status: "error", message: error.message, existing_id: existingId };
+        results[i] = { row: i + 2, reference, status: "error", message, existing_id: existingId };
     }
   }
   return results;

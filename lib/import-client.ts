@@ -272,17 +272,19 @@ export function mapServerBatchResults(
   serverResults: ImportResult[],
 ): Map<number, ImportResult> {
   const mapped = new Map<number, ImportResult>();
-  if (serverResults.length !== batch.rows.length)
+  if (!Array.isArray(serverResults) || serverResults.length !== batch.rows.length)
     throw new Error("Incomplete import response. Re-validate before retrying.");
   for (let i = 0; i < batch.rows.length; i++) {
     const source = batch.rows[i];
     const res = serverResults[i];
-    if (res) {
-      mapped.set(source.sourceIndex, {
-        ...res,
-        row: source.rowNumber,
-      });
+    if (!res || res.row !== i + 2 || typeof res.reference !== "string" ||
+        typeof res.message !== "string" ||
+        !["ready", "imported", "error"].includes(res.status) ||
+        (res.status === "ready" && (typeof res.preview_key !== "string" || !res.preview_key)) ||
+        (res.status === "imported" && (typeof res.id !== "string" || !res.id))) {
+      throw new Error("Incomplete import response. Re-validate before retrying.");
     }
+    mapped.set(source.sourceIndex, { ...res, row: source.rowNumber });
   }
   return mapped;
 }

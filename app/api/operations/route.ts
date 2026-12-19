@@ -274,7 +274,7 @@ export async function POST(request: Request) {
         if (name === "__preset_excel__" || name === "__preset_compact__")
           throw new InputError("Choose a different name. This name is reserved for a built-in template.");
         if (
-          Object.keys(mapping).length > 60 ||
+          Object.keys(mapping).filter(key => key !== "__group_by_order").length > 60 ||
           Object.values(mapping).some(
             (x) => typeof x !== "string" || x.length > 200,
           )
