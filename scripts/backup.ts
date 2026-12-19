@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs";
 import { copyDatabase } from "../lib/backup.ts";
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 const [command, ...args] = process.argv.slice(2);
 try {
   if (command === "backup" && args.length === 1) {

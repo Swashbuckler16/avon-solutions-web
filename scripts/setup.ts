@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   writeFileSync,
   appendFileSync,
@@ -10,6 +11,9 @@ import { resolve } from "node:path";
 import { getDb } from "../lib/db.ts";
 import { seed } from "../lib/seed.ts";
 
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+if (process.env.AVON_MODE && process.env.AVON_MODE !== "demo")
+  throw new Error("Local setup requires demo mode.");
 const db = getDb();
 const hasDevPassword = Boolean(process.env.AVON_DEV_PASSWORD?.trim());
 const accounts = await seed(db, { updateExistingPasswords: hasDevPassword });
@@ -33,11 +37,11 @@ if (accounts.length && !hasDevPassword) {
     }
   }
   console.log(
-    `Created ${accounts.length} local accounts. Credentials saved privately at ${path}`,
+    `Created ${accounts.length} local accounts. Credentials saved privately at .local/setup-credentials.txt`,
   );
 } else if (hasDevPassword && accounts.length) {
   console.log(
-    `Configured ${accounts.length} local test accounts (${accounts.map((a) => a.email).join(", ")}) using AVON_DEV_PASSWORD.`,
+    `Configured ${accounts.length} local test accounts using AVON_DEV_PASSWORD.`,
   );
 } else console.log("Database ready. Existing accounts and records preserved.");
 console.log("Synthetic sample data only. No carrier connection or booking.");

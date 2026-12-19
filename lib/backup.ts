@@ -8,7 +8,7 @@ import {
   statSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { openDatabase } from "./db.ts";
+import { checkSchema } from "./db.ts";
 
 // A SQLite snapshot includes POD images and report files, which are stored as blobs.
 // Publish only a checked snapshot; a hard link publishes atomically and never replaces existing data.
@@ -36,29 +36,7 @@ export async function copyDatabase(
         check.prepare("PRAGMA foreign_key_check").all().length
       )
         throw new Error("Database integrity check failed.");
-      const versions = check
-        .prepare("SELECT version FROM schema_migrations ORDER BY version")
-        .all();
-      // Compare with this release's migrations, including columns, constraints
-      // and indexes. The ledger alone does not prove the schema is complete.
-      const expected = openDatabase(":memory:");
-      try {
-        const ledger = expected.prepare("SELECT version FROM schema_migrations ORDER BY version").all();
-        if (versions.length !== ledger.length || versions.some((v,i) => v.version !== ledger[i].version))
-          throw new Error("Backup schema does not match this release. Use the matching source version.");
-        const objects = expected.prepare(
-          "SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'",
-        ).all();
-        const actual = check.prepare(
-          "SELECT sql FROM sqlite_schema WHERE type=? AND name=?",
-        );
-        for (const object of objects) {
-          if (actual.get(object.type, object.name)?.sql !== object.sql)
-            throw new Error(`Backup schema does not match this release: ${object.name}.`);
-        }
-      } finally {
-        expected.close();
-      }
+      checkSchema(check);
       if (restore) {
         check.exec(
           "BEGIN IMMEDIATE; DELETE FROM sessions; DELETE FROM access_links; UPDATE report_definitions SET interval_hours=0,next_run=0; COMMIT;",

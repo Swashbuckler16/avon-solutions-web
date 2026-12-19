@@ -5,6 +5,57 @@ import { dirname, resolve } from "node:path";
 
 let connection: DatabaseSync | undefined;
 
+const migrations = [
+  "001-foundation.sql",
+  "002-orders.sql",
+  "003-order-sequence.sql",
+  "004-shipping.sql",
+  "005-operations.sql",
+  "006-exception-followup.sql",
+  "007-dispatch.sql",
+  "008-final-workspace.sql",
+  "009-customer-references.sql",
+  "010-waybill-and-bulk-fields.sql",
+  "011-carrier-integrations.sql",
+  "012-account-access.sql",
+  "013-booking-intent.sql",
+  "014-report-claims.sql",
+];
+
+export function checkLedger(db: DatabaseSync, allowUpgrade = false) {
+  const rows = db.prepare("SELECT version FROM schema_migrations ORDER BY version").all();
+  if (rows.some((row, i) => row.version !== i + 1) ||
+      rows.length > migrations.length || (!allowUpgrade && rows.length !== migrations.length))
+    throw new Error("Incompatible database migration ledger.");
+  return rows.length;
+}
+
+export function checkSchema(check: DatabaseSync) {
+  checkLedger(check);
+  // Compare with this release's migrations, including columns, constraints
+  // and indexes. The ledger alone does not prove the schema is complete.
+  const expected = openDatabase(":memory:");
+  try {
+    const objects = expected.prepare(
+      "SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'",
+    ).all();
+    const actual = check.prepare(
+      "SELECT sql FROM sqlite_schema WHERE type=? AND name=?",
+    );
+    for (const object of objects) {
+      if (actual.get(object.type, object.name)?.sql !== object.sql)
+        throw new Error(`Backup schema does not match this release: ${object.name}.`);
+    }
+  } finally {
+    expected.close();
+  }
+}
+
+export function closeDb() {
+  connection?.close();
+  connection = undefined;
+}
+
 export function openDatabase(path: string) {
   if (path !== ":memory:") {
     const directory = dirname(resolve(path));
@@ -25,22 +76,13 @@ export function openDatabase(path: string) {
   db.exec(
     "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)",
   );
-  for (const [index, file] of [
-    "001-foundation.sql",
-    "002-orders.sql",
-    "003-order-sequence.sql",
-    "004-shipping.sql",
-    "005-operations.sql",
-    "006-exception-followup.sql",
-    "007-dispatch.sql",
-    "008-final-workspace.sql",
-    "009-customer-references.sql",
-    "010-waybill-and-bulk-fields.sql",
-    "011-carrier-integrations.sql",
-    "012-account-access.sql",
-    "013-booking-intent.sql",
-    "014-report-claims.sql",
-  ].entries()) {
+  try {
+    checkLedger(db, true);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  for (const [index, file] of migrations.entries()) {
     const version = index + 1;
     if (
       db

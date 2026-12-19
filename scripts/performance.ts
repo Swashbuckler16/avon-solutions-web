@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { once } from "node:events";
 import { openDatabase } from "../lib/db.ts";
 import { createSession, type User } from "../lib/auth-core.ts";
@@ -118,16 +118,9 @@ try {
   const origin = "http://127.0.0.1:3012";
   server = spawn(
     process.execPath,
-    [
-      resolve("node_modules/next/dist/bin/next"),
-      "start",
-      "--hostname",
-      "127.0.0.1",
-      "--port",
-      "3012",
-    ],
+    ["--experimental-strip-types", "scripts/web.ts"],
     {
-      env: { ...process.env, AVON_MODE: "demo", AVON_DB_PATH: path, AVON_ORIGIN: origin },
+      env: { ...process.env, AVON_HOST: "127.0.0.1", AVON_PORT: new URL(origin).port, AVON_MODE: "demo", AVON_DB_PATH: path, AVON_ORIGIN: origin },
       stdio: "pipe",
       windowsHide: true,
     },

@@ -4,7 +4,7 @@ A small-scale, local shipping workspace with isolated customer logins, pickup lo
 
 ## Run locally
 
-Requires Node.js 24 or newer and npm. Tested runtime and package versions are recorded in the validation report and lockfile.
+The P5 candidate pins Node.js 26.13.0 and npm 11.20.0. See the [release rehearsal runbook](docs/production/p5-runbook.md) for the built web service, scheduler, checks and rollback.
 
 ```powershell
 npm ci
@@ -66,7 +66,7 @@ Read docs/stage-3-validation.md for evidence and limits, and docs/carrier-integr
 
 ## Stage 4 local operations
 
-See docs/stage-4-validation.md for behavior, limits and validation. Use npm run scheduler for a single due-report pass, or npm run scheduler -- --watch while the computer is on. Reports stay in the private local outbox; no email, carrier or store service is contacted.
+See docs/stage-4-validation.md for behavior, limits and validation. Set AVON_MODE=demo for local rehearsal. Use npm run scheduler for a single due-report pass, or npm run scheduler -- --watch while the computer is on. Reports stay in the private local outbox; no email, carrier or store service is contacted.
 
 ## Phase 6 shipping operations
 

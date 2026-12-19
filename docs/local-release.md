@@ -4,21 +4,21 @@ This is an independently built local working model, not a certified copy of ever
 
 ## Start and stop
 
-Use Node 24 or newer (validated on 26.13.0), npm and a private local folder. From the repository root:
+Use Node 26.13.0, npm 11.20.0 and a private local folder. See the [P5 runbook](production/p5-runbook.md) before upgrading. From the repository root:
 
 ```powershell
 npm ci
+$env:AVON_MODE = "demo"
 npm run db:setup
 npm run build
-$env:AVON_MODE = "demo"
 npm run start
 ```
 
 Open `http://127.0.0.1:3000`. Setup writes generated credentials to the ignored `.local/setup-credentials.txt`; rerunning setup preserves existing accounts and records. Admin creates customer accounts through Customers. Customer logins are scoped to their own records; staff operators handle shared operations; viewers are read-only. Only administrators configure local channels and provision customer logins. For source editing use `npm run dev` instead of `start`. Stop with Ctrl+C.
 
-`.env.example` contains only safe defaults. Next reads `.env.local`; standalone setup/scheduler/backup commands read shell environment variables, so set `$env:AVON_DB_PATH` explicitly when using an alternate database. Migrations 001–014 apply automatically and transactionally when the app opens the database. Do not edit applied migrations. Keep the source version with each backup.
+`.env.example` contains only safe defaults. The P5 commands read shell variables and use `.env.local` for unset values. Configure every terminal consistently. Local setup applies migrations 001–014. Built web and scheduler processes require an initialized current schema. Use `npm run db:migrate` after taking a matching backup to upgrade existing data. Do not edit applied migrations. Keep the source version with each backup.
 
-Use `npm run scheduler -- --watch` in another terminal only when you want automatic local report generation; Ctrl+C stops it. Missed intervals coalesce. The scheduler processes at most 50 due jobs per tick with up to three attempts per occurrence. See [P4 data and recovery](production/p4-data.md). The app also has a Run due reports button. The private local outbox does not deliver email.
+Set `$env:AVON_MODE="demo"` and the same database path in another terminal. Use `npm run scheduler -- --watch` only when you want automatic local report generation; Ctrl+C stops it. Missed intervals coalesce. The scheduler processes at most 50 due jobs per tick with up to three attempts per occurrence. See [P4 data and recovery](production/p4-data.md). The app also has a Run due reports button. The private local outbox does not deliver email.
 
 ## Backup and restore drill
 

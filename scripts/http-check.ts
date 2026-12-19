@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { request as httpRequest } from "node:http";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { openDatabase } from "../lib/db.ts";
 import { seed } from "../lib/seed.ts";
 import sharp from "sharp";
@@ -16,25 +18,18 @@ db.close();
 const origin = "http://127.0.0.1:3011";
 const server = spawn(
   process.execPath,
-  [
-    resolve("node_modules/next/dist/bin/next"),
-    "start",
-    "--hostname",
-    "127.0.0.1",
-    "--port",
-    "3011",
-  ],
+  ["--experimental-strip-types", "scripts/web.ts"],
   {
-    env: { ...process.env, AVON_MODE: "demo", AVON_DB_PATH: path, AVON_ORIGIN: origin },
-    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, AVON_HOST: "127.0.0.1", AVON_PORT: new URL(origin).port, AVON_MODE: "demo", AVON_DB_PATH: path, AVON_ORIGIN: origin },
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
     windowsHide: true,
   },
 );
 let logs = "";
-server.stdout.on("data", (data) => {
+server.stdout!.on("data", (data) => {
   logs += data;
 });
-server.stderr.on("data", (data) => {
+server.stderr!.on("data", (data) => {
   logs += data;
 });
 const request = (route: string, options: RequestInit = {}) =>
@@ -68,6 +63,23 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   assert.ok(ready, "Test server did not become ready: " + logs);
+  const marker = "DO-NOT-LOG-P5";
+  const health = await request("/api/health?probe=" + marker, {
+    headers: { Cookie: "unused=" + marker, "X-Request-ID": marker },
+  });
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { ok: true });
+  const healthId = health.headers.get("x-request-id");
+  assert.match(healthId ?? "", /^[0-9a-f-]{36}$/);
+  const readiness = await request("/api/ready");
+  assert.equal(readiness.status, 200);
+  assert.equal(readiness.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await readiness.json(), { ok: true });
+  const page = await request("/login?check=" + marker);
+  assert.equal(page.status, 200);
+  const pageId = page.headers.get("x-request-id");
+  assert.ok(pageId && pageId !== healthId);
+  await page.text();
   assert.equal((await request("/setup")).status, 200);
   assert.match(await (await request("/setup")).text(), /Set your account password/);
   assert.match(
@@ -1181,6 +1193,42 @@ try {
       `PASS ${account.role}: sign-in, authorization, profile persistence, origin checks, navigation, search and logout`,
     );
   }
+  // Simulate an incompatible database on the disposable instance only.
+  const probeDb = openDatabase(path);
+  try {
+    probeDb.exec("INSERT INTO schema_migrations VALUES(999,0)");
+    assert.equal((await request("/api/ready")).status, 503);
+    assert.equal((await request("/api/health")).status, 200);
+    probeDb.exec("DELETE FROM schema_migrations WHERE version=999");
+    assert.equal((await request("/api/ready")).status, 200);
+  } finally { probeDb.close(); }
+
+  // Hold a real request open during shutdown. IPC also works on Windows,
+  // where child.kill() can terminate the process without delivering SIGTERM.
+  const body = "email=invalid&password=" + marker;
+  const inFlight = httpRequest(origin + "/api/login", {
+    method: "POST",
+    headers: { Origin: origin, Expect: "100-continue",
+      "Content-Length": Buffer.byteLength(body),
+      "Content-Type": "application/x-www-form-urlencoded" },
+  });
+  const signal = AbortSignal.timeout(12000);
+  const response = once(inFlight, "response", { signal });
+  const accepted = once(inFlight, "continue", { signal });
+  inFlight.flushHeaders();
+  await accepted;
+  const stopped = once(server, "close", { signal });
+  server.send("shutdown");
+  while (!logs.includes('"event":"draining"')) await once(server.stdout!, "data", { signal });
+  inFlight.end(body);
+  const [reply] = await response;
+  assert.equal(reply.statusCode, 303);
+  reply.resume();
+  assert.equal((await stopped)[0], 0);
+  assert.ok(logs.includes('"event":"stopped"'));
+  assert.ok(logs.includes(healthId!) && logs.includes(pageId));
+  assert.ok(!logs.includes(marker), "Request metadata or body leaked into logs");
+  console.log("PASS P5 readiness, correlation, redaction and graceful HTTP drain");
   console.log(
     "PASS unauthenticated and invalid-credential checks. All HTTP checks passed.",
   );

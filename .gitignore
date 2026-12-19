@@ -7,3 +7,9 @@ node_modules/
 test-results/
 playwright-report/
 *.log
+
+# Persistent local state is never part of a release.
+*.sqlite
+*.sqlite-*
+credential.key
+setup-credentials.txt
