@@ -22,7 +22,7 @@ Neon and Hydrogen operate together as **Antigravity**. Every phase uses three co
 
 1. **Codex starts the authorized phase.** Record the accepted main SHA and use one phase branch such as **codex/prod-p1**. Document the contract and test examples. Finish Step 1, review the batch, commit the intended files, provide the branch and SHA, then stop.
 2. **Switch to Antigravity.** Give it the prompt below and the Step 1 handoff. Use the same checkout after Codex stops. For another machine, transfer the branch via Git or a patch and verify the starting revision. Leave unrelated local files untouched. Antigravity completes all of Step 2 in one session or consecutive sessions, commits the work and stops.
-3. **Return to Codex.** Provide the Step 2 handoff and changes. Codex checks the revision and diff, reviews the batch with CodeRabbit, resolves issues, tests the integrated application and performs the phase close. If Antigravity must revise its work, Codex hands back a specific correction list and stops. Repeat Step 2 for those corrections, then return to Step 3.
+3. **Return to Codex.** Provide the Step 2 handoff and changes. Codex checks the revision and diff, reviews the batch locally, resolves issues, tests the integrated application and performs the phase close. If Antigravity must revise its work, Codex hands back a specific correction list and stops. Repeat Step 2 for those corrections, then return to Step 3.
 
 A handoff commit is a checkpoint. The completed phase must be pushed and verified on GitHub. If the expected revision or changes are missing, pause and reconcile the handoff before editing.
 
@@ -37,7 +37,7 @@ A handoff commit is a checkpoint. The completed phase must be pushed and verifie
 ## Rules for both owners
 
 1. **Keep scope local.** Preserve the existing SQLite database. Use temporary databases for all destructive drills. No hosting accounts, external credentials, real customer records, real shipment requests, paid services or irreversible migrations. Keep test and live modes visibly distinct. Never invent provider specifications.
-2. **Use both required tools.** Apply Ponytail to design, implementation and fixes. Reuse existing modules before adding dependencies or services. Codex runs CodeRabbit for each meaningful batch and final integrated diff with AGENTS.md. Record results, dispositions and reruns. Report unavailable tools immediately and leave the required review open. A manual review cannot replace CodeRabbit.
+2. **Review schedule.** Use Ponytail throughout. Keep local checks and phase acceptance tests. Defer CodeRabbit until immediately after P5, when Codex reviews the cumulative P1–P5 changes and resolves applicable findings.
 3. **Benchmark honestly.** Start from [reference audit](reference-audit.md), [platform guide](eshipz-platform-guide-2026-12-11.md) and [carrier contract](carrier-integration-contract.md). For each relevant eShipz or Shiprocket journey, record reference evidence, Avon behavior, deliberate improvement, test ID and remaining gap. Mark unseen behavior unverified. Use original UI and licensed assets.
 
 ## P1 Order accuracy
@@ -153,7 +153,7 @@ git diff --check
 git status --short
 ~~~
 
-Run `npm.cmd run test:performance` for P4, P5 and performance-sensitive changes. Add the phase-specific browser and failure cases above. Record skipped checks and their reasons. For committed integration work use `coderabbit review --agent -t committed --base-commit <BASE_SHA> -c AGENTS.md` after replacing the placeholder. Review uncommitted batches separately. Verify the actual reviewed files.
+Run `npm.cmd run test:performance` for P4, P5 and performance-sensitive changes. Add the phase-specific browser and failure cases above. Record skipped checks and their reasons. Only after P5, run `coderabbit review --agent --committed --base-commit cb55cfe -c AGENTS.md`. Verify the reviewed files, record findings or blockers and retest any fixes.
 
 **Codex owns the phase close.** Resolve applicable findings, rerun affected checks and include `docs/production/pN-report.md` in the phase commit. Stage only intended paths. Check the staged diff for secrets, records, generated files and unrelated work. Commit and push every completed phase to GitHub. Integrate into main through the repository's allowed workflow. Never force-push. Verify the remote branch SHA with `git ls-remote origin refs/heads/<branch>`. If a PR awaits approval, report the branch as pushed and main as pending. Do not announce completion on a failed push. Start the next phase from the accepted integrated SHA after authorization.
 
@@ -164,7 +164,7 @@ Phase / step / outgoing owner / branch / base SHA / delivered SHA
 Files changed and contract changes
 Reproduction steps and expected versus observed results
 Commands, pass counts, skips and evidence locations
-Ponytail decisions and CodeRabbit review scope, findings and status
+Ponytail decisions and test evidence. CodeRabbit deferred until after P5.
 Open risks, blocked dependencies and rollback steps
 Next owner, precise action and confirmation that this session has stopped
 Remote branch SHA and main integration status (phase close)
