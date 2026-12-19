@@ -68,6 +68,12 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   assert.ok(ready, "Test server did not become ready: " + logs);
+  assert.equal((await request("/setup")).status, 200);
+  assert.match(await (await request("/setup")).text(), /Set your account password/);
+  assert.match(
+    await (await request("/login?error=expired")).text(),
+    /session expired/i,
+  );
   assert.equal((await request("/dashboard")).status, 307);
   assert.equal((await request("/api/admin/users")).status, 401);
   assert.equal(

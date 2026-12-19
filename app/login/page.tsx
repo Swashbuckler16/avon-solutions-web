@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   ArrowRight,
@@ -7,16 +8,23 @@ import {
   PackageCheck,
 } from "lucide-react";
 import { currentUser } from "@/lib/auth";
+import { demoMode } from "@/lib/runtime";
 import { Brand } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 export default async function Login({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; setup?: string }>;
 }) {
   if (await currentUser()) redirect("/dashboard");
-  const { error } = await searchParams;
+  const { error, setup } = await searchParams;
+  let local = false;
+  try {
+    local = demoMode();
+  } catch {
+    local = false;
+  }
   return (
     <main className="login-page">
       <section className="login-story">
@@ -63,11 +71,19 @@ export default async function Login({
           <span className="eyebrow">WELCOME TO AVON</span>
           <h2>Let’s get you signed in.</h2>
           <p className="muted">Your workspace, ready when you are.</p>
+          {setup === "1" && (
+            <div className="alert alert-success" role="status">
+              <Check size={17} />
+              Password saved. Sign in with your work email and new password.
+            </div>
+          )}
           {error && (
             <div className="alert alert-error" role="alert">
               {error === "limited"
                 ? "Too many sign-in attempts. Try again in 15 minutes."
-                : "We couldn’t sign you in. Check your email and password."}
+                : error === "expired"
+                  ? "Your session expired or your access changed. Sign in again to continue."
+                  : "We couldn’t sign you in. Check your email and password."}
             </div>
           )}
           <form action="/api/login" method="post" className="login-form">
@@ -100,11 +116,19 @@ export default async function Login({
             accounts.
           </p>
           <div className="login-setup">
-            <strong>First time here?</strong>
+            <strong>Invited or locked out?</strong>
             <p>
-              Ask your workspace administrator for the account details generated
-              during local setup.
+              Recovery is admin-assisted: contact an authorized workspace
+              administrator to verify your identity and receive a one-time setup
+              or reset code. No email is sent in local mode.
             </p>
+            {local && (
+              <p className="login-setup-action">
+                <Link href="/setup" className="text-link">
+                  Redeem a local setup or recovery code →
+                </Link>
+              </p>
+            )}
           </div>
         </div>
         <p className="login-copyright">

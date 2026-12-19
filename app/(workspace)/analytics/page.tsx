@@ -47,13 +47,21 @@ export default async function Analytics({
   const definitions = reportDefinitions(db, user),
     runs = reportRuns(db, user),
     write = user.role !== "viewer",
+    accessibleCustomers = customers(db, user),
+    activeCustomer = user.customer_id
+      ? accessibleCustomers.find((c) => c.id === user.customer_id)
+      : undefined,
     query = new URLSearchParams(filters).toString();
   return (
     <>
       <PageHeading
         eyebrow="ANALYTICS & REPORTS"
         title="Numbers you can trace."
-        description="Shipment cohort by creation date (UTC). Default: simulator records only. Metrics below describe the filtered shipments, not all orders."
+        description={
+          activeCustomer
+            ? `Scoped to ${activeCustomer.name}. Live downloads, saved reports, and schedules are restricted to this customer.`
+            : "Shipment cohort by creation date (UTC). Default: simulator records only. Metrics below describe the filtered shipments, not all orders."
+        }
       >
         <Link className="button button-secondary" href="/insights">
           Freight & feedback
@@ -63,12 +71,12 @@ export default async function Analytics({
             className="button button-secondary"
             href={"/api/reports?" + query + "&format=xlsx"}
           >
-            Download Excel workbook
+            Download Excel{activeCustomer ? ` (${activeCustomer.name})` : " workbook"}
           </a>
         )}
         {data && (
           <a className="button" href={"/api/reports?" + query}>
-            Download filtered CSV
+            Download CSV{activeCustomer ? ` (${activeCustomer.name})` : ""}
           </a>
         )}
       </PageHeading>

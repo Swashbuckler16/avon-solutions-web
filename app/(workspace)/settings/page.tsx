@@ -1,12 +1,16 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { Check, Database, ShieldCheck, Users, Warehouse } from "lucide-react";
-import { requireUser } from "@/lib/auth";
-import { can, type User } from "@/lib/auth-core";
+import { COOKIE, requireUser } from "@/lib/auth";
+import { can } from "@/lib/auth-core";
+import { accessContext } from "@/lib/access";
 import { getDb } from "@/lib/db";
 import { PageHeading } from "@/components/ui";
 import { workspace } from "@/lib/workspace";
 import { carrierSummary } from "@/lib/carriers";
 import { WorkspaceSettings } from "@/components/workspace-settings";
+import { AccessManager } from "@/components/access-manager";
+import type { AdminUserRecord } from "@/lib/access-client";
 
 export default async function Settings({
   searchParams,
@@ -26,11 +30,29 @@ export default async function Settings({
     code: string;
   }[];
   const carriers = carrierSummary(db, user);
-  const users = !user.customer_id && can(user.role, "manage_users")
-    ? (db
-        .prepare("SELECT name,email,role,id FROM users ORDER BY role")
-        .all() as User[])
+  const isWorkspaceAdmin = !user.customer_id && can(user.role, "manage_users");
+  const users = isWorkspaceAdmin
+    ? (
+        db
+          .prepare(
+            "SELECT id,name,email,role,customer_id,enabled,access_revision,password_hash='pending' AS pending FROM users ORDER BY name",
+          )
+          .all() as Record<string, unknown>[]
+      ).map(
+        (u): AdminUserRecord => ({
+          id: String(u.id),
+          name: String(u.name),
+          email: String(u.email),
+          role: String(u.role) as AdminUserRecord["role"],
+          customer_id: u.customer_id === null ? null : String(u.customer_id),
+          enabled: Number(u.enabled),
+          pending: Number(u.pending),
+          access_revision: Number(u.access_revision),
+        }),
+      )
     : null;
+  const token = (await cookies()).get(COOKIE)?.value ?? "";
+  const access = isWorkspaceAdmin ? accessContext(db, token) : null;
   return (
     <>
       <PageHeading
@@ -166,54 +188,45 @@ export default async function Settings({
       <section className="card team-card">
         <div className="card-heading">
           <div>
-            <h2>Team & access</h2>
+            <h2>Team, customer accounts & access history</h2>
             <p className="muted">
-              Admin manages access. Operator works on shipments. Viewer reads
-              activity.
+              Invite workspace or customer users with one-time local setup
+              codes, change roles, issue recovery resets, enable/disable
+              accounts, and inspect access audit history.
             </p>
           </div>
           <span className="role-pill">Admin only</span>
         </div>
-        {users ? (
-          <div className="table-scroll">
-            <table>
-              <caption className="sr-only">Local workspace accounts</caption>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Role</th>
-                  <th>Access</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map((u) => (
-                  <tr key={u.id}>
-                    <td>{u.name}</td>
-                    <td>{u.email}</td>
-                    <td>
-                      <span className="role-pill">{u.role}</span>
-                    </td>
-                    <td>
-                      {u.role === "admin"
-                        ? "Full workspace"
-                        : u.role === "operator"
-                          ? "Operations"
-                          : "Read only"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        {users && access ? (
+          <AccessManager
+            currentUserId={user.id}
+            localMode={access.local}
+            initialUsers={users}
+            customers={(access.customers as Record<string, unknown>[]).map(
+              (c) => ({ id: String(c.id), name: String(c.name) }),
+            )}
+            initialHistory={(access.history as Record<string, unknown>[]).map(
+              (h) => ({
+                id: Number(h.id),
+                actor_id: String(h.actor_id),
+                target_id: String(h.target_id),
+                customer_id:
+                  h.customer_id === null ? null : String(h.customer_id),
+                action: String(h.action),
+                reason: String(h.reason),
+                created_at: Number(h.created_at),
+              }),
+            )}
+          />
         ) : (
           <div className="restricted-state">
             <ShieldCheck size={26} />
             <div>
               <h3>Administrator access required</h3>
               <p>
-                Your profile is available above. Only administrators can view
-                the team directory.
+                {user.switched
+                  ? "You are currently viewing a customer context. Return to Workspace from the top bar to manage team and customer access."
+                  : "Your profile is available above. Only workspace administrators can invite users, manage roles, or view access history."}
               </p>
             </div>
           </div>

@@ -30,6 +30,14 @@ export default async function Orders({
     throw error;
   }
   const editable = can(user.role, "operate");
+  const activeCustomer = user.customer_id
+    ? customers(db, user).find((c) => c.id === user.customer_id)
+    : undefined;
+  const scopeLabel = activeCustomer
+    ? activeCustomer.name
+    : user.customer_id
+      ? user.customer_id
+      : "Workspace (all customers)";
   const pageLink = (page: number) => {
     const next = new URLSearchParams(params);
     next.set("page", String(page));
@@ -40,13 +48,17 @@ export default async function Orders({
       <PageHeading
         eyebrow="ORDER MANAGEMENT"
         title="Every order, in one place."
-        description="Prepare dispatches for your customers. Carrier booking comes next."
+        description={
+          activeCustomer
+            ? `Scoped to ${activeCustomer.name}. Exports and bulk actions apply only to this customer.`
+            : "Prepare dispatches for your customers. Carrier booking comes next."
+        }
       >
         <Link
           className="button button-secondary"
           href={"/api/orders/export?" + params}
         >
-          Export filtered CSV
+          Export CSV ({activeCustomer ? activeCustomer.name : "Filtered"})
         </Link>
         {editable && (
           <>
@@ -148,9 +160,10 @@ export default async function Orders({
           </Link>
         </form>
         <OrderList
-          key={params.toString()}
+          key={`${user.customer_id || "workspace"}:${params.toString()}`}
           rows={data.rows as unknown as OrderRow[]}
           editable={editable}
+          scopeLabel={scopeLabel}
         />
         <div className="table-footer">
           <span>

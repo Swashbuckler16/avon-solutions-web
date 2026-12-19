@@ -19,9 +19,21 @@ import {
   CircleHelp,
   Sun,
   Moon,
+  ArrowLeftRight,
+  CornerUpLeft,
+  Building2,
 } from "lucide-react";
 import type { User } from "@/lib/auth-core";
 import type { workspace } from "@/lib/workspace";
+import {
+  AccessApiError,
+  broadcastScopeChange,
+  fetchAccessContext,
+  postAccess,
+  scopeFingerprint,
+  subscribeScopeSync,
+  type AccessCustomerOption,
+} from "@/lib/access-client";
 
 type NavChild = {
   href: string;
@@ -238,10 +250,16 @@ function BreadcrumbTrail({ pathname }: { pathname: string }) {
 export function Shell({
   user,
   settings,
+  access,
   children,
 }: {
-  user: User;
+  user: User & { switched?: boolean };
   settings: ReturnType<typeof workspace>;
+  access: {
+    canSwitch: boolean;
+    local: boolean;
+    customers: AccessCustomerOption[];
+  };
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -257,8 +275,94 @@ export function Shell({
     settings.preferences.revision,
   );
   const [themeBusy, setThemeBusy] = useState(false);
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const [switchTarget, setSwitchTarget] = useState(
+    access.customers[0]?.id || "",
+  );
+  const [switchReason, setSwitchReason] = useState("");
+  const [switchBusy, setSwitchBusy] = useState(false);
+  const [switchError, setSwitchError] = useState("");
   const themeLock = useRef(false);
+  const syncInFlight = useRef(false);
   const sidebar = useRef<HTMLElement>(null);
+  const currentFingerprint = scopeFingerprint(user);
+  const activeCustomerName = user.customer_id
+    ? access.customers.find((c) => c.id === user.customer_id)?.name ||
+      user.customer_id
+    : null;
+
+  useEffect(() => {
+    const checkScope = async () => {
+      if (syncInFlight.current) return;
+      syncInFlight.current = true;
+      try {
+        const ctx = await fetchAccessContext();
+        if (scopeFingerprint(ctx.user) !== currentFingerprint) {
+          window.location.assign("/dashboard");
+        }
+      } catch (err) {
+        if (err instanceof AccessApiError && err.status === 401) {
+          window.location.assign("/login?error=expired");
+        }
+      } finally {
+        syncInFlight.current = false;
+      }
+    };
+    return subscribeScopeSync(() => {
+      void checkScope();
+    });
+  }, [currentFingerprint]);
+
+  useEffect(() => {
+    if (!switchOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSwitchOpen(false);
+        setSwitchError("");
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [switchOpen]);
+
+  async function submitSwitch(targetCustomerId: string | null) {
+    if (switchBusy) return;
+    const cleanReason = switchReason.trim();
+    if (!cleanReason) {
+      setSwitchError("Enter a brief business reason before switching context.");
+      return;
+    }
+    if (targetCustomerId !== null && !targetCustomerId) {
+      setSwitchError("Select an active customer.");
+      return;
+    }
+    setSwitchBusy(true);
+    setSwitchError("");
+    try {
+      const result = await postAccess<{
+        user: User & { switched?: boolean };
+      }>({
+        action: "switch",
+        from: user.customer_id ?? null,
+        customer_id: targetCustomerId,
+        reason: cleanReason,
+      });
+      broadcastScopeChange(scopeFingerprint(result.user));
+      // Hard navigation clears all in-memory drafts, selections, filters and cached exports.
+      window.location.assign("/dashboard");
+    } catch (err) {
+      if (err instanceof AccessApiError) {
+        if (err.status === 401) {
+          window.location.assign("/login?error=expired");
+          return;
+        }
+        setSwitchError(err.message);
+      } else {
+        setSwitchError("Unable to switch customer context. Reload and try again.");
+      }
+      setSwitchBusy(false);
+    }
+  }
 
   useEffect(() => {
     setTheme(settings.preferences.theme);
@@ -478,9 +582,47 @@ export function Shell({
             </Suspense>
           </div>
           <div className="topbar-right">
+            {access.canSwitch && !user.switched && (
+              <button
+                type="button"
+                className="scope-trigger-btn"
+                aria-expanded={switchOpen}
+                aria-controls="customer-switcher-panel"
+                onClick={() => {
+                  setSwitchOpen((open) => !open);
+                  setSwitchError("");
+                  if (!switchTarget && access.customers[0]) {
+                    setSwitchTarget(access.customers[0].id);
+                  }
+                }}
+              >
+                <ArrowLeftRight size={14} />
+                <span>Switch customer</span>
+              </button>
+            )}
+            {user.switched && (
+              <button
+                type="button"
+                className="scope-trigger-btn is-return"
+                aria-expanded={switchOpen}
+                aria-controls="customer-switcher-panel"
+                onClick={() => {
+                  setSwitchOpen((open) => !open);
+                  setSwitchError("");
+                }}
+              >
+                <CornerUpLeft size={14} />
+                <span>Return to workspace</span>
+              </button>
+            )}
+            {user.role === "viewer" && (
+              <span className="readonly-pill" role="status">
+                Read only
+              </span>
+            )}
             <span className="environment">
               <span />
-              LOCAL WORKSPACE
+              {access.local ? "LOCAL WORKSPACE" : "RELEASE MODE"}
             </span>
             <Link
               className="icon-button help-link"
@@ -501,7 +643,13 @@ export function Shell({
               </span>
               <span>
                 <strong>{user.name}</strong>
-                <small>{user.customer_id ? "Customer" : user.role}</small>
+                <small>
+                  {user.switched
+                    ? "Switched · operator"
+                    : user.customer_id
+                      ? `Customer · ${user.role}`
+                      : user.role}
+                </small>
               </span>
             </Link>
             <form action="/api/logout" method="post">
@@ -515,6 +663,142 @@ export function Shell({
             </form>
           </div>
         </header>
+        {activeCustomerName && (
+          <div
+            className={`scope-banner ${user.switched ? "is-switched" : ""}`}
+            role="region"
+            aria-label="Active customer scope"
+          >
+            <div className="scope-banner-info">
+              <Building2 size={16} aria-hidden="true" />
+              <span>
+                <strong>
+                  {user.switched ? "Active customer:" : "Customer workspace:"}
+                </strong>{" "}
+                {activeCustomerName}
+                <span className="scope-banner-meta">
+                  {" "}
+                  ·{" "}
+                  {user.switched
+                    ? "Switched staff (customer operator permissions · selections and exports limited to this customer)"
+                    : user.role === "viewer"
+                      ? "Read-only access"
+                      : "Customer operator"}
+                </span>
+              </span>
+            </div>
+            {user.switched && (
+              <button
+                type="button"
+                className="scope-banner-btn"
+                onClick={() => {
+                  setSwitchOpen(true);
+                  setSwitchError("");
+                }}
+              >
+                <CornerUpLeft size={14} /> Return to workspace
+              </button>
+            )}
+          </div>
+        )}
+        {switchOpen && access.canSwitch && (
+          <section
+            id="customer-switcher-panel"
+            className="scope-switcher-panel"
+            role="region"
+            aria-label={
+              user.switched
+                ? "Return to workspace"
+                : "Enter customer workspace"
+            }
+          >
+            <form
+              className="scope-switcher-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitSwitch(user.switched ? null : switchTarget);
+              }}
+            >
+              {user.switched ? (
+                <div className="scope-switcher-copy">
+                  <strong>Return to Avon Workspace</strong>
+                  <span className="muted">
+                    Leaving {activeCustomerName} clears pending selections,
+                    drafts, and filters and opens the workspace dashboard.
+                  </span>
+                </div>
+              ) : access.customers.length === 0 ? (
+                <div className="scope-switcher-copy">
+                  <strong>No active customers available</strong>
+                  <span className="muted">
+                    Add an active customer under Settings → Customers before
+                    entering a customer context.
+                  </span>
+                </div>
+              ) : (
+                <label className="op-field">
+                  <span>Customer *</span>
+                  <select
+                    value={switchTarget}
+                    disabled={switchBusy}
+                    required
+                    onChange={(e) => setSwitchTarget(e.target.value)}
+                  >
+                    {access.customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {(user.switched || access.customers.length > 0) && (
+                <label className="op-field">
+                  <span>Audit reason * (max 200 chars, no secrets)</span>
+                  <input
+                    value={switchReason}
+                    disabled={switchBusy}
+                    required
+                    maxLength={200}
+                    placeholder={
+                      user.switched
+                        ? "e.g. Completed customer support request"
+                        : "e.g. Assisting customer with bulk order upload"
+                    }
+                    onChange={(e) => setSwitchReason(e.target.value)}
+                  />
+                </label>
+              )}
+              <div className="op-actions">
+                {(user.switched || access.customers.length > 0) && (
+                  <button className="button" disabled={switchBusy}>
+                    {switchBusy
+                      ? "Switching…"
+                      : user.switched
+                        ? "Return to workspace"
+                        : "Enter customer"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={switchBusy}
+                  onClick={() => {
+                    setSwitchOpen(false);
+                    setSwitchError("");
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+            {switchError && (
+              <p className="alert alert-error" role="alert">
+                {switchError}
+              </p>
+            )}
+          </section>
+        )}
         <main id="main" tabIndex={-1}>
           {children}
         </main>

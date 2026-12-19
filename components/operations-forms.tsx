@@ -13,6 +13,7 @@ import type {
   ShippingDetails,
 } from "@/lib/orders";
 import { carriers, businessDate, customerLabel } from "@/lib/order-format";
+import { postAccess, type IssuedAccessCode } from "@/lib/access-client";
 
 export async function operation<T>(
   action: string,
@@ -24,7 +25,13 @@ export async function operation<T>(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, data, id }),
   });
-  const result = await response.json();
+  const result = (await response.json().catch(() => ({}))) as {
+    error?: string;
+  };
+  if (response.status === 401 && typeof window !== "undefined") {
+    window.location.assign("/login?error=expired");
+    throw new Error("Your session expired. Redirecting to sign in…");
+  }
   if (!response.ok) throw new Error(result.error || "Unable to save.");
   return result as T;
 }
@@ -260,18 +267,21 @@ export function DirectoryEditor({
   const [busy, setBusy] = useState(false);
   const [loginEmail, setLoginEmail] = useState("");
   const [loginName, setLoginName] = useState("");
-  const [credentials, setCredentials] = useState<{
-    email: string;
-    password: string;
-  } | null>(null);
+  const [loginRole, setLoginRole] = useState<"operator" | "viewer">("operator");
+  const [loginReason, setLoginReason] = useState("");
+  const [issuedInvite, setIssuedInvite] = useState<
+    (IssuedAccessCode & { email: string; name: string }) | null
+  >(null);
   function choose(id: string) {
     if (id !== selected) {
       setLoginName("");
       setLoginEmail("");
+      setLoginRole("operator");
+      setLoginReason("");
     }
     setSelected(id);
     setMessage("");
-    setCredentials(null);
+    setIssuedInvite(null);
     if (kind === "customer") {
       const c = customers.find((c) => c.id === id);
       setValue(
@@ -445,16 +455,28 @@ export function DirectoryEditor({
             onSubmit={async (e) => {
               e.preventDefault();
               setBusy(true);
-              setCredentials(null);
+              setIssuedInvite(null);
+              setMessage("");
               try {
-                setCredentials(
-                  await operation("account", {
-                    customer_id: selected,
-                    email: loginEmail,
-                    name: loginName,
-                  }),
+                const res = await postAccess<IssuedAccessCode>({
+                  action: "invite",
+                  customer_id: selected,
+                  email: loginEmail.trim(),
+                  name: loginName.trim(),
+                  role: loginRole,
+                  reason: loginReason.trim(),
+                });
+                setIssuedInvite({
+                  ...res,
+                  email: loginEmail.trim().toLowerCase(),
+                  name: loginName.trim(),
+                });
+                setLoginName("");
+                setLoginEmail("");
+                setLoginReason("");
+                setMessage(
+                  "Customer invitation created. Hand the one-time local setup code to the user privately (no email was sent).",
                 );
-                setMessage("Customer login created.");
                 router.refresh();
               } catch (error) {
                 setMessage((error as Error).message);
@@ -463,37 +485,72 @@ export function DirectoryEditor({
               }
             }}
           >
-            <h3>Create customer login</h3>
+            <h3>Invite customer user</h3>
             <p>
-              Access is restricted to this customer’s orders and warehouses.
+              Creates a pending customer-scoped account with a one-time local
+              setup code (no direct passwords; no email sent). Customer admins
+              are not permitted.
             </p>
             <Field
               label="User name"
               value={loginName}
               onChange={setLoginName}
+              maxLength={80}
             />
             <Field
               label="Login email"
               value={loginEmail}
               onChange={setLoginEmail}
               type="email"
+              maxLength={160}
+            />
+            <label className="op-field">
+              <span>Role *</span>
+              <select
+                value={loginRole}
+                disabled={busy}
+                onChange={(e) =>
+                  setLoginRole(e.target.value as "operator" | "viewer")
+                }
+              >
+                <option value="operator">Customer operator (read & write own)</option>
+                <option value="viewer">Customer viewer (read only own)</option>
+              </select>
+            </label>
+            <Field
+              label="Business reason (audit history)"
+              value={loginReason}
+              onChange={setLoginReason}
+              maxLength={200}
             />
             <button className="button button-secondary" disabled={busy}>
-              Create login
+              {busy ? "Creating invite…" : "Create invite & local code"}
             </button>
-            {credentials && (
-              <div className="credential-result" role="status">
+            {issuedInvite && (
+              <div className="local-delivery-box" role="status">
+                <span className="delivery-pill">
+                  LOCAL TEST DELIVERY · NOT SENT
+                </span>
                 <strong>
-                  Save these credentials privately—they are shown once.
+                  One-time setup code for {issuedInvite.name} (
+                  {issuedInvite.email})
                 </strong>
-                <p>{credentials.email}</p>
-                <code>{credentials.password}</code>
+                <p className="muted">
+                  delivery: <code>{issuedInvite.delivery}</code> · sent:{" "}
+                  <code>{String(issuedInvite.sent)}</code> · expires in 30
+                  minutes. Redeem at{" "}
+                  <Link href="/setup" className="text-link">
+                    /setup
+                  </Link>
+                  .
+                </p>
+                <code className="local-code-value">{issuedInvite.code}</code>
                 <button
                   type="button"
                   className="text-link"
-                  onClick={() => setCredentials(null)}
+                  onClick={() => setIssuedInvite(null)}
                 >
-                  Hide password
+                  Clear code from screen
                 </button>
               </div>
             )}

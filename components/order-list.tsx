@@ -28,9 +28,11 @@ type Result = { id: string; status: string; message: string };
 export function OrderList({
   rows,
   editable,
+  scopeLabel,
 }: {
   rows: OrderRow[];
   editable: boolean;
+  scopeLabel?: string;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<string[]>([]),
@@ -76,7 +78,10 @@ export function OrderList({
             ))}
           </div>
         </details>
-        <span>{visibleSelected.length} selected · current page only</span>
+        <span>
+          {visibleSelected.length} selected · current page only
+          {scopeLabel ? ` · Scope: ${scopeLabel}` : ""}
+        </span>
       </div>
       {editable && visibleSelected.length > 0 && (
         <form
@@ -126,6 +131,7 @@ export function OrderList({
           <label className="check-label">
             <input required type="checkbox" key={confirmationKey} />
             Confirm for {visibleSelected.length} selected orders
+            {scopeLabel ? ` (${scopeLabel})` : ""}
           </label>
           <button className="button" disabled={busy}>
             {busy ? "Applying…" : "Apply action"}
