@@ -238,7 +238,7 @@ export function address(value: unknown, country = "IN"): Address {
   return result;
 }
 export function itemQuantity(value: unknown) {
-  if (typeof value !== "number" && !(typeof value === "string" && /^\d+$/.test(value)))
+  if (typeof value !== "number" && !(typeof value === "string" && /^\d+(?:\.0+)?$/.test(value)))
     throw new InputError("Item quantity must be a whole number.");
   const quantity = Number(value);
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000)
@@ -424,6 +424,23 @@ export function saveWarehouse(db: DatabaseSync, user: User, input: unknown) {
     return id;
   });
 }
+export function validateMeasurements(p: Record<string, unknown>) {
+  const result = {} as Parcel;
+  for (const key of ["weight", "length", "width", "height"] as const) {
+    const val = text(p[key], `Package ${key}`, 10);
+    if (
+      !/^\d+(\.\d{1,3})?$/.test(val) ||
+      Number(val) <= 0 ||
+      Number(val) > (key === "weight" ? 1000 : 500)
+    )
+      throw new InputError(
+        `Package ${key} must be positive and at most ${key === "weight" ? "1000 kg" : "500 cm"}.`,
+      );
+    result[key] = val;
+  }
+  return result;
+}
+
 export function validateOrder(
   db: DatabaseSync,
   user: User,
@@ -486,19 +503,7 @@ export function validateOrder(
     throw new InputError("Include 1–20 packages.");
   const packages = v.packages.map((raw) => {
     const p = record(raw);
-    const result = {} as Parcel;
-    for (const key of ["weight", "length", "width", "height"] as const) {
-      const val = text(p[key], `Package ${key}`, 10);
-      if (
-        !/^\d+(\.\d{1,3})?$/.test(val) ||
-        Number(val) <= 0 ||
-        Number(val) > (key === "weight" ? 1000 : 500)
-      )
-        throw new InputError(
-          `Package ${key} must be positive and at most ${key === "weight" ? "1000 kg" : "500 cm"}.`,
-        );
-      result[key] = val;
-    }
+    const result = validateMeasurements(p);
     const box_no = text(p.box_no ?? "", "Box number", 40, false);
     const box_type = text(p.box_type ?? "", "Box type", 40, false);
     if (box_no) result.box_no = box_no;

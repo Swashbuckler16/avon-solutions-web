@@ -11,6 +11,7 @@ import {
   transaction,
   writable,
   validateOrder,
+  validateMeasurements,
   saveOrder,
   type Item,
   type OrderData,
@@ -259,9 +260,10 @@ function combine(rows: Parsed[]) {
     const key = box.box_no?.toLowerCase();
     const previous = key && boxes.get(key);
     if (previous) {
+      validateMeasurements(box);
       if (previous.box_type !== box.box_type ||
           (["weight","length","width","height"] as const).some(k =>
-            !/^\d+(\.\d{1,3})?$/.test(box[k]) || Number(previous[k]) !== Number(box[k])))
+            Number(previous[k]) !== Number(box[k])))
         throw new InputError("Conflicting measurements or type for the same box number.");
     } else {
       if (key) boxes.set(key, box);
@@ -291,6 +293,7 @@ type Result = {
   id?: string;
   preview_key?: string;
   existing_id?: string;
+  interrupted?: boolean;
 };
 
 export function importOrders(db: DatabaseSync, user: User, input: unknown, commit = false) {
@@ -319,21 +322,22 @@ export function importOrders(db: DatabaseSync, user: User, input: unknown, commi
       const row = record(rows[i]);
       reference = mapped(row, mapping, "reference");
       const key = text(reference, "Order reference", 60).toLowerCase();
-      if (!grouped && references.has(key))
-        throw new InputError("Duplicate reference within this file. One row represents one order.");
-      references.add(key);
-      const indices = groups.get(key) ?? [];
-      indices.push(i);
-      groups.set(key, indices);
+      const ownerKey = grouped ? key : String(i);
       const parcel = mapped(row, mapping, "parcel_reference").toLowerCase();
       if (parcel) {
         const owner = parcels.get(parcel);
-        if (owner && owner !== key) {
+        if (owner && owner !== ownerKey) {
           conflicts.add(owner);
-          conflicts.add(key);
+          conflicts.add(ownerKey);
         }
-        parcels.set(parcel, key);
+        parcels.set(parcel, ownerKey);
       }
+      if (!grouped && references.has(key))
+        throw new InputError("Duplicate reference within this file. One row represents one order.");
+      references.add(key);
+      const indices = groups.get(ownerKey) ?? [];
+      indices.push(i);
+      groups.set(ownerKey, indices);
     } catch (error) {
       if (!(error instanceof InputError)) throw error;
       results[i] = { row: i + 2, reference, status: "error", message: error.message };
@@ -350,10 +354,14 @@ export function importOrders(db: DatabaseSync, user: User, input: unknown, commi
       if (indices.length > 100) throw new InputError("Include 1–100 items per order.");
       const data = combine(indices.map(i => parseMappedRow(rows[i], mapping, customerId, warehouseId)));
       const processOrder = () => {
+        // Bind the preview to the entire group and both mutable pickup records.
+        const revisions = db.prepare(
+          "SELECT c.revision customer, w.revision warehouse FROM customers c JOIN warehouses w ON w.customer_id=c.id WHERE c.id=? AND w.id=?",
+        ).get(customerId, warehouseId);
         validateOrder(db, user, data);
         const existing = db.prepare(
           "SELECT id FROM orders WHERE lower(reference)=? AND customer_id=?",
-        ).get(key, customerId);
+        ).get(reference.toLowerCase(), customerId);
         if (existing) {
           existingId = String(existing.id);
           throw new InputError("Reference already exists; skipped without overwriting.");
@@ -366,10 +374,6 @@ export function importOrders(db: DatabaseSync, user: User, input: unknown, commi
           throw new InputError("Parcel reference already exists; skipped without overwriting.");
         }
 
-        // Bind the preview to the entire group and both mutable pickup records.
-        const revisions = db.prepare(
-          "SELECT c.revision customer, w.revision warehouse FROM customers c JOIN warehouses w ON w.customer_id=c.id WHERE c.id=? AND w.id=?",
-        ).get(customerId, warehouseId);
         const preview_key = createHash("sha256")
           .update(JSON.stringify([user.id, grouped, data, revisions]))
           .digest("hex");
@@ -393,7 +397,7 @@ export function importOrders(db: DatabaseSync, user: User, input: unknown, commi
       const message = error instanceof InputError ? error.message
         : "Save interrupted. Re-validate this order to check its status before retrying.";
       for (const i of indices)
-        results[i] = { row: i + 2, reference, status: "error", message, existing_id: existingId };
+        results[i] = { row: i + 2, reference, status: "error", message, existing_id: existingId, interrupted };
     }
   }
   return results;

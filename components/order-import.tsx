@@ -226,6 +226,9 @@ export function OrderImport({
         for (const [idx, res] of mapped) {
           nextResults.set(idx, res);
         }
+        if (commit && serverResults.some(result => result.interrupted)) {
+          throw new Error("Saving stopped. Check the saved orders before retrying the remaining groups.");
+        }
         processedRows += batch.rows.length;
         setResultsByIndex(new Map(nextResults));
       } catch (error) {
@@ -233,7 +236,7 @@ export function OrderImport({
           const refCol = cleanMapping.reference || "";
           for (let rest = b; rest < plan.batches.length; rest++) {
             for (const row of plan.batches[rest].rows) {
-              if (nextResults.get(row.sourceIndex)?.status !== "imported") {
+              if (nextResults.get(row.sourceIndex)?.status === "ready") {
                 nextResults.set(row.sourceIndex, {
                   row: row.rowNumber,
                   reference: String(row.data[refCol] ?? "").trim(),

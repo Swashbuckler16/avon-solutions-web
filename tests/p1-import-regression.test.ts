@@ -716,6 +716,7 @@ test("P1 reports committed rows and stops after an unexpected database failure",
     db.exec("CREATE TRIGGER fail_second BEFORE INSERT ON orders WHEN NEW.reference='SECOND' BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;");
     const saved = runClientImportFlow(db,userA,customerA,warehouseA,source,true,preview.results);
     assert.equal(saved.results.get(0)?.status, "imported");
+    assert.equal(saved.results.get(1)!.interrupted, true);
     assert.match(saved.results.get(1)!.message, /interrupted/);
     assert.match(saved.results.get(2)!.message, /Not attempted/);
     assert.equal(db.prepare("SELECT count(*) n FROM orders WHERE customer_id=?").get(customerA)!.n, 1);
@@ -740,5 +741,26 @@ test("P1 converts leading decimals and bounds generated international descriptio
     for (const r of rows) r.data["Parcel Contents"] = "X".repeat(251);
     const invalid = runClientImportFlow(db,userA,customerA,warehouseA,rows,false);
     assert.match(invalid.results.get(0)!.message, /description/i);
+  } finally { db.close(); }
+});
+
+test("P1 duplicate rows still claim parcels, and each repeated box is validated", async () => {
+  const {db, userA, customerA, warehouseA} = await makeFixture();
+  try {
+    const rows = [["A","P1"],["B","P2"],["b","p1"]].map(([id, parcel]) =>
+      rowData({"Order ID": id, "Parcel Reference No":parcel, Quantity:"2.00"}));
+    const plan = planImportBatches(toSourceRows(rows),bulkExcelPresetMapping,false);
+    assert.deepEqual(plan.batches[0].rows.map(r => r.sourceIndex), [1]);
+    const input = {customer_id:customerA, warehouse_id:warehouseA, mapping:bulkExcelPresetMapping, rows};
+    for (const commit of [false,true]) {
+      const results = importOrders(db,userA,input,commit);
+      assert.deepEqual(results.map(r=>r.status), ["error",commit ? "imported" : "ready","error"]);
+    }
+    const first = rowData({"Parcel Weight":"1"});
+    for (const weight of ["1.000","00000000001"]) {
+      const preview = importOrders(db,userA,{...input,group_by_order:true,
+        rows:[first,{...first,"Parcel Weight":weight}]});
+      assert.ok(preview.every(r=>r.status === (weight === "1.000" ? "ready" : "error")));
+    }
   } finally { db.close(); }
 });

@@ -25,6 +25,7 @@ export type ImportResult = {
   id?: string;
   preview_key?: string;
   existing_id?: string;
+  interrupted?: boolean;
 };
 
 export type PlannedBatch = {
@@ -164,6 +165,13 @@ export function planImportBatches(
       groupByOrder,
     );
 
+    const parcel = cellValue(row.data, mapping, "parcel_reference").toLowerCase();
+    if (parcel) {
+      const owners = parcelOwners.get(parcel) ?? new Set<string>();
+      owners.add(ownerKey);
+      parcelOwners.set(parcel, owners);
+    }
+
     if (!groupByOrder && refKey) {
       if (seenUngroupedRefs.has(refKey)) {
         skippedUngroupedDuplicates++;
@@ -188,13 +196,6 @@ export function planImportBatches(
     entry.rows.push(row);
     // Include a quoted 64-character preview key and both array separators.
     entry.bytes += encoder.encode(JSON.stringify(row.data)).length + 68;
-
-    const parcel = cellValue(row.data, mapping, "parcel_reference").toLowerCase();
-    if (parcel) {
-      const owners = parcelOwners.get(parcel) ?? new Set<string>();
-      owners.add(ownerKey);
-      parcelOwners.set(parcel, owners);
-    }
   }
 
   const conflictingOwners = new Set<string>();
