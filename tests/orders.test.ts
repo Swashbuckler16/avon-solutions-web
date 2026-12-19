@@ -443,7 +443,7 @@ test("71-column Excel bulk template round-trips with UOM conversion, COD boolean
     sampleA2[68] = 8;
     sampleA2[69] = 4;
     sampleA2[18] = "2"; // Box 2 -> adds a 2nd package
-    sampleA2[20] = "TRUE"; // Is COD Order
+    sampleA2[20] = sampleA[20]; // Payment mode belongs to the whole order.
     const sampleB = bulkTemplateSampleRow("2026-12-17");
     sampleB[1] = "AVN-1002";
     sampleB[17] = "PRC-1002";
@@ -541,4 +541,93 @@ test("71-column Excel bulk template round-trips with UOM conversion, COD boolean
   } finally {
     db.close();
   }
+});
+
+function bulkRow(fields: Record<string, string> = {}) {
+  const sample = bulkTemplateSampleRow("2026-12-17");
+  return {
+    ...Object.fromEntries(bulkExcelHeaders.map((key, i) => [key, String(sample[i])])),
+    ...fields,
+  };
+}
+function groupedInput(data: OrderData, ...rows: Record<string, string>[]) {
+  return {
+    customer_id: data.customer_id, warehouse_id: data.warehouse_id,
+    mapping: bulkExcelPresetMapping, group_by_order: true, rows,
+  };
+}
+
+for (const field of [
+  ["Receiver Street1", "Another street"], ["Parcel Weight", "2"],
+  ["Weight UOM", "bad"], ["Is COD Order", "TRUE"], ["Order Total Amount", "1"],
+  ["Quantity", "0x10"], ["Order Currency", "USD"], ["Product Currency", "USD"],
+  ["Parcel Reference No", "other"], ["Dimensions UOM", "bad"],
+]) {
+  test("reject whole order on inconsistent " + field[0], () => {
+    const {db, userA, data} = fixture();
+    try {
+      const bad = bulkRow({[field[0]]: field[1], "Order ID": " avn-1001 "});
+      for (const rows of [[bad, bulkRow()], [bulkRow(), bad]]) {
+        for (const commit of [false, true]) {
+          const result = importOrders(db, userA, groupedInput(data, ...rows), commit);
+          assert.deepEqual(result.map(r => r.status), ["error", "error"]);
+          assert.equal(result[0].message, result[1].message);
+        }
+      }
+      assert.equal(db.prepare("SELECT count(*) n FROM orders").get()!.n, 0);
+    } finally { db.close(); }
+  });
+}
+
+test("international import honors a later declared amount and sums only when absent", () => {
+  const {db, userA, data} = fixture();
+  try {
+    const row = bulkRow({"Receiver Country Code":"GB", "Order Total Amount":"", HSN: "6109"});
+    for (const amount of ["5000", ""]) {
+      const rows = [row, {...row, "Order Total Amount": amount}].map(r => ({
+        ...r, "Order ID": "ORDER-" + (amount || "SUM"), "Parcel Reference No": "",
+      }));
+      const result = importOrders(db, userA, groupedInput(data, ...rows), true);
+      assert.equal(result[0].status, "imported", result[0].message);
+      const saved = getOrder(db, userA, result[0].id!).details as OrderData;
+      assert.equal(Number(saved.shipping?.declared_value), amount ? 5000 : 1998);
+    }
+  } finally { db.close(); }
+});
+
+test("preview protects complete groups, source revisions and repeat requests", () => {
+  const {db, data, userA} = fixture();
+  try {
+    const input = groupedInput(data, bulkRow(), bulkRow({"Box No":"2"}));
+    const preview = () => importOrders(db, userA, input).map(r => r.preview_key);
+    const keys = preview();
+    assert.ok(keys[0] && keys[0] === keys[1]);
+    const commit = (preview_keys: (string | undefined)[], rows = input.rows) =>
+      importOrders(db, userA, {...input, rows, preview_keys}, true);
+    assert.match(commit(keys.slice(0,1), input.rows.slice(0,1))[0].message, /changed/);
+    assert.match(commit(keys, [bulkRow(), bulkRow({"Box No":"2", Quantity:"3"})])[0].message, /changed/);
+    db.prepare("UPDATE warehouses SET revision=revision+1 WHERE id=?").run(data.warehouse_id);
+    assert.match(commit(keys)[0].message, /changed/);
+    const next = preview();
+    db.prepare("UPDATE customers SET revision=revision+1 WHERE id=?").run(data.customer_id);
+    assert.match(commit(next)[0].message, /changed/);
+    const final = preview();
+    const saved = commit(final);
+    assert.equal(saved[0].status, "imported");
+    assert.equal(commit(final)[0].existing_id, saved[0].id);
+    assert.equal(db.prepare("SELECT count(*) n FROM orders").get()!.n, 1);
+  } finally { db.close(); }
+});
+
+test("group limits, shared parcel conflicts and unaffected orders", () => {
+  const {db, data, userA} = fixture();
+  try {
+    const tooMany = Array.from({length:101}, () => bulkRow());
+    const result = importOrders(db, userA, groupedInput(data, ...tooMany), true);
+    assert.ok(result.every(r => r.status === "error"));
+    const other = bulkRow({"Order ID":"INDEPENDENT", "Parcel Reference No":"OTHER"});
+    const mixed = groupedInput(data, bulkRow(), other, bulkRow({"Order ID":"DIFFERENT"}));
+    assert.deepEqual(importOrders(db, userA, mixed, true).map(r => r.status), ["error","imported","error"]);
+    assert.equal(db.prepare("SELECT count(*) n FROM orders").get()!.n, 1);
+  } finally { db.close(); }
 });

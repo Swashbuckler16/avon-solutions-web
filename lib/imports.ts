@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { DatabaseSync } from "node:sqlite";
 import type { User } from "./auth-core.ts";
 import {
@@ -5,6 +7,9 @@ import {
   record,
   text,
   money,
+  itemQuantity,
+  transaction,
+  writable,
   validateOrder,
   saveOrder,
   type Item,
@@ -65,7 +70,8 @@ function convertWeight(raw: string, uomRaw: string) {
   if (!uom || uom === "kg" || uom === "kgs" || uom === "kilogram" || uom === "kilograms")
     return clean;
   const n = Number(clean);
-  if (!Number.isFinite(n) || n <= 0) return clean;
+  if (!/^\d+(\.\d+)?$/.test(clean) || !Number.isFinite(n) || n <= 0)
+    throw new InputError("Package measurements must be positive decimals.");
   if (["g", "gm", "gms", "gram", "grams"].includes(uom))
     return String(Math.round(n) / 1000);
   if (["lb", "lbs", "pound", "pounds"].includes(uom))
@@ -80,7 +86,8 @@ function convertDimension(raw: string, uomRaw: string) {
   if (!uom || uom === "cm" || uom === "cms" || uom === "centimeter" || uom === "centimeters")
     return clean;
   const n = Number(clean);
-  if (!Number.isFinite(n) || n <= 0) return clean;
+  if (!/^\d+(\.\d+)?$/.test(clean) || !Number.isFinite(n) || n <= 0)
+    throw new InputError("Package measurements must be positive decimals.");
   if (["mm", "millimeter", "millimeters"].includes(uom))
     return String(Math.round(n * 100) / 1000);
   if (["in", "inch", "inches"].includes(uom))
@@ -92,6 +99,13 @@ function convertDimension(raw: string, uomRaw: string) {
   );
 }
 
+function mapped(row: Record<string, unknown>, mapping: Record<string, unknown>, field: string) {
+  const key = mapping[field];
+  return typeof key === "string" && key && Object.hasOwn(row, key)
+    ? String(row[key] ?? "").trim()
+    : "";
+}
+
 function parseMappedRow(
   raw: unknown,
   mapping: Record<string, unknown>,
@@ -99,12 +113,7 @@ function parseMappedRow(
   warehouseId: string,
 ) {
   const row = record(raw);
-  const get = (field: string) => {
-    const key = mapping[field];
-    return typeof key === "string" && Object.hasOwn(row, key)
-      ? String(row[key] ?? "").trim()
-      : "";
-  };
+  const get = (field: string) => mapped(row, mapping, field);
   const reference = get("reference");
   const parcelReference = get("parcel_reference");
   const recipientFirst = get("recipient_name");
@@ -133,7 +142,7 @@ function parseMappedRow(
     name: get("product"),
     sku: get("sku"),
     hsn: get("hsn"),
-    quantity: Number(get("quantity")),
+    quantity: itemQuantity(get("quantity")),
     price: get("price"),
     ...(get("product_id") ? { product_id: get("product_id") } : {}),
     ...(get("tax") && get("tax") !== "0" ? { tax: get("tax") } : {}),
@@ -150,6 +159,8 @@ function parseMappedRow(
     ...(get("box_type") ? { box_type: get("box_type") } : {}),
   };
   const rawShipmentType = get("shipment_type").toLowerCase();
+  if (rawShipmentType && !["document", "parcel"].includes(rawShipmentType))
+    throw new InputError("Choose parcel or document.");
   const shipmentType =
     rawShipmentType === "document"
       ? ("document" as const)
@@ -158,21 +169,21 @@ function parseMappedRow(
   const ewaybillNo = get("ewaybill_no");
   const ewaybillDate = normalizeDate(get("ewaybill_date"));
   const currency = get("currency").toUpperCase() || "INR";
+  const productCurrency = get("product_currency").toUpperCase();
+  if (country === "IN" && currency !== "INR")
+    throw new InputError("Domestic order currency must be INR.");
+  if (productCurrency && productCurrency !== currency)
+    throw new InputError("Product currency must match order currency.");
   const declaredValue = get("declared_value");
+  if (declaredValue) money(declaredValue, "Declared value");
   const purpose = get("courier_purpose").toLowerCase();
   const contents = get("parcel_contents") || item.name;
-  const lineTotalFallback =
-    Number.isInteger(item.quantity) &&
-    item.quantity > 0 &&
-    /^\d{1,8}(\.\d{1,2})?$/.test(item.price)
-      ? ((money(item.price) * item.quantity) / 100).toFixed(2)
-      : "0";
   const shipping =
     country !== "IN"
       ? {
           country,
           currency,
-          declared_value: declaredValue || lineTotalFallback,
+          declared_value: declaredValue,
           purpose: ["sale", "gift", "sample", "return"].includes(purpose)
             ? purpose
             : "sale",
@@ -211,266 +222,163 @@ function parseMappedRow(
     carrier: get("carrier") || "No preference",
     notes: "",
   };
+  return { data, parcelReference, declaredValue, contents: get("parcel_contents") };
+}
+
+type Parsed = ReturnType<typeof parseMappedRow>;
+
+function orderFields({ data, contents }: Parsed) {
+  const { items, packages, reference, shipping, ...fields } = data;
   return {
-    reference,
-    parcelReference,
-    hasExplicitDeclared: Boolean(declaredValue),
-    data,
+    ...fields,
+    shipping: shipping && { ...shipping, declared_value: "", description: contents },
   };
 }
 
-export function importOrders(
-  db: DatabaseSync,
-  user: User,
-  input: unknown,
-  commit = false,
-) {
+function combine(rows: Parsed[]) {
+  const first = rows[0];
+  const fields = orderFields(first);
+  const items: Item[] = [], packages: Parcel[] = [];
+  const boxes = new Map<string, Parcel>();
+  let declared = "", parcel = "";
+  for (const row of rows) {
+    if (!isDeepStrictEqual(fields, orderFields(row)))
+      throw new InputError("Conflicting recipient, payment, invoice or shipping details for one Order ID.");
+    if (row.declaredValue) {
+      if (declared && money(declared) !== money(row.declaredValue))
+        throw new InputError("Conflicting declared values for one Order ID.");
+      declared ||= row.declaredValue;
+    }
+    if (row.parcelReference) {
+      if (parcel && parcel.toLowerCase() !== row.parcelReference.toLowerCase())
+        throw new InputError("Conflicting parcel references for one Order ID.");
+      parcel ||= row.parcelReference;
+    }
+    items.push(row.data.items[0]);
+    const box = row.data.packages[0];
+    const key = box.box_no?.toLowerCase();
+    const previous = key && boxes.get(key);
+    if (previous) {
+      if (previous.box_type !== box.box_type ||
+          (["weight","length","width","height"] as const).some(k =>
+            !/^\d+(\.\d{1,3})?$/.test(box[k]) || Number(previous[k]) !== Number(box[k])))
+        throw new InputError("Conflicting measurements or type for the same box number.");
+    } else {
+      if (key) boxes.set(key, box);
+      packages.push(box);
+    }
+  }
+  const data = { ...first.data, items, packages, parcel_reference: parcel };
+  if (data.shipping) {
+    const total = items.reduce((sum, it) => sum + money(it.price) * it.quantity, 0);
+    data.shipping = {
+      ...data.shipping,
+      declared_value: declared || (total / 100).toFixed(2),
+      description: first.contents || [...new Set(items.map(it => it.name))].join(", "),
+    };
+  }
+  return data;
+}
+
+type Result = {
+  row: number;
+  reference: string;
+  status: string;
+  message: string;
+  id?: string;
+  preview_key?: string;
+  existing_id?: string;
+};
+
+export function importOrders(db: DatabaseSync, user: User, input: unknown, commit = false) {
+  writable(user);
   const v = record(input);
   if (!Array.isArray(v.rows) || !v.rows.length || v.rows.length > 500)
     throw new InputError("Import between 1 and 500 rows.");
-  const customerId = text(v.customer_id, "Customer"),
-    warehouseId = text(v.warehouse_id, "Warehouse");
+  const customerId = text(v.customer_id, "Customer");
+  const warehouseId = text(v.warehouse_id, "Warehouse");
   const mapping = record(v.mapping);
-  const groupByOrder = v.group_by_order === true;
+  const grouped = v.group_by_order === true;
+  const keys = v.preview_keys;
+  const rows = v.rows;
+  if (commit && keys !== undefined && (!Array.isArray(keys) || keys.length !== rows.length))
+    throw new InputError("Preview the complete batch again.");
 
-  if (!groupByOrder) {
-    const seen = new Set<string>();
-    const seenParcels = new Set<string>();
-    return v.rows.map((raw, index) => {
-      let reference = "";
-      try {
-        const parsed = parseMappedRow(raw, mapping, customerId, warehouseId);
-        reference = parsed.reference;
-        if (reference && seen.has(reference.toLowerCase()))
-          throw new InputError(
-            "Duplicate reference within this file. One row represents one order.",
-          );
-        if (reference) seen.add(reference.toLowerCase());
-        if (
-          parsed.parcelReference &&
-          seenParcels.has(parsed.parcelReference.toLowerCase())
-        )
-          throw new InputError(
-            "Duplicate parcel reference within this file.",
-          );
-        if (parsed.parcelReference)
-          seenParcels.add(parsed.parcelReference.toLowerCase());
-        validateOrder(db, user, {
-          ...parsed.data,
-          parcel_reference: parsed.parcelReference,
-        });
-        if (
-          db
-            .prepare(
-              "SELECT id FROM orders WHERE lower(reference)=lower(?) AND customer_id IS ?",
-            )
-            .get(reference, customerId)
-        )
-          throw new InputError(
-            "Reference already exists; skipped without overwriting.",
-          );
-        if (
-          parsed.parcelReference &&
-          db
-            .prepare(
-              "SELECT id FROM orders WHERE lower(parcel_reference)=lower(?) AND customer_id IS ?",
-            )
-            .get(parsed.parcelReference, customerId)
-        )
-          throw new InputError(
-            "Parcel reference already exists; skipped without overwriting.",
-          );
-        const id = commit
-          ? saveOrder(db, user, {
-              ...parsed.data,
-              parcel_reference: parsed.parcelReference,
-            })
-          : undefined;
-        return {
-          row: index + 2,
-          reference,
-          status: commit ? "imported" : "ready",
-          message: commit ? "Saved" : "Valid",
-          id,
-        };
-      } catch (error) {
-        if (!(error instanceof InputError)) throw error;
-        return {
-          row: index + 2,
-          reference,
-          status: "error",
-          message: error.message,
-        };
-      }
-    });
-  }
-
-  // Grouped multi-row mode (eShipz 71-column bulk Excel): rows with the same
-  // Order ID combine into one multi-item/multi-box order.
-  type Group = {
-    reference: string;
-    parcelReference: string;
-    hasExplicitDeclared: boolean;
-    data: OrderData;
-    boxKeys: Set<string>;
-    rowIndices: number[];
-    error?: string;
-  };
-  const results: {
-    row: number;
-    reference: string;
-    status: string;
-    message: string;
-    id?: string;
-  }[] = new Array(v.rows.length);
-  const groups = new Map<string, Group>();
-  const seenParcels = new Set<string>();
-
-  for (let index = 0; index < v.rows.length; index++) {
+  const results: Result[] = new Array(rows.length);
+  const groups = new Map<string, number[]>();
+  const references = new Set<string>();
+  const parcels = new Map<string, string>();
+  const conflicts = new Set<string>();
+  // Index first. A conversion error must reject every sibling, even the first row.
+  for (let i = 0; i < rows.length; i++) {
     let reference = "";
     try {
-      const parsed = parseMappedRow(
-        v.rows[index],
-        mapping,
-        customerId,
-        warehouseId,
-      );
-      reference = parsed.reference;
-      if (!reference)
-        throw new InputError(
-          "Order reference is required and must be at most 60 characters without control characters.",
-        );
-      const key = reference.toLowerCase();
-      const existing = groups.get(key);
-      if (!existing) {
-        const boxKeys = new Set<string>();
-        const firstBox = parsed.data.packages[0];
-        if (firstBox.box_no) boxKeys.add(firstBox.box_no.toLowerCase());
-        groups.set(key, {
-          reference,
-          parcelReference: parsed.parcelReference,
-          hasExplicitDeclared: parsed.hasExplicitDeclared,
-          data: parsed.data,
-          boxKeys,
-          rowIndices: [index],
-        });
-      } else {
-        existing.rowIndices.push(index);
-        if (parsed.hasExplicitDeclared) existing.hasExplicitDeclared = true;
-        if (
-          parsed.parcelReference &&
-          existing.parcelReference &&
-          parsed.parcelReference.toLowerCase() !==
-            existing.parcelReference.toLowerCase()
-        ) {
-          existing.error =
-            "Conflicting parcel reference across rows for the same Order ID.";
-        } else if (parsed.parcelReference && !existing.parcelReference) {
-          existing.parcelReference = parsed.parcelReference;
+      const row = record(rows[i]);
+      reference = mapped(row, mapping, "reference");
+      const key = text(reference, "Order reference", 60).toLowerCase();
+      if (!grouped && references.has(key))
+        throw new InputError("Duplicate reference within this file. One row represents one order.");
+      references.add(key);
+      const indices = groups.get(key) ?? [];
+      indices.push(i);
+      groups.set(key, indices);
+      const parcel = mapped(row, mapping, "parcel_reference").toLowerCase();
+      if (parcel) {
+        const owner = parcels.get(parcel);
+        if (owner && owner !== key) {
+          conflicts.add(owner);
+          conflicts.add(key);
         }
-        existing.data.items.push(parsed.data.items[0]);
-        const nextBox = parsed.data.packages[0];
-        const boxKey = nextBox.box_no ? nextBox.box_no.toLowerCase() : "";
-        if (!boxKey || !existing.boxKeys.has(boxKey)) {
-          if (boxKey) existing.boxKeys.add(boxKey);
-          existing.data.packages.push(nextBox);
-        }
+        parcels.set(parcel, key);
       }
     } catch (error) {
       if (!(error instanceof InputError)) throw error;
-      results[index] = {
-        row: index + 2,
-        reference,
-        status: "error",
-        message: error.message,
-      };
+      results[i] = { row: i + 2, reference, status: "error", message: error.message };
     }
   }
 
-  for (const group of groups.values()) {
+  for (const [key, indices] of groups) {
+    const reference = mapped(record(rows[indices[0]]), mapping, "reference");
+    let existingId: string | undefined;
     try {
-      if (group.error) throw new InputError(group.error);
-      if (group.parcelReference) {
-        const pKey = group.parcelReference.toLowerCase();
-        if (seenParcels.has(pKey))
-          throw new InputError("Duplicate parcel reference within this file.");
-        seenParcels.add(pKey);
-      }
-      if (
-        !group.hasExplicitDeclared &&
-        group.data.shipping &&
-        group.data.shipping.country !== "IN"
-      ) {
-        const sumPaise = group.data.items.reduce(
-          (sum, it) =>
-            Number.isInteger(it.quantity) &&
-            it.quantity > 0 &&
-            /^\d{1,8}(\.\d{1,2})?$/.test(it.price)
-              ? sum + money(it.price) * it.quantity
-              : sum,
-          0,
-        );
-        group.data.shipping = {
-          ...group.data.shipping,
-          declared_value: (sumPaise / 100).toFixed(2),
-        };
-      }
-      validateOrder(db, user, {
-        ...group.data,
-        parcel_reference: group.parcelReference,
-      });
-      if (
-        db
-          .prepare(
-            "SELECT id FROM orders WHERE lower(reference)=lower(?) AND customer_id IS ?",
-          )
-          .get(group.reference, customerId)
-      )
-        throw new InputError(
-          "Reference already exists; skipped without overwriting.",
-        );
-      if (
-        group.parcelReference &&
-        db
-          .prepare(
-            "SELECT id FROM orders WHERE lower(parcel_reference)=lower(?) AND customer_id IS ?",
-          )
-          .get(group.parcelReference, customerId)
-      )
-        throw new InputError(
-          "Parcel reference already exists; skipped without overwriting.",
-        );
-      const id = commit
-        ? saveOrder(db, user, {
-            ...group.data,
-            parcel_reference: group.parcelReference,
-          })
-        : undefined;
-      const summary =
-        group.rowIndices.length > 1
-          ? `${commit ? "Saved" : "Valid"} (${group.data.items.length} items, ${group.data.packages.length} boxes combined)`
-          : commit
-            ? "Saved"
-            : "Valid";
-      for (const idx of group.rowIndices) {
-        results[idx] = {
-          row: idx + 2,
-          reference: group.reference,
-          status: commit ? "imported" : "ready",
-          message: summary,
-          id,
-        };
-      }
+      if (conflicts.has(key)) throw new InputError("Duplicate parcel reference within this file.");
+      if (indices.length > 100) throw new InputError("Include 1–100 items per order.");
+      const data = combine(indices.map(i => parseMappedRow(rows[i], mapping, customerId, warehouseId)));
+      const processOrder = () => {
+        validateOrder(db, user, data);
+        const existing = db.prepare(
+          "SELECT id FROM orders WHERE lower(reference)=? AND customer_id=?",
+        ).get(key, customerId);
+        if (existing) {
+          existingId = String(existing.id);
+          throw new InputError("Reference already exists; skipped without overwriting.");
+        }
+        if (data.parcel_reference && db.prepare(
+          "SELECT id FROM orders WHERE lower(parcel_reference)=lower(?) AND customer_id=?",
+        ).get(data.parcel_reference, customerId))
+          throw new InputError("Parcel reference already exists; skipped without overwriting.");
+
+        // Bind the preview to the entire group and both mutable pickup records.
+        const revisions = db.prepare(
+          "SELECT c.revision customer, w.revision warehouse FROM customers c JOIN warehouses w ON w.customer_id=c.id WHERE c.id=? AND w.id=?",
+        ).get(customerId, warehouseId);
+        const preview_key = createHash("sha256")
+          .update(JSON.stringify([user.id, grouped, data, revisions]))
+          .digest("hex");
+        if (commit && Array.isArray(keys) && indices.some(i => keys[i] !== preview_key))
+          throw new InputError("Order or pickup details changed. Preview the complete order again.", 409);
+        return commit ? { id: saveOrder(db, user, data) } : { preview_key };
+      };
+      const output = commit ? transaction(db, processOrder) : processOrder();
+      let message = commit ? "Saved" : "Valid";
+      if (indices.length > 1)
+        message += " (" + data.items.length + " items, " + data.packages.length + " boxes combined)";
+      for (const i of indices)
+        results[i] = { row: i + 2, reference, status: commit ? "imported" : "ready", message, ...output };
     } catch (error) {
       if (!(error instanceof InputError)) throw error;
-      for (const idx of group.rowIndices) {
-        results[idx] = {
-          row: idx + 2,
-          reference: group.reference,
-          status: "error",
-          message: error.message,
-        };
-      }
+      for (const i of indices)
+        results[i] = { row: i + 2, reference, status: "error", message: error.message, existing_id: existingId };
     }
   }
   return results;

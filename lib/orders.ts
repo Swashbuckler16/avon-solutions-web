@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { can, type User } from "./auth-core.ts";
-import { businessDate, carriers } from "./order-format.ts";
+import { businessDate, carriers, declaredCurrencies } from "./order-format.ts";
 
 export class InputError extends Error {
   status: number;
@@ -106,7 +106,7 @@ export function shippingDetails(input: unknown): ShippingDetails {
     "Declared currency",
     3,
   ).toUpperCase();
-  if (!["INR", "USD", "EUR", "GBP", "AED", "SGD"].includes(currency))
+  if (!declaredCurrencies.includes(currency))
     throw new InputError("Choose a supported declared currency.");
   const purpose = text(v.purpose ?? "sale", "Purpose", 20),
     incoterm = text(v.incoterm ?? "DAP", "Incoterm", 3);
@@ -236,6 +236,14 @@ export function address(value: unknown, country = "IN"): Address {
   if (country !== "IN" && !/^[\w -]{1,16}$/.test(result.pincode))
     throw new InputError("Enter a valid international postal code.");
   return result;
+}
+export function itemQuantity(value: unknown) {
+  if (typeof value !== "number" && !(typeof value === "string" && /^\d+$/.test(value)))
+    throw new InputError("Item quantity must be a whole number.");
+  const quantity = Number(value);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000)
+    throw new InputError("Item quantity must be 1–10,000.");
+  return quantity;
 }
 export function money(value: unknown, label = "Unit price") {
   const s = text(value, label, 12);
@@ -445,9 +453,7 @@ export function validateOrder(
   let total = 0;
   const items = v.items.map((raw) => {
     const item = record(raw);
-    const quantity = Number(item.quantity);
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000)
-      throw new InputError("Item quantity must be 1–10,000.");
+    const quantity = itemQuantity(item.quantity);
     const price = text(item.price, "Unit price", 12),
       unit = money(price);
     total += quantity * unit;

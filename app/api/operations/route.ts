@@ -260,6 +260,8 @@ export async function POST(request: Request) {
         result = importOrders(db, user, data);
         break;
       case "import":
+        if (!Array.isArray(record(data).preview_keys))
+          throw new InputError("Validate this import before saving.");
         result = importOrders(db, user, data, true);
         break;
       case "order_numbers":
@@ -269,6 +271,8 @@ export async function POST(request: Request) {
         const v = record(data),
           name = text(v.name, "Mapping name", 60),
           mapping = record(v.mapping);
+        if (name === "__preset_excel__" || name === "__preset_compact__")
+          throw new InputError("Choose a different name. This name is reserved for a built-in template.");
         if (
           Object.keys(mapping).length > 60 ||
           Object.values(mapping).some(

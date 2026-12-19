@@ -21,6 +21,8 @@ type Result = {
   status: string;
   message: string;
   id?: string;
+  preview_key?: string;
+  existing_id?: string;
 };
 
 const PRESET_EXCEL = "__preset_excel__";
@@ -132,6 +134,7 @@ export function OrderImport({
   function buildChunks() {
     const chunks: { start: number; items: Record<string, string>[] }[] = [];
     const refCol = mapping.reference;
+    const completed = new Set<string>();
     const refOf = (i: number) =>
       String(rows[i]?.[refCol] ?? "")
         .trim()
@@ -157,6 +160,17 @@ export function OrderImport({
           }
         }
       }
+      if (groupByOrder && refCol) {
+        const refs = new Set<string>();
+        for (let i = start; i < end; i++) {
+          const key = refOf(i);
+          if (!key) continue;
+          if (completed.has(key))
+            throw new Error("An Order ID spans batches. Sort the file by Order ID and validate again.");
+          refs.add(key);
+        }
+        for (const key of refs) completed.add(key);
+      }
       chunks.push({ start, items: rows.slice(start, end) });
       start = end;
     }
@@ -173,6 +187,12 @@ export function OrderImport({
       );
       const batch = await operation<Result[]>(commit ? "import" : "preview", {
         rows: chunk.items,
+        preview_keys: commit
+          ? chunk.items.map((_, i) => {
+              const result = results[chunk.start + i];
+              return result.status === "ready" ? result.preview_key : null;
+            })
+          : undefined,
         mapping,
         customer_id: customer,
         warehouse_id: warehouse,

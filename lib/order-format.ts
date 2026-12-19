@@ -43,6 +43,7 @@ export const extendedImportFields = [
   "product_id",
   "tax",
   "discount",
+  "product_currency",
   "weight_uom",
   "dimensions_uom",
   "parcel_weight",
@@ -154,12 +155,13 @@ export const bulkExcelPresetMapping: Record<string, string> = {
   product: "Product Name",
   product_id: "Product ID",
   sku: "SKU",
-  hsn: "",
+  hsn: "HSN",
   quantity: "Quantity",
   price: "Product Price",
   tax: "Product Tax",
   discount: "Product Discount",
   weight: "Product Weight",
+  product_currency: "Product Currency",
   weight_uom: "Weight UOM",
   length: "Product Length",
   width: "Product Width",
@@ -189,27 +191,8 @@ export const compactCsvPresetMapping: Record<string, string> = Object.fromEntrie
   importFields.map((field) => [field, field]),
 );
 
-export const templateReferenceCurrencies = [
-  "INR",
-  "USD",
-  "EUR",
-  "GBP",
-  "AED",
-  "SGD",
-  "AUD",
-  "CAD",
-  "CHF",
-  "CNY",
-  "HKD",
-  "JPY",
-  "MYR",
-  "NZD",
-  "SAR",
-  "THB",
-  "ZAR",
-  "TRUE",
-  "FALSE",
-] as const;
+export const declaredCurrencies = ["INR", "USD", "EUR", "GBP", "AED", "SGD"];
+export const templateReferenceCurrencies = [...declaredCurrencies, "TRUE", "FALSE"];
 
 export function bulkTemplateSampleRow(today = businessDate()): (string | number)[] {
   return [

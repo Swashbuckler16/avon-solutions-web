@@ -12,6 +12,8 @@
 
 ## Planning references
 
+- Production readiness follows docs/production-roadmap-antigravity.md (P1–P5). Neon and Hydrogen act as one Antigravity team. Each authorized phase runs strictly in sequence. Codex completes Step 1 and stops. Antigravity completes Step 2 and stops. Codex resumes for Step 3 only after the handoff. Never work concurrently. After every completed phase, commit and push its reviewed changes to GitHub, verify the remote SHA and report integration status. Planning alone does not start a phase or authorize hosting or live carrier calls.
+
 - docs/reference-audit.md: inspected reference features and known access gaps.
 - docs/five-stage-roadmap.md: current five-stage delivery sequence; supersedes the earlier build plan's phase order and hosting suggestions.
 - docs/build-plan.md: candidate technical options, subject to the current roadmap and Ponytail simplicity review.
