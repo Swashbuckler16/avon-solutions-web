@@ -752,9 +752,15 @@ export function CarrierIntegrations({
                       }
                     >
                       <option value="pdf">PDF (Recommended)</option>
-                      <option value="zpl">ZPL (Zebra Thermal Printer)</option>
+                      <option value="zpl" disabled>
+                        ZPL (Unavailable — thermal output not yet generated)
+                      </option>
                       <option value="html">HTML Print View</option>
                     </select>
+                    <small className="field-help">
+                      ZPL thermal format is disabled until a carrier adapter
+                      generates native ZPL output.
+                    </small>
                   </label>
 
                   <label className="op-field carrier-field-span">

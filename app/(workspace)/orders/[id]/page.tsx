@@ -12,7 +12,11 @@ import {
 import { PageHeading, Badge } from "@/components/ui";
 import { OrderAction } from "@/components/order-list";
 import { ShippingDetailsSummary } from "@/components/shipping-details";
-import { GenerateWaybillButton } from "@/components/shipping-controls";
+import {
+  GenerateWaybillButton,
+  PendingBookingNotice,
+  type PendingBookingInfo,
+} from "@/components/shipping-controls";
 export default async function Detail({
   params,
 }: {
@@ -44,7 +48,29 @@ export default async function Detail({
           mode: string;
         }
       | undefined,
-    unbooked = ["new", "unprocessed"].includes(order.status) && !activeShipment;
+    rawPending = db
+      .prepare(
+        `SELECT b.booking_ref, q.carrier, q.service, q.price_paise, b.created_at
+         FROM booking_attempts b
+         JOIN shipping_quotes q ON q.id = b.quote_id
+         WHERE b.order_id = ? AND b.outcome = 'pending'
+         ORDER BY b.created_at DESC
+         LIMIT 1`,
+      )
+      .get(id) as Record<string, unknown> | undefined,
+    pendingBooking: PendingBookingInfo | null = rawPending
+      ? {
+          booking_ref: String(rawPending.booking_ref),
+          carrier: String(rawPending.carrier),
+          service: String(rawPending.service),
+          price_paise: Number(rawPending.price_paise),
+          created_at: Number(rawPending.created_at),
+        }
+      : null,
+    unbooked =
+      ["new", "unprocessed"].includes(order.status) &&
+      !activeShipment &&
+      !pendingBooking;
   return (
     <>
       <PageHeading
@@ -69,6 +95,9 @@ export default async function Detail({
           </Link>
         )}
       </PageHeading>
+      {pendingBooking && (
+        <PendingBookingNotice orderId={id} pending={pendingBooking} />
+      )}
       {editable && unbooked && order.status === "new" && d.recipient && (
         <div className="notice op-actions">
           <GenerateWaybillButton orderId={id} />

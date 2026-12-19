@@ -19,16 +19,28 @@ export default async function ShipmentDetail({
   params: Promise<{ id: string }>;
 }) {
   const user = await requireUser();
+  const db = getDb();
   let data;
   try {
-    data = shipmentDetail(getDb(), user, (await params).id);
+    data = shipmentDetail(db, user, (await params).id);
   } catch (error) {
     if (error instanceof InputError && error.status === 404) notFound();
     throw error;
   }
   const { shipment: s, events, proofs, history } = data,
     editable = user.role !== "viewer",
-    isStaff = !user.customer_id && editable;
+    isStaff = !user.customer_id && editable,
+    openCases = db
+      .prepare(
+        "SELECT id, kind, status, reason, follow_up_date FROM exception_cases WHERE shipment_id=? ORDER BY created_at DESC LIMIT 5",
+      )
+      .all(s.id) as {
+      id: string;
+      kind: string;
+      status: string;
+      reason: string;
+      follow_up_date: string;
+    }[];
   return (
     <>
       <PageHeading
@@ -50,7 +62,7 @@ export default async function ShipmentDetail({
               className="button"
               href={`/shipments/${s.id}/documents?type=waybill`}
             >
-              Print waybill
+              Print simulated waybill
             </Link>
             <Link
               className="button button-secondary"
@@ -58,6 +70,14 @@ export default async function ShipmentDetail({
             >
               Invoice summary
             </Link>
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled
+              title="ZPL thermal label output is not yet generated; use Print / save as PDF."
+            >
+              ZPL thermal (Unavailable)
+            </button>
           </>
         )}
       </PageHeading>
@@ -95,7 +115,7 @@ export default async function ShipmentDetail({
                 </div>
               )}
               <div>
-                <dt>Simulated shipping charge</dt>
+                <dt>Confirmed simulated charge</dt>
                 <dd>{formatINR(s.price_paise)}</dd>
               </div>
               {s.parent_id && (
@@ -222,6 +242,46 @@ export default async function ShipmentDetail({
           </section>
         </div>
         <div>
+          {s.mode === "simulator" &&
+            !["delivered", "rto", "cancelled"].includes(s.status) && (
+              <section className="card op-panel">
+                <h2>Failed-delivery & pickup follow-up</h2>
+                {openCases.length > 0 ? (
+                  <ul className="event-list">
+                    {openCases.map((c) => (
+                      <li key={c.id}>
+                        <Badge status={c.status} />{" "}
+                        <strong>{c.kind.toUpperCase()}</strong> · {c.reason}
+                        {c.follow_up_date && (
+                          <small>Follow-up: {c.follow_up_date}</small>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="muted">
+                    No open NDR or NPR cases for this shipment. Tracking
+                    exceptions open cases automatically.
+                  </p>
+                )}
+                <div className="op-actions">
+                  <Link
+                    className="button button-secondary"
+                    href={
+                      s.status === "info_received"
+                        ? "/exceptions?queue=npr"
+                        : "/exceptions?queue=ndr"
+                    }
+                  >
+                    Open{" "}
+                    {s.status === "info_received"
+                      ? "NPR pickup follow-up"
+                      : "NDR delivery follow-up"}{" "}
+                    →
+                  </Link>
+                </div>
+              </section>
+            )}
           {editable &&
             s.mode === "simulator" &&
             s.status === "info_received" && <ShipmentCancel shipment={s} />}

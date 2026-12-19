@@ -7,7 +7,23 @@ import type { Order, OrderData, Parcel } from "@/lib/orders";
 import type { bulkQuotes, packingPlan } from "@/lib/dispatch";
 import { formatINR } from "@/lib/shipping-format";
 
-type Result = { id: string; status: string; message: string };
+type Result = {
+  id: string;
+  status: string;
+  message: string;
+  booking_ref?: string;
+  price_paise?: number;
+};
+type BulkAttempt = {
+  order_id: string;
+  reference: string;
+  carrier: string;
+  service: string;
+  estimated_paise: number;
+  quote_id: string;
+  request_key: string;
+  scenario: string;
+};
 const emptyBox = { weight: "", length: "", width: "", height: "" };
 function BoxFields({
   label,
@@ -52,9 +68,11 @@ export function DispatchWorkbench({
     [message, setMessage] = useState(""),
     [results, setResults] = useState<Result[]>([]),
     [strategy, setStrategy] = useState("cheapest"),
+    [bulkScenario, setBulkScenario] = useState("success"),
     [quotes, setQuotes] = useState<ReturnType<typeof bulkQuotes>>([]),
-    [attempts, setAttempts] = useState<
-      { quote_id: string; request_key: string; scenario: string }[]
+    [attempts, setAttempts] = useState<BulkAttempt[]>([]),
+    [bulkResults, setBulkResults] = useState<
+      (Result & { attempt: BulkAttempt })[]
     >([]),
     [plan, setPlan] = useState<ReturnType<typeof packingPlan> | null>(null),
     [quantities, setQuantities] = useState<number[]>([]),
@@ -88,6 +106,7 @@ export function DispatchWorkbench({
     );
     setQuotes([]);
     setAttempts([]);
+    setBulkResults([]);
     setPlan(null);
     setQuantities([]);
     setA("");
@@ -119,6 +138,7 @@ export function DispatchWorkbench({
     setSelected([]);
     setQuotes([]);
     setAttempts([]);
+    setBulkResults([]);
     setPlan(null);
     router.refresh();
   }
@@ -345,22 +365,46 @@ export function DispatchWorkbench({
               relative price and estimated days. No pickup, payment or carrier
               request occurs.
             </p>
-            <label className="op-field">
-              Allocation strategy
-              <select
-                value={strategy}
-                onChange={(e) => {
-                  setStrategy(e.target.value);
-                  setQuotes([]);
-                  setAttempts([]);
-                }}
-              >
-                <option value="cheapest">Lowest estimated cost</option>
-                <option value="fastest">Shortest estimated delivery</option>
-                <option value="balanced">Balanced cost and delivery</option>
-              </select>
-            </label>
+            <div className="op-grid">
+              <label className="op-field">
+                Allocation strategy
+                <select
+                  value={strategy}
+                  onChange={(e) => {
+                    setStrategy(e.target.value);
+                    setQuotes([]);
+                    setAttempts([]);
+                    setBulkResults([]);
+                  }}
+                >
+                  <option value="cheapest">Lowest estimated cost</option>
+                  <option value="fastest">Shortest estimated delivery</option>
+                  <option value="balanced">Balanced cost and delivery</option>
+                </select>
+              </label>
+              <label className="op-field">
+                Simulator booking behavior
+                <select
+                  value={bulkScenario}
+                  onChange={(e) => {
+                    setBulkScenario(e.target.value);
+                    setQuotes([]);
+                    setAttempts([]);
+                    setBulkResults([]);
+                  }}
+                >
+                  <option value="success">Successful bookings</option>
+                  <option value="fail_once">
+                    Fail once per order; recover on retry
+                  </option>
+                  <option value="timeout_after_booking">
+                    Lose response after booking; recover on status refresh
+                  </option>
+                </select>
+              </label>
+            </div>
             <button
+              type="button"
               className="button"
               disabled={!picked.length}
               onClick={() =>
@@ -371,21 +415,27 @@ export function DispatchWorkbench({
                   );
                   setQuotes(rows);
                   setResults([]);
+                  setBulkResults([]);
                   setAttempts(
                     rows.flatMap((r) =>
                       r.quote?.id
                         ? [
                             {
+                              order_id: r.id,
+                              reference: r.reference || r.id,
+                              carrier: r.quote.carrier,
+                              service: r.quote.service,
+                              estimated_paise: r.quote.price_paise,
                               quote_id: r.quote.id,
                               request_key: crypto.randomUUID(),
-                              scenario: "success",
+                              scenario: bulkScenario,
                             },
                           ]
                         : [],
                     ),
                   );
                   setMessage(
-                    "Review the proposed services and prices below before confirming.",
+                    "Review estimated services and charges below before confirming.",
                   );
                 })
               }
@@ -394,36 +444,250 @@ export function DispatchWorkbench({
             </button>
             {quotes.length > 0 && (
               <>
-                <ul>
-                  {quotes.map((r, i) => (
-                    <li key={i}>
-                      <strong>{r.reference || r.id}</strong>:{" "}
-                      {r.quote
-                        ? `${r.quote.carrier} · ${r.quote.service} · ${formatINR(r.quote.price_paise)} · ${r.quote.eta_days} estimated days`
-                        : r.status}
-                      <br />
-                      {r.message}
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  className="button"
-                  disabled={!attempts.length}
-                  onClick={() =>
-                    run(async () => {
-                      const r = await operation<{
-                        message: string;
-                        results: Result[];
-                      }>("bulk_book", { rows: attempts });
-                      setMessage(r.message);
-                      setResults(r.results);
-                      router.refresh();
-                    })
-                  }
-                >
-                  Confirm / safely retry {attempts.length} simulated bookings
-                </button>
+                <div className="table-scroll">
+                  <table>
+                    <caption className="sr-only">
+                      Prepared simulated booking estimates
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th>Order</th>
+                        <th>Carrier & Service</th>
+                        <th>Estimated charge</th>
+                        <th>ETA</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {quotes.map((r, i) => (
+                        <tr key={i}>
+                          <td>
+                            <strong>{r.reference || r.id}</strong>
+                          </td>
+                          <td>
+                            {r.quote
+                              ? `${r.quote.carrier} · ${r.quote.service}`
+                              : "—"}
+                          </td>
+                          <td>
+                            {r.quote
+                              ? `${formatINR(r.quote.price_paise)} est.`
+                              : "—"}
+                          </td>
+                          <td>
+                            {r.quote ? `${r.quote.eta_days} days` : "—"}
+                          </td>
+                          <td>
+                            <span
+                              className={`import-badge ${r.quote ? "is-ready" : "is-error"}`}
+                            >
+                              {r.status}
+                            </span>{" "}
+                            <small className="muted">{r.message}</small>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="op-actions">
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={
+                      !attempts.length ||
+                      (bulkResults.length > 0 &&
+                        bulkResults.every(
+                          (x) => x.status === "booked" || x.status === "unknown",
+                        ))
+                    }
+                    onClick={() =>
+                      run(async () => {
+                        const r = await operation<{
+                          message: string;
+                          results: Result[];
+                        }>("bulk_book", {
+                          rows: attempts.map(
+                            ({ quote_id, request_key, scenario }) => ({
+                              quote_id,
+                              request_key,
+                              scenario,
+                            }),
+                          ),
+                        });
+                        setMessage(r.message);
+                        setBulkResults(
+                          r.results.map((res, idx) => ({
+                            ...res,
+                            attempt: attempts[idx],
+                          })),
+                        );
+                        router.refresh();
+                      })
+                    }
+                  >
+                    Confirm / safely retry {attempts.length} simulated booking
+                    {attempts.length === 1 ? "" : "s"}
+                  </button>
+                </div>
               </>
+            )}
+            {bulkResults.length > 0 && (
+              <div className="table-scroll">
+                <table>
+                  <caption className="sr-only">
+                    Per-order bulk booking results
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th>Order</th>
+                      <th>Booking Ref</th>
+                      <th>Estimated → Confirmed</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bulkResults.map((row, idx) => (
+                      <tr key={row.attempt.quote_id}>
+                        <td>
+                          <strong>{row.attempt.reference}</strong>
+                          <div className="muted">
+                            {row.attempt.carrier} · {row.attempt.service}
+                          </div>
+                        </td>
+                        <td>
+                          <code>{row.booking_ref || "—"}</code>
+                        </td>
+                        <td>
+                          {formatINR(row.attempt.estimated_paise)} est.
+                          {row.status === "booked" &&
+                          typeof row.price_paise === "number" ? (
+                            <>
+                              {" "}
+                              → <strong>{formatINR(row.price_paise)}</strong>
+                            </>
+                          ) : null}
+                        </td>
+                        <td>
+                          <span
+                            className={`import-badge ${
+                              row.status === "booked"
+                                ? "is-imported"
+                                : row.status === "unknown"
+                                  ? "is-existing"
+                                  : "is-error"
+                            }`}
+                          >
+                            {row.status}
+                          </span>
+                          <div className="muted">{row.message}</div>
+                        </td>
+                        <td>
+                          {row.status === "booked" ? (
+                            <div className="carrier-btn-group">
+                              <Link
+                                className="card-action-btn"
+                                href={`/shipments/${row.id}`}
+                              >
+                                Open shipment
+                              </Link>
+                              <Link
+                                className="card-action-btn"
+                                href={`/shipments/${row.id}/documents?type=waybill`}
+                              >
+                                Waybill
+                              </Link>
+                            </div>
+                          ) : row.status === "unknown" ? (
+                            <button
+                              type="button"
+                              className="card-action-btn"
+                              disabled={busy}
+                              onClick={() =>
+                                run(async () => {
+                                  const rec = await operation<{
+                                    state: string;
+                                    id?: string;
+                                    booking_ref?: string;
+                                    price_paise?: number;
+                                    message: string;
+                                  }>("shipping_reconcile", {
+                                    request_key: row.attempt.request_key,
+                                  });
+                                  setBulkResults((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? {
+                                            ...item,
+                                            id: rec.id || item.id,
+                                            status: rec.state,
+                                            booking_ref:
+                                              rec.booking_ref ||
+                                              item.booking_ref,
+                                            price_paise: rec.price_paise,
+                                            message: rec.message,
+                                          }
+                                        : item,
+                                    ),
+                                  );
+                                  setMessage(rec.message);
+                                  if (rec.state === "booked") router.refresh();
+                                })
+                              }
+                            >
+                              Refresh status
+                            </button>
+                          ) : row.status === "retryable" ? (
+                            <button
+                              type="button"
+                              className="card-action-btn"
+                              disabled={busy}
+                              onClick={() =>
+                                run(async () => {
+                                  const ret = await operation<{
+                                    state: string;
+                                    id?: string;
+                                    booking_ref?: string;
+                                    price_paise?: number;
+                                    message: string;
+                                  }>("shipping_book", {
+                                    quote_id: row.attempt.quote_id,
+                                    request_key: row.attempt.request_key,
+                                    scenario: row.attempt.scenario,
+                                  });
+                                  setBulkResults((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? {
+                                            ...item,
+                                            id: ret.id || item.id,
+                                            status: ret.state,
+                                            booking_ref:
+                                              ret.booking_ref ||
+                                              item.booking_ref,
+                                            price_paise: ret.price_paise,
+                                            message: ret.message,
+                                          }
+                                        : item,
+                                    ),
+                                  );
+                                  setMessage(ret.message);
+                                  if (ret.state === "booked") router.refresh();
+                                })
+                              }
+                            >
+                              Retry safely
+                            </button>
+                          ) : (
+                            <span className="muted">Needs fresh quote</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </details>
         </fieldset>

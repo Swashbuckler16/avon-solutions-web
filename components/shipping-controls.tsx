@@ -11,14 +11,130 @@ import {
 } from "@/lib/shipping-format";
 import type { Shipment, BookingResult, quoteShipment } from "@/lib/shipping";
 type QuoteResult = ReturnType<typeof quoteShipment>;
+
+export type PendingBookingInfo = {
+  booking_ref: string;
+  carrier: string;
+  service: string;
+  price_paise: number;
+  created_at: number;
+};
+
+function formatIstTime(ms: number) {
+  try {
+    return (
+      new Date(ms).toLocaleTimeString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        minute: "2-digit",
+      }) + " IST"
+    );
+  } catch {
+    return "";
+  }
+}
+
+export function PendingBookingNotice({
+  orderId,
+  pending,
+}: {
+  orderId: string;
+  pending: PendingBookingInfo;
+}) {
+  const router = useRouter();
+  const lock = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<BookingResult | null>(null);
+  const [message, setMessage] = useState("");
+
+  async function refreshStatus() {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await operation<BookingResult>("shipping_reconcile", {
+        order_id: orderId,
+      });
+      setResult(response);
+      setMessage(response.message);
+      if (response.state === "booked" || response.state === "retryable") {
+        router.refresh();
+      }
+    } catch (error) {
+      setMessage((error as Error).message);
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }
+
+  return (
+    <section
+      className="pending-reconcile-box"
+      role="region"
+      aria-label="Pending booking reconciliation"
+    >
+      <div>
+        <span className="delivery-pill">PENDING RECONCILIATION</span>
+        <h3>Booking status unconfirmed · {pending.carrier} ({pending.service})</h3>
+        <p className="muted">
+          Booking ref <code>{pending.booking_ref}</code> · Estimated simulated
+          charge {formatINR(pending.price_paise)}. New bookings, waybills, and
+          order edits are paused until status is confirmed. Refreshing never
+          submits a second booking.
+        </p>
+      </div>
+      <div className="op-actions">
+        <button
+          type="button"
+          className="button"
+          disabled={busy}
+          onClick={refreshStatus}
+        >
+          {busy ? "Checking status…" : "Refresh booking status"}
+        </button>
+        {result?.id && (
+          <>
+            <Link className="button button-secondary" href={`/shipments/${result.id}`}>
+              Open shipment
+            </Link>
+            <Link
+              className="button button-secondary"
+              href={`/shipments/${result.id}/documents?type=waybill`}
+            >
+              Print simulated waybill
+            </Link>
+          </>
+        )}
+      </div>
+      {result?.state === "booked" && typeof result.price_paise === "number" && (
+        <p className="reconcile-confirmed">
+          Confirmed simulated charge:{" "}
+          <strong>{formatINR(result.price_paise)}</strong>
+        </p>
+      )}
+      {message && (
+        <p role="status" className="op-message">
+          {message}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function BookingPanel({
   orderId,
   parentId,
+  customerName = "",
+  initialPending = null,
   returnWarehouses = [],
   originalWarehouseId = "",
 }: {
   orderId: string;
   parentId?: string;
+  customerName?: string;
+  initialPending?: PendingBookingInfo | null;
   returnWarehouses?: { id: string; name: string }[];
   originalWarehouseId?: string;
 }) {
@@ -28,19 +144,37 @@ export function BookingPanel({
     [scenario, setScenario] = useState("success"),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
+    [errorBanner, setErrorBanner] = useState(""),
+    [pendingReload, setPendingReload] = useState<PendingBookingInfo | null>(
+      initialPending,
+    ),
+    [transportUncertain, setTransportUncertain] = useState(false),
     [attempt, setAttempt] = useState<{
       quote_id: string;
       request_key: string;
       scenario: string;
     } | null>(null),
     [booking, setBooking] = useState<BookingResult | null>(null);
-  const [returnWarehouse, setReturnWarehouse] = useState(returnWarehouses.some(w => w.id === originalWarehouseId) ? originalWarehouseId : "");
+  const [returnWarehouse, setReturnWarehouse] = useState(
+    returnWarehouses.some((w) => w.id === originalWarehouseId)
+      ? originalWarehouseId
+      : "",
+  );
   const lock = useRef(false);
+
+  const chosenQuote = result?.quotes.find((q) => q.id === selected) || null;
+  const isUnknownLocked =
+    Boolean(pendingReload) ||
+    booking?.state === "unknown" ||
+    transportUncertain;
+  const isBooked = booking?.state === "booked" && Boolean(booking.id);
+
   async function fetchQuotes() {
-    if (lock.current) return;
+    if (lock.current || isUnknownLocked) return;
     lock.current = true;
     setBusy(true);
     setMessage("");
+    setErrorBanner("");
     setBooking(null);
     setAttempt(null);
     setResult(null);
@@ -60,17 +194,19 @@ export function BookingPanel({
           "",
       );
     } catch (error) {
-      setMessage((error as Error).message);
+      setErrorBanner((error as Error).message);
     } finally {
       setBusy(false);
       lock.current = false;
     }
   }
+
   async function book() {
-    if (lock.current) return;
+    if (lock.current || isUnknownLocked || !selected) return;
     lock.current = true;
     setBusy(true);
     setMessage("");
+    setErrorBanner("");
     setBooking(null);
     const request = attempt || {
       quote_id: selected,
@@ -81,48 +217,192 @@ export function BookingPanel({
     try {
       const response = await operation<BookingResult>("shipping_book", request);
       setBooking(response);
+      setTransportUncertain(false);
       setMessage(response.message);
-      if (response.id) {
-        router.push("/shipments/" + response.id);
+      if (response.state === "booked" && response.id) {
         router.refresh();
       }
     } catch (error) {
-      setMessage(
+      setTransportUncertain(true);
+      setErrorBanner(
         (error as Error).message +
-          " If the response was lost, retry this same request before fetching new rates.",
+          " Booking outcome may be pending. Use 'Refresh booking status' before retrying or fetching new rates.",
       );
     } finally {
       setBusy(false);
       lock.current = false;
     }
   }
+
+  async function reconcile() {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setMessage("");
+    setErrorBanner("");
+    try {
+      const payload = attempt
+        ? { request_key: attempt.request_key }
+        : { order_id: orderId };
+      const response = await operation<BookingResult>(
+        "shipping_reconcile",
+        payload,
+      );
+      setBooking(response);
+      setMessage(response.message);
+      if (response.state === "booked") {
+        setPendingReload(null);
+        setTransportUncertain(false);
+        router.refresh();
+      } else if (response.state === "retryable") {
+        setPendingReload(null);
+        setTransportUncertain(false);
+        router.refresh();
+      }
+    } catch (error) {
+      setErrorBanner((error as Error).message);
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }
+
   return (
     <section className="card op-panel">
+      <div className="shipping-mode-bar">
+        <span className="import-badge is-ready">Mode: Local Simulator</span>
+        <span className="muted">
+          Live carrier booking is unavailable (503) — simulator never falls back
+          silently from live mode.
+        </span>
+      </div>
       <p className="notice">{simulationNotice}</p>
       <h2>{parentId ? "Book a full return" : "Choose a delivery service"}</h2>
       <p>
-        All packages travel together. Prices below are fictional test rates, not
-        quotations from the named carriers.
+        All packages travel together. Prices shown before confirmation are
+        fictional test <strong>estimates</strong>; the final confirmed simulated
+        charge is returned upon booking acceptance.
       </p>
-      {parentId && <label className="op-field">Return warehouse
-        <select value={returnWarehouse} disabled={busy || !!attempt} onChange={e => { setReturnWarehouse(e.target.value); setResult(null); setSelected(""); }}>
-          <option value="">Choose an active return warehouse</option>
-          {returnWarehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-        </select>
-      </label>}
-      <button
-        type="button"
-        className="button button-secondary"
-        disabled={busy || !!attempt || (!!parentId && !returnWarehouse)}
-        onClick={fetchQuotes}
-      >
-        Fetch simulated services
-      </button>
+
+      {isUnknownLocked && (
+        <section
+          className="pending-reconcile-box"
+          role="region"
+          aria-label="Pending booking reconciliation"
+        >
+          <span className="delivery-pill">PENDING RECONCILIATION</span>
+          <h3>Booking status unconfirmed — refresh required</h3>
+          <p className="muted">
+            {booking?.booking_ref || pendingReload?.booking_ref ? (
+              <>
+                Booking reference:{" "}
+                <code>{booking?.booking_ref || pendingReload?.booking_ref}</code>
+                .{" "}
+              </>
+            ) : null}
+            New booking submissions are disabled until the server confirms this
+            attempt. Refreshing checks status only and never submits a duplicate
+            booking.
+          </p>
+          <div className="op-actions">
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={reconcile}
+            >
+              {busy ? "Checking status…" : "Refresh booking status"}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {isBooked && booking?.id && (
+        <section
+          className="booking-confirmed-box"
+          role="status"
+          aria-label="Booking confirmed"
+        >
+          <span className="import-badge is-imported">Simulated Booking Confirmed</span>
+          <dl className="manual-review-grid">
+            <div>
+              <dt>Booking reference</dt>
+              <dd>
+                <code>{booking.booking_ref || "—"}</code>
+              </dd>
+            </div>
+            <div>
+              <dt>Estimated vs Confirmed charge</dt>
+              <dd>
+                {chosenQuote
+                  ? `Estimated ${formatINR(chosenQuote.price_paise)} → `
+                  : ""}
+                <strong>
+                  Confirmed{" "}
+                  {typeof booking.price_paise === "number"
+                    ? formatINR(booking.price_paise)
+                    : "—"}
+                </strong>
+              </dd>
+            </div>
+          </dl>
+          <div className="op-actions">
+            <Link className="button" href={`/shipments/${booking.id}`}>
+              Open shipment & tracking
+            </Link>
+            <Link
+              className="button button-secondary"
+              href={`/shipments/${booking.id}/documents?type=waybill`}
+            >
+              Print simulated waybill
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {parentId && (
+        <label className="op-field">
+          Return warehouse
+          <select
+            value={returnWarehouse}
+            disabled={busy || !!attempt || isUnknownLocked}
+            onChange={(e) => {
+              setReturnWarehouse(e.target.value);
+              setResult(null);
+              setSelected("");
+            }}
+          >
+            <option value="">Choose an active return warehouse</option>
+            {returnWarehouses.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="op-actions">
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={
+            busy ||
+            !!attempt ||
+            isUnknownLocked ||
+            isBooked ||
+            (!!parentId && !returnWarehouse)
+          }
+          onClick={fetchQuotes}
+        >
+          {busy && !result ? "Fetching estimates…" : "Fetch simulated services"}
+        </button>
+      </div>
+
       {result && (
         <>
           <div className="shipping-addresses">
             <div>
-              <h3>Pickup</h3>
+              <h3>Pickup snapshot</h3>
               <address>
                 {result.snapshot.pickup.name}
                 <br />
@@ -132,7 +412,7 @@ export function BookingPanel({
               </address>
             </div>
             <div>
-              <h3>Deliver to</h3>
+              <h3>Deliver to snapshot</h3>
               <address>
                 {result.snapshot.recipient.name}
                 <br />
@@ -143,8 +423,16 @@ export function BookingPanel({
               </address>
             </div>
           </div>
-          <fieldset disabled={busy || !!attempt} className="service-options">
-            <legend>Service selection · quotes expire after 15 minutes</legend>
+          <fieldset
+            disabled={busy || !!attempt || isUnknownLocked || isBooked}
+            className="service-options"
+          >
+            <legend>
+              Service comparison · estimates expire after 15 minutes
+              {result.quotes[0]?.expires_at
+                ? ` (${formatIstTime(result.quotes[0].expires_at)})`
+                : ""}
+            </legend>
             {result.quotes.map((q) => (
               <label
                 key={q.carrier + q.service}
@@ -166,20 +454,56 @@ export function BookingPanel({
                   </strong>
                   <small>
                     {q.available
-                      ? `${q.chargeable_kg} kg chargeable · ${q.eta_days} simulated days`
+                      ? `${q.chargeable_kg} kg chargeable · ${q.eta_days} simulated days · Estimate`
                       : q.reason}
                   </small>
                 </span>
                 <strong>
-                  {q.available ? formatINR(q.price_paise) : "Unavailable"}
+                  {q.available ? `${formatINR(q.price_paise)} est.` : "Unavailable"}
                 </strong>
               </label>
             ))}
           </fieldset>
+
+          {chosenQuote && !isBooked && (
+            <div className="charge-review-box" aria-label="Final charge review">
+              <h3>Final charge & dispatch review</h3>
+              <dl className="manual-review-grid">
+                <div>
+                  <dt>Customer & Order</dt>
+                  <dd>
+                    {customerName || result.snapshot.order.customer_id} ·{" "}
+                    {result.snapshot.reference}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Selected Service</dt>
+                  <dd>
+                    {chosenQuote.carrier} · {chosenQuote.service} (
+                    {chosenQuote.eta_days} est. days)
+                  </dd>
+                </div>
+                <div>
+                  <dt>Estimated Simulated Charge</dt>
+                  <dd>
+                    <strong>{formatINR(chosenQuote.price_paise)}</strong>{" "}
+                    <small className="muted">
+                      (estimate until booking confirmation)
+                    </small>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Quote Expires</dt>
+                  <dd>{formatIstTime(chosenQuote.expires_at)}</dd>
+                </div>
+              </dl>
+            </div>
+          )}
+
           <label className="op-field">
-            Test booking behavior
+            Test booking behavior (simulator only)
             <select
-              disabled={busy || !!attempt}
+              disabled={busy || !!attempt || isUnknownLocked || isBooked}
               value={scenario}
               onChange={(e) => setScenario(e.target.value)}
             >
@@ -188,75 +512,67 @@ export function BookingPanel({
                 Fail once, then succeed on retry
               </option>
               <option value="timeout_after_booking">
-                Lose response after booking; recover on retry
+                Lose response after booking; recover on status refresh
               </option>
             </select>
           </label>
           <p className="field-help">
             Blue Dart is the planned first real integration. No carrier
-            credentials are used here.
+            credentials or external APIs are used here.
           </p>
-          {!!selected && (
-            <button className="button" disabled={busy} onClick={book}>
-              {busy
-                ? "Processing…"
-                : attempt
-                  ? "Retry same booking safely"
-                  : "Confirm simulated booking"}
-            </button>
-          )}
-          {attempt && (
-            <button
-              type="button"
-              className="button button-secondary"
-              disabled={busy}
-              onClick={async () => {
-                if (lock.current) return;
-                lock.current = true;
-                setBusy(true);
-                setBooking(null);
-                setMessage("");
-                try {
-                  const response = await operation<BookingResult>(
-                    "shipping_reconcile",
-                    attempt,
-                  );
-                  setBooking(response);
-                  setMessage(response.message);
-                  if (response.id) {
-                    router.push("/shipments/" + response.id);
-                    router.refresh();
-                  }
-                } catch (error) {
-                  setMessage((error as Error).message);
-                } finally {
-                  setBusy(false);
-                  lock.current = false;
-                }
-              }}
-            >
-              Check booking result
-            </button>
-          )}
-          {attempt && booking?.state === "retryable" && (
-            <button
-              className="button button-secondary"
-              disabled={busy}
-              onClick={() => {
-                setAttempt(null);
-                setBooking(null);
-                setResult(null);
-                setMessage("No shipment was created. Fetch services again.");
-              }}
-            >
-              Abandon failed attempt
-            </button>
-          )}
+          <div className="op-actions">
+            {!!selected && !isUnknownLocked && !isBooked && (
+              <button
+                type="button"
+                className="button"
+                disabled={busy}
+                onClick={book}
+              >
+                {busy
+                  ? "Processing…"
+                  : attempt && booking?.state === "retryable"
+                    ? "Retry same booking safely"
+                    : "Confirm simulated booking"}
+              </button>
+            )}
+            {attempt && !isBooked && (
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={busy}
+                onClick={reconcile}
+              >
+                Refresh booking status
+              </button>
+            )}
+            {attempt && booking?.state === "retryable" && (
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={busy}
+                onClick={() => {
+                  setAttempt(null);
+                  setBooking(null);
+                  setResult(null);
+                  setMessage("No shipment was created. Fetch services again.");
+                }}
+              >
+                Abandon & fetch fresh quote
+              </button>
+            )}
+          </div>
         </>
       )}
-      <p role="status" className="op-message">
-        {message}
-      </p>
+      {errorBanner && (
+        <p role="alert" className="alert alert-error">
+          {errorBanner}
+        </p>
+      )}
+      {message && (
+        <p role="status" className="op-message">
+          {message}
+        </p>
+      )}
     </section>
   );
 }

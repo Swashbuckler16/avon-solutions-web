@@ -126,6 +126,21 @@ test("Blue Dart carrier integration encrypts secrets, preserves on edit, enforce
       /3-letter/,
     );
 
+    // Unsupported ZPL output format is rejected explicitly until implemented
+    assert.throws(
+      () =>
+        saveCarrierIntegration(db, admin, {
+          carrier_slug: "bluedart",
+          alias_name: "BD-NO-ZPL",
+          environment: "sandbox",
+          services: ["DomesticPriority"],
+          label_settings: { paper_size: "4x6", format: "zpl" },
+          terms_accepted: true,
+          active: true,
+        }),
+      /ZPL/i,
+    );
+
     // Create workspace-wide Blue Dart Production account
     const created = saveCarrierIntegration(db, admin, {
       carrier_slug: "bluedart",
