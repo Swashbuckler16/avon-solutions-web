@@ -20,6 +20,7 @@ import type { Decision, Dispatch, OfflineProvider } from "./carrier-provider.ts"
 import { simulatedServices, simulatorProvider } from "./carrier-simulator.ts";
 import { manualServices } from "./rate-cards.ts";
 import { trackingStatuses, type TrackingStatus } from "./shipping-format.ts";
+import { parseIdentifierList } from "./trips.ts";
 
 export type ShippingSnapshot = {
   pricing_source?: string;
@@ -994,24 +995,80 @@ export function reviewProof(db: DatabaseSync, user: User, input: unknown) {
     return { id };
   });
 }
+export function listShipmentNotes(db: DatabaseSync, user: User, id: string) {
+  getShipment(db, user, id);
+  return db
+    .prepare(
+      `SELECT n.id, n.shipment_id, n.note, n.created_at, u.name AS author_name, u.role AS author_role
+       FROM shipment_notes n JOIN users u ON u.id=n.user_id
+       WHERE n.shipment_id=?
+       ORDER BY n.created_at DESC, n.id DESC
+       LIMIT 100`,
+    )
+    .all(id)
+    .map((r) => ({ ...r })) as {
+    id: string;
+    shipment_id: string;
+    note: string;
+    created_at: number;
+    author_name: string;
+    author_role: string;
+  }[];
+}
+
+export function addShipmentNote(db: DatabaseSync, user: User, input: unknown) {
+  writable(user);
+  const v = record(input);
+  const shipmentId = text(v.shipment_id, "Shipment ID");
+  const note = multilineText(v.note, "Shipment note", 500);
+  return transaction(db, () => {
+    const s = getShipment(db, user, shipmentId);
+    const id = randomUUID();
+    const now = Date.now();
+    db.prepare(
+      "INSERT INTO shipment_notes(id,shipment_id,user_id,note,created_at) VALUES (?,?,?,?,?)",
+    ).run(id, s.id, user.id, note, now);
+    audit(db, user, s.id, "note_added", note.slice(0, 120));
+    return {
+      id,
+      shipment_id: s.id,
+      note,
+      created_at: now,
+      author_name: user.name,
+      author_role: user.role,
+      message: "Shipment note saved.",
+    };
+  });
+}
+
 export function shipmentDetail(db: DatabaseSync, user: User, id: string) {
   const shipment = getShipment(db, user, id);
   const events = db
     .prepare(
       "SELECT id,event_key,status,location,note,occurred_at,received_at,applied,disposition FROM tracking_events WHERE shipment_id=? ORDER BY occurred_at DESC,id DESC",
     )
-    .all(id);
+    .all(id)
+    .map((r) => ({ ...r }));
   const proofs = db
     .prepare(
       "SELECT id,filename,status,created_at,review_note,revision FROM delivery_proofs WHERE shipment_id=? ORDER BY created_at DESC",
     )
-    .all(id);
+    .all(id)
+    .map((r) => ({ ...r }));
   const history = db
     .prepare(
       "SELECT action,note,created_at FROM shipment_audit WHERE shipment_id=? ORDER BY id DESC",
     )
-    .all(id);
-  return { shipment, events, proofs, history };
+    .all(id)
+    .map((r) => ({ ...r }));
+  const notes = listShipmentNotes(db, user, id);
+  const tags = db
+    .prepare(
+      "SELECT tag FROM order_tags WHERE order_id=? ORDER BY lower(tag)",
+    )
+    .all(shipment.order_id)
+    .map((r) => String(r.tag));
+  return { shipment, events, proofs, history, notes, tags };
 }
 export function expiredUnusedQuotesReport(
   db: DatabaseSync,
@@ -1106,6 +1163,41 @@ export function pruneExpiredUnusedQuotes(
   });
 }
 
+export type ShipmentTabCounts = {
+  all: number;
+  in_process: number;
+  info_received: number;
+  in_transit: number;
+  out_for_delivery: number;
+  exception: number;
+  delivered: number;
+  rto: number;
+  cancelled: number;
+};
+
+export type AwbBulkSummary = {
+  requested: number;
+  unique_count: number;
+  matched_tokens: string[];
+  unmatched: string[];
+  duplicates: string[];
+  invalid: string[];
+  ambiguous: { token: string; customers: string[]; count: number }[];
+  truncated: boolean;
+};
+
+const SHIPMENT_ORDER_SOURCE_SQL = `CASE
+  WHEN o.synthetic=1 THEN 'sample'
+  WHEN COALESCE(json_extract(o.details,'$.order_source'),'')<>'' THEN json_extract(o.details,'$.order_source')
+  WHEN EXISTS(SELECT 1 FROM channel_events ce WHERE ce.order_id=o.id) THEN 'channel'
+  WHEN EXISTS(SELECT 1 FROM order_links ol WHERE ol.target_id=o.id) THEN 'transform'
+  ELSE 'manual'
+END`;
+
+const SHIPMENT_ATTEMPTS_SQL = `MAX((SELECT count(*) FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 AND te.status='out_for_delivery'), CASE WHEN EXISTS(SELECT 1 FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 AND te.status IN ('delivered','exception')) THEN 1 ELSE 0 END)`;
+
+const SHIPMENT_SUBSTATUS_SQL = `COALESCE((SELECT te.note FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 ORDER BY te.occurred_at DESC, te.id DESC LIMIT 1), '')`;
+
 export function listShipments(
   db: DatabaseSync,
   user: User,
@@ -1113,41 +1205,89 @@ export function listShipments(
   direction = "forward",
   options?: { eligibleForReturn?: boolean },
 ) {
-  const where = ["s.direction=?"],
-    values: SQLInputValue[] = [direction];
+  const baseWhere = ["s.direction=?"],
+    baseValues: SQLInputValue[] = [direction];
   if (options?.eligibleForReturn) {
-    where.push(
+    baseWhere.push(
       "s.mode='simulator' AND s.status='delivered' AND NOT EXISTS (SELECT 1 FROM shipments r WHERE r.parent_id=s.id AND r.status<>'cancelled')",
     );
   }
   if (user.customer_id) {
-    where.push("o.customer_id=?");
-    values.push(user.customer_id);
+    baseWhere.push("o.customer_id=?");
+    baseValues.push(user.customer_id);
   }
   for (const [key, column] of [
-    ["status", "s.status"],
     ["carrier", "s.carrier"],
     ["qa", "s.qa_status"],
     ["mode", "s.mode"],
+    ["payment", "o.payment_mode"],
   ]) {
-    if (params.get(key)) {
-      where.push(`${column}=?`);
-      values.push(params.get(key)!);
+    const val = (params.get(key) || "").trim();
+    if (val) {
+      if (key === "payment" && !["prepaid", "cod"].includes(val))
+        throw new InputError("Invalid payment mode filter.");
+      baseWhere.push(`${column}=?`);
+      baseValues.push(val);
     }
   }
-  if (params.get("q")) {
-    where.push(
-      "(s.awb LIKE ? ESCAPE '\\' OR o.reference LIKE ? ESCAPE '\\' OR o.customer LIKE ? ESCAPE '\\')",
+  const sourceFilter = (params.get("source") || "").trim().toLowerCase();
+  if (sourceFilter) {
+    if (!["manual", "import", "channel", "transform", "sample"].includes(sourceFilter))
+      throw new InputError("Invalid order source filter.");
+    baseWhere.push(`(${SHIPMENT_ORDER_SOURCE_SQL})=?`);
+    baseValues.push(sourceFilter);
+  }
+  const q = (params.get("q") || "").trim();
+  if (q) {
+    baseWhere.push(
+      "(s.awb LIKE ? ESCAPE '\\' OR o.reference LIKE ? ESCAPE '\\' OR o.parcel_reference LIKE ? ESCAPE '\\' OR o.customer LIKE ? ESCAPE '\\')",
     );
     const match =
       "%" +
-      params
-        .get("q")!
-        .slice(0, 100)
-        .replace(/[\\%_]/g, (c) => "\\" + c) +
+      q.slice(0, 100).replace(/[\\%_]/g, (c) => "\\" + c) +
       "%";
-    values.push(match, match, match);
+    baseValues.push(match, match, match, match);
   }
+  const substatus = (params.get("substatus") || "").trim().slice(0, 100);
+  if (substatus) {
+    baseWhere.push(`(${SHIPMENT_SUBSTATUS_SQL}) LIKE ? ESCAPE '\\'`);
+    baseValues.push("%" + substatus.replace(/[\\%_]/g, (c) => "\\" + c) + "%");
+  }
+  const tag = (params.get("tag") || "").trim().slice(0, 32);
+  if (tag) {
+    baseWhere.push(
+      "EXISTS(SELECT 1 FROM order_tags ot WHERE ot.order_id=o.id AND lower(ot.tag)=lower(?))",
+    );
+    baseValues.push(tag);
+  }
+  const attemptsRaw = (params.get("attempts") || "").trim();
+  if (attemptsRaw) {
+    const minAttempts = Number(attemptsRaw);
+    if (!Number.isInteger(minAttempts) || minAttempts < 0 || minAttempts > 20)
+      throw new InputError("Delivery attempts filter must be 0–20.");
+    baseWhere.push(`${SHIPMENT_ATTEMPTS_SQL}>=?`);
+    baseValues.push(minAttempts);
+  }
+  const labelStatus = (params.get("label_status") || "").trim();
+  if (labelStatus) {
+    if (labelStatus === "available") {
+      baseWhere.push("s.mode='simulator' AND COALESCE(s.awb,'')<>''");
+    } else if (labelStatus === "unavailable") {
+      baseWhere.push("(s.mode<>'simulator' OR COALESCE(s.awb,'')='')");
+    } else {
+      throw new InputError("Invalid label status filter.");
+    }
+  }
+  const manifestStatus = (params.get("manifest_status") || "").trim();
+  if (manifestStatus) {
+    if (manifestStatus === "manifested") {
+      // Phase 3 introduces handover manifests; never fabricate manifest records.
+      baseWhere.push("1=0");
+    } else if (manifestStatus !== "unmanifested") {
+      throw new InputError("Invalid manifest status filter.");
+    }
+  }
+
   const from = params.get("from") ? date(params.get("from"), "from") : "";
   const to = params.get("to") ? date(params.get("to"), "to") : "";
   for (const [bound, op] of [
@@ -1155,11 +1295,151 @@ export function listShipments(
     [to, "<="],
   ])
     if (bound) {
-      where.push(`s.created_date${op}?`);
-      values.push(bound);
+      baseWhere.push(`s.created_date${op}?`);
+      baseValues.push(bound);
     }
   if (from && to && from > to)
     throw new InputError("Start date must not follow end date.");
+
+  const etaFrom = params.get("eta_from")
+    ? date(params.get("eta_from"), "Expected delivery start")
+    : "";
+  const etaTo = params.get("eta_to")
+    ? date(params.get("eta_to"), "Expected delivery end")
+    : "";
+  if (etaFrom && etaTo && etaFrom > etaTo)
+    throw new InputError("Expected delivery start must not follow end date.");
+  if (etaFrom) {
+    baseWhere.push(
+      "s.expected_delivery_at>0 AND date(s.expected_delivery_at/1000,'unixepoch')>=?",
+    );
+    baseValues.push(etaFrom);
+  }
+  if (etaTo) {
+    baseWhere.push(
+      "s.expected_delivery_at>0 AND date(s.expected_delivery_at/1000,'unixepoch')<=?",
+    );
+    baseValues.push(etaTo);
+  }
+
+  let awbSummary: AwbBulkSummary | null = null;
+  const rawAwbs = (params.get("awbs") || "").trim();
+  if (rawAwbs) {
+    const parsed = parseIdentifierList(rawAwbs, 500);
+    const matchedTokens = new Set<string>();
+    const ambiguousMap = new Map<string, Set<string>>();
+    if (parsed.unique.length > 0) {
+      const lowerTokens = parsed.unique.map((t) => t.toLowerCase());
+      const placeholders = lowerTokens.map(() => "?").join(",");
+      const found = db
+        .prepare(
+          `SELECT s.id, s.awb, o.customer
+           FROM shipments s JOIN orders o ON o.id=s.order_id
+           WHERE s.direction=? AND lower(COALESCE(s.awb,'')) IN (${placeholders})
+           ${user.customer_id ? "AND o.customer_id=?" : ""}`,
+        )
+        .all(
+          direction,
+          ...lowerTokens,
+          ...(user.customer_id ? [user.customer_id] : []),
+        ) as { id: string; awb: string; customer: string }[];
+      const matchedIds: string[] = [];
+      for (const row of found) {
+        matchedIds.push(row.id);
+        const awbLow = (row.awb || "").toLowerCase();
+        for (const tok of parsed.unique) {
+          if (tok.toLowerCase() === awbLow) {
+            matchedTokens.add(tok);
+            if (!user.customer_id) {
+              const set = ambiguousMap.get(tok) || new Set<string>();
+              set.add(row.customer);
+              ambiguousMap.set(tok, set);
+            }
+          }
+        }
+      }
+      if (matchedIds.length > 0) {
+        const idPlaceholders = matchedIds.map(() => "?").join(",");
+        baseWhere.push(`s.id IN (${idPlaceholders})`);
+        baseValues.push(...matchedIds);
+      } else {
+        baseWhere.push("1=0");
+      }
+    } else {
+      baseWhere.push("1=0");
+    }
+    const ambiguous = [...ambiguousMap.entries()]
+      .filter(([, set]) => set.size > 1)
+      .map(([token, set]) => ({
+        token,
+        customers: [...set].sort(),
+        count: set.size,
+      }));
+    awbSummary = {
+      requested: parsed.tokens.length,
+      unique_count: parsed.unique.length,
+      matched_tokens: parsed.unique.filter((t) => matchedTokens.has(t)),
+      unmatched: parsed.unique.filter((t) => !matchedTokens.has(t)),
+      duplicates: parsed.duplicates,
+      invalid: parsed.invalid,
+      ambiguous,
+      truncated: parsed.truncated,
+    };
+  }
+
+  const baseClause = baseWhere.join(" AND ");
+  const tabRow = db
+    .prepare(
+      `SELECT count(*) AS all_count,
+              sum(CASE WHEN s.status IN ('info_received','in_transit','out_for_delivery','exception') THEN 1 ELSE 0 END) AS in_process_count,
+              sum(CASE WHEN s.status='info_received' THEN 1 ELSE 0 END) AS info_received_count,
+              sum(CASE WHEN s.status='in_transit' THEN 1 ELSE 0 END) AS in_transit_count,
+              sum(CASE WHEN s.status='out_for_delivery' THEN 1 ELSE 0 END) AS out_for_delivery_count,
+              sum(CASE WHEN s.status='exception' THEN 1 ELSE 0 END) AS exception_count,
+              sum(CASE WHEN s.status='delivered' THEN 1 ELSE 0 END) AS delivered_count,
+              sum(CASE WHEN s.status='rto' THEN 1 ELSE 0 END) AS rto_count,
+              sum(CASE WHEN s.status='cancelled' THEN 1 ELSE 0 END) AS cancelled_count
+       FROM shipments s JOIN orders o ON o.id=s.order_id WHERE ${baseClause}`,
+    )
+    .get(...baseValues) as Record<string, number | null>;
+  const tabCounts: ShipmentTabCounts = {
+    all: Number(tabRow?.all_count || 0),
+    in_process: Number(tabRow?.in_process_count || 0),
+    info_received: Number(tabRow?.info_received_count || 0),
+    in_transit: Number(tabRow?.in_transit_count || 0),
+    out_for_delivery: Number(tabRow?.out_for_delivery_count || 0),
+    exception: Number(tabRow?.exception_count || 0),
+    delivered: Number(tabRow?.delivered_count || 0),
+    rto: Number(tabRow?.rto_count || 0),
+    cancelled: Number(tabRow?.cancelled_count || 0),
+  };
+
+  const where = [...baseWhere];
+  const values = [...baseValues];
+  const statusFilter = (params.get("status") || "").trim();
+  if (statusFilter) {
+    if (statusFilter === "in_process") {
+      where.push(
+        "s.status IN ('info_received','in_transit','out_for_delivery','exception')",
+      );
+    } else if (
+      [
+        "info_received",
+        "in_transit",
+        "out_for_delivery",
+        "delivered",
+        "exception",
+        "rto",
+        "cancelled",
+      ].includes(statusFilter)
+    ) {
+      where.push("s.status=?");
+      values.push(statusFilter);
+    } else {
+      throw new InputError("Invalid shipment status filter.");
+    }
+  }
+
   const clause = where.join(" AND ");
   const total = Number(
       db
@@ -1173,10 +1453,46 @@ export function listShipments(
       pages,
       Math.max(1, Math.floor(Number(params.get("page")) || 1)),
     );
+  const tagStmt = db.prepare(
+    "SELECT tag FROM order_tags WHERE order_id=? ORDER BY lower(tag)",
+  );
   const rows = db
     .prepare(
-      `SELECT s.id,s.awb,s.status,s.carrier,s.service,s.mode,s.direction,s.created_date,s.price_paise,s.qa_status,o.reference,o.customer FROM shipments s JOIN orders o ON o.id=s.order_id WHERE ${clause} ORDER BY s.created_date DESC,s.created_at DESC,s.id DESC LIMIT 20 OFFSET ?`,
+      `SELECT s.id,s.order_id,s.awb,s.status,s.carrier,s.service,s.mode,s.direction,s.created_date,s.price_paise,s.qa_status,s.expected_delivery_at,
+              o.reference,o.parcel_reference,o.customer,o.payment_mode,
+              (${SHIPMENT_ORDER_SOURCE_SQL}) AS order_source,
+              (${SHIPMENT_ATTEMPTS_SQL}) AS attempts,
+              (${SHIPMENT_SUBSTATUS_SQL}) AS substatus
+       FROM shipments s JOIN orders o ON o.id=s.order_id
+       WHERE ${clause}
+       ORDER BY s.created_date DESC,s.created_at DESC,s.id DESC
+       LIMIT 20 OFFSET ?`,
     )
-    .all(...values, (page - 1) * 20);
-  return { rows, total, page, pages };
+    .all(...values, (page - 1) * 20)
+    .map((r) => ({
+      id: String(r.id),
+      order_id: String(r.order_id),
+      awb: r.awb ? String(r.awb) : null,
+      status: String(r.status),
+      carrier: String(r.carrier),
+      service: String(r.service),
+      mode: String(r.mode),
+      direction: String(r.direction),
+      created_date: String(r.created_date),
+      price_paise: Number(r.price_paise),
+      qa_status: String(r.qa_status),
+      expected_delivery_at: Number(r.expected_delivery_at || 0),
+      reference: String(r.reference),
+      parcel_reference: String(r.parcel_reference || ""),
+      customer: String(r.customer),
+      payment_mode: String(r.payment_mode),
+      order_source: String(r.order_source || "manual"),
+      attempts: Number(r.attempts || 0),
+      substatus: String(r.substatus || ""),
+      label_status:
+        r.mode === "simulator" && r.awb ? "available" : "unavailable",
+      manifest_status: "unmanifested",
+      tags: tagStmt.all(String(r.order_id)).map((t) => String(t.tag)),
+    }));
+  return { rows, total, page, pages, tabCounts, awbSummary };
 }

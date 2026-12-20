@@ -379,7 +379,9 @@ export function importOrders(db: DatabaseSync, user: User, input: unknown, commi
           .digest("hex");
         if (commit && Array.isArray(keys) && indices.some(i => keys[i] !== preview_key))
           throw new InputError("Order or pickup details changed. Preview the complete order again.", 409);
-        return commit ? { id: saveOrder(db, user, data) } : { preview_key };
+        return commit
+          ? { id: saveOrder(db, user, { ...data, order_source: "import" }) }
+          : { preview_key };
       };
       const output = commit ? transaction(db, processOrder) : processOrder();
       let message = commit ? "Saved" : "Valid";

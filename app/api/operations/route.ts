@@ -53,7 +53,16 @@ import {
   reviewReturn,
   uploadProof,
   reviewProof,
+  addShipmentNote,
 } from "@/lib/shipping";
+import {
+  createTrip,
+  addOrdersToTrip,
+  removeOrderFromTrip,
+  updateTripStatus,
+  bulkTagOrders,
+  previewMergeCandidates,
+} from "@/lib/trips";
 
 export async function POST(request: Request) {
   const user = await currentUser();
@@ -217,6 +226,27 @@ export async function POST(request: Request) {
         break;
       case "pod_review":
         result = reviewProof(db, user, data);
+        break;
+      case "shipment_note_add":
+        result = addShipmentNote(db, user, data);
+        break;
+      case "trip_create":
+        result = createTrip(db, user, data);
+        break;
+      case "trip_add_orders":
+        result = addOrdersToTrip(db, user, data);
+        break;
+      case "trip_remove_order":
+        result = removeOrderFromTrip(db, user, data);
+        break;
+      case "trip_status":
+        result = updateTripStatus(db, user, data);
+        break;
+      case "order_tags_bulk":
+        result = bulkTagOrders(db, user, data);
+        break;
+      case "merge_preview":
+        result = previewMergeCandidates(db, user, data);
         break;
       case "customer":
         result = { id: saveCustomer(db, user, data) };

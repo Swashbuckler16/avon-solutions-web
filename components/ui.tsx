@@ -1,4 +1,5 @@
-import { PackageCheck } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, PackageCheck } from "lucide-react";
 
 export function Brand({ light = false }: { light?: boolean }) {
   return (
@@ -50,21 +51,41 @@ export function Metric({
   note,
   icon,
   accent = false,
+  href,
 }: {
   label: string;
   value: number | string;
   note: string;
   icon: React.ReactNode;
   accent?: boolean;
+  href?: string;
 }) {
-  return (
-    <article className={`metric ${accent ? "metric-accent" : ""}`}>
+  const body = (
+    <>
       <div className="metric-top">
         <span>{label}</span>
         <span className="metric-icon">{icon}</span>
       </div>
       <strong>{value}</strong>
-      <div className="metric-note">{note}</div>
+      <div className="metric-note">
+        <span>{note}</span>
+        {href && <ArrowUpRight size={14} className="metric-arrow" aria-hidden="true" />}
+      </div>
+    </>
+  );
+  if (href) {
+    return (
+      <Link
+        href={href}
+        className={`metric metric-link ${accent ? "metric-accent" : ""}`}
+      >
+        {body}
+      </Link>
+    );
+  }
+  return (
+    <article className={`metric ${accent ? "metric-accent" : ""}`}>
+      {body}
     </article>
   );
 }

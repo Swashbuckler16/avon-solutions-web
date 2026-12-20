@@ -117,11 +117,15 @@ export function listExceptionCases(
 ) {
   const q = text(params.get("q") || "", "Search", 100, false),
     queue = text(params.get("queue") || "", "Queue", 10, false),
-    status = text(params.get("status") || "", "Case status", 20, false);
+    status = text(params.get("status") || "", "Case status", 20, false),
+    from = params.get("from") ? date(params.get("from"), "Start date") : "",
+    to = params.get("to") ? date(params.get("to"), "End date") : "";
   if (!["", "ndr", "npr"].includes(queue))
     throw new InputError("Invalid exception queue filter.");
   if (!["", "open", "requested", "resolved"].includes(status))
     throw new InputError("Invalid exception status filter.");
+  if (from && to && from > to)
+    throw new InputError("Start date must not follow end date.");
   const page = Math.max(
     1,
     Math.min(1_000_000, Math.floor(Number(params.get("page"))) || 1),
@@ -140,6 +144,14 @@ export function listExceptionCases(
   if (status) {
     where.push("e.status=?");
     values.push(status);
+  }
+  if (from) {
+    where.push("date(e.created_at/1000,'unixepoch')>=?");
+    values.push(from);
+  }
+  if (to) {
+    where.push("date(e.created_at/1000,'unixepoch')<=?");
+    values.push(to);
   }
   if (q) {
     where.push(
@@ -611,7 +623,7 @@ export function syncChannel(db: DatabaseSync, user: User, input: unknown) {
         customerAccess(db, user, String(current.customer_id));
         if (data.customer_id !== current.customer_id)
           throw new InputError("Order customer must match the channel.");
-        const orderId = saveOrder(db, user, data);
+        const orderId = saveOrder(db, user, { ...data, order_source: "channel" });
         db.prepare(
           "INSERT INTO channel_events(channel_id,event_key,payload_hash,status,order_id,message,created_at) VALUES (?,?,?,'imported',?,'Imported locally',?) ON CONFLICT(channel_id,event_key) DO UPDATE SET status='imported',order_id=excluded.order_id,message=excluded.message,created_at=excluded.created_at",
         ).run(id, key, hash, orderId, Date.now());

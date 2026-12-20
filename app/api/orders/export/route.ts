@@ -35,6 +35,9 @@ export async function GET(request: Request) {
           "Created",
           "Warehouse",
           "Carrier preference",
+          "Source",
+          "Trips",
+          "Tags",
         ],
         ...rows.map((r) => [
           r.reference,
@@ -48,6 +51,9 @@ export async function GET(request: Request) {
           r.created_date,
           r.warehouse,
           (r.details as { carrier?: string }).carrier || "",
+          r.order_source || "manual",
+          r.trips.map((t) => t.code).join("; "),
+          r.tags.join("; "),
         ]),
       ]),
       {

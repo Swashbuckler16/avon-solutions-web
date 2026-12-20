@@ -100,6 +100,22 @@ export default async function Exceptions({
               <option value="resolved">Resolved</option>
             </select>
           </label>
+          <label>
+            From (UTC)
+            <input
+              type="date"
+              name="from"
+              defaultValue={params.get("from") || ""}
+            />
+          </label>
+          <label>
+            To (UTC)
+            <input
+              type="date"
+              name="to"
+              defaultValue={params.get("to") || ""}
+            />
+          </label>
           <button className="button">Apply filters</button>
           <Link className="text-link" href="/exceptions">
             Reset

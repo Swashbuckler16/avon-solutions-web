@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { can, type User } from "./auth-core.ts";
 import { businessDate, carriers, declaredCurrencies } from "./order-format.ts";
+import { parseIdentifierList } from "./trips.ts";
 
 export class InputError extends Error {
   status: number;
@@ -56,6 +57,7 @@ export type Parcel = {
 };
 export type OrderData = {
   shipping?: ShippingDetails;
+  order_source?: "manual" | "import" | "channel" | "transform";
   reference: string;
   parcel_reference?: string;
   store_name?: string;
@@ -547,8 +549,17 @@ export function validateOrder(
     throw new InputError(
       "Parcel reference accepts letters, digits, _, . and -.",
     );
+  const sourceRaw = text(v.order_source ?? "", "Order source", 20, false);
+  const order_source =
+    sourceRaw === "manual" ||
+    sourceRaw === "import" ||
+    sourceRaw === "channel" ||
+    sourceRaw === "transform"
+      ? sourceRaw
+      : undefined;
   const data: OrderData = {
     ...(shipping ? { shipping } : {}),
+    ...(order_source ? { order_source } : {}),
     ...(store_name ? { store_name } : {}),
     ...(shipmentTypeRaw === "document" ? { shipment_type: "document" } : {}),
     ...(ewaybill_no ? { ewaybill_no } : {}),
@@ -667,9 +678,34 @@ export function saveOrder(
       customerIdForGen
         ? generateUniqueOrderCode(db, customerIdForGen, "reference", "AVN")
         : v.reference;
+    let preservedSource: OrderData["order_source"] | undefined;
+    if (old) {
+      const explicit = (old.details as OrderData)?.order_source;
+      if (
+        explicit === "manual" ||
+        explicit === "import" ||
+        explicit === "channel" ||
+        explicit === "transform"
+      ) {
+        preservedSource = explicit;
+      } else if (
+        db
+          .prepare("SELECT 1 FROM channel_events WHERE order_id=? LIMIT 1")
+          .get(old.id)
+      ) {
+        preservedSource = "channel";
+      } else if (
+        db
+          .prepare("SELECT 1 FROM order_links WHERE target_id=? LIMIT 1")
+          .get(old.id)
+      ) {
+        preservedSource = "transform";
+      }
+    }
     const { data, total } = validateOrder(db, user, {
       ...v,
       reference: autoRef,
+      order_source: v.order_source ?? preservedSource ?? "manual",
     });
     if (
       db
@@ -795,55 +831,365 @@ export function orderEvents(db: DatabaseSync, user: User, id: string) {
     )
     .all(id);
 }
+export type BulkSearchSummary = {
+  mode: "order_ids" | "trip_ids";
+  requested: number;
+  unique_count: number;
+  matched_tokens: string[];
+  unmatched: string[];
+  duplicates: string[];
+  invalid: string[];
+  ambiguous: { token: string; customers: string[]; count: number }[];
+  truncated: boolean;
+};
+
+export type OrderTabCounts = {
+  all: number;
+  new: number;
+  unprocessed: number;
+  shipped: number;
+  cancelled: number;
+  cod: number;
+};
+
+const ORDER_SOURCE_SQL = `CASE
+  WHEN o.synthetic=1 THEN 'sample'
+  WHEN COALESCE(json_extract(o.details,'$.order_source'),'')<>'' THEN json_extract(o.details,'$.order_source')
+  WHEN EXISTS(SELECT 1 FROM channel_events ce WHERE ce.order_id=o.id) THEN 'channel'
+  WHEN EXISTS(SELECT 1 FROM order_links ol WHERE ol.target_id=o.id) THEN 'transform'
+  ELSE 'manual'
+END`;
+
+function likePattern(raw: string) {
+  return "%" + raw.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
+}
+
+function parseClockTime(raw: string, label: string) {
+  const clean = text(raw, label, 5);
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(clean))
+    throw new InputError(`${label} must use HH:mm (24-hour UTC).`);
+  return clean;
+}
+
 export function listOrders(
   db: DatabaseSync,
   user: User,
   params: URLSearchParams,
   exportAll = false,
 ) {
-  const clauses = ["1=1"],
-    values: SQLInputValue[] = [];
+  const baseClauses = ["1=1"];
+  const baseValues: SQLInputValue[] = [];
   if (user.customer_id) {
-    clauses.push("o.customer_id=?");
-    values.push(user.customer_id);
+    baseClauses.push("o.customer_id=?");
+    baseValues.push(user.customer_id);
   }
-  const q = (params.get("q") || "").slice(0, 100);
+  const q = (params.get("q") || "").trim().slice(0, 100);
   if (q) {
-    clauses.push(
+    baseClauses.push(
       "(o.reference LIKE ? ESCAPE '\\' OR o.parcel_reference LIKE ? ESCAPE '\\' OR o.customer LIKE ? ESCAPE '\\' OR o.destination LIKE ? ESCAPE '\\' OR COALESCE(json_extract(o.details,'$.external_awb'),'') LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM shipments sh WHERE sh.order_id=o.id AND sh.awb LIKE ? ESCAPE '\\'))",
     );
-    const match = "%" + q.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
-    values.push(match, match, match, match, match, match);
+    const match = likePattern(q);
+    baseValues.push(match, match, match, match, match, match);
   }
-  for (const [key, column] of [
-    ["status", "o.status"],
-    ["customer", "o.customer_id"],
-    ["warehouse", "o.warehouse_id"],
-    ["payment", "o.payment_mode"],
-  ]) {
-    if (params.get(key)) {
-      clauses.push(`${column}=?`);
-      values.push(params.get(key)!);
-    }
+  const customerFilter = (params.get("customer") || "").trim();
+  if (customerFilter && !user.customer_id) {
+    baseClauses.push("o.customer_id=?");
+    baseValues.push(customerFilter);
   }
-  for (const [key, operator] of [
-    ["from", ">="],
-    ["to", "<="],
-  ]) {
-    if (params.get(key)) {
-      clauses.push(`o.created_date${operator}?`);
-      values.push(date(params.get(key), key));
-    }
+  const warehouseFilter = (params.get("warehouse") || "").trim();
+  if (warehouseFilter) {
+    baseClauses.push("o.warehouse_id=?");
+    baseValues.push(warehouseFilter);
   }
-  if (
-    params.get("from") &&
-    params.get("to") &&
-    params.get("from")! > params.get("to")!
-  )
+  const sourceFilter = (params.get("source") || "").trim().toLowerCase();
+  if (sourceFilter) {
+    if (!["manual", "import", "channel", "transform", "sample"].includes(sourceFilter))
+      throw new InputError("Invalid order source filter.");
+    baseClauses.push(`(${ORDER_SOURCE_SQL})=?`);
+    baseValues.push(sourceFilter);
+  }
+  const countryFilter = (params.get("country") || "").trim().toUpperCase();
+  if (countryFilter) {
+    if (!/^[A-Z]{2}$/.test(countryFilter))
+      throw new InputError("Country filter must be a 2-letter ISO code (e.g. IN).");
+    baseClauses.push("UPPER(COALESCE(json_extract(o.details,'$.shipping.country'),'IN'))=?");
+    baseValues.push(countryFilter);
+  }
+  const destinationFilter = (params.get("destination") || "").trim().slice(0, 80);
+  if (destinationFilter) {
+    baseClauses.push("o.destination LIKE ? ESCAPE '\\'");
+    baseValues.push(likePattern(destinationFilter));
+  }
+  const stateFilter = (params.get("state") || "").trim().slice(0, 80);
+  if (stateFilter) {
+    baseClauses.push("COALESCE(json_extract(o.details,'$.recipient.state'),'') LIKE ? ESCAPE '\\'");
+    baseValues.push(likePattern(stateFilter));
+  }
+  const senderFilter = (params.get("sender") || "").trim().slice(0, 80);
+  if (senderFilter) {
+    baseClauses.push(
+      "(w.name LIKE ? ESCAPE '\\' OR w.code LIKE ? ESCAPE '\\' OR w.city LIKE ? ESCAPE '\\')",
+    );
+    const match = likePattern(senderFilter);
+    baseValues.push(match, match, match);
+  }
+  const receiverFilter = (params.get("receiver") || "").trim().slice(0, 80);
+  if (receiverFilter) {
+    baseClauses.push(
+      "(COALESCE(json_extract(o.details,'$.recipient.name'),'') LIKE ? ESCAPE '\\' OR COALESCE(json_extract(o.details,'$.recipient.phone'),'') LIKE ? ESCAPE '\\' OR COALESCE(json_extract(o.details,'$.recipient.email'),'') LIKE ? ESCAPE '\\')",
+    );
+    const match = likePattern(receiverFilter);
+    baseValues.push(match, match, match);
+  }
+  const skuFilter = (params.get("sku") || "").trim().slice(0, 60);
+  if (skuFilter) {
+    baseClauses.push(
+      "EXISTS(SELECT 1 FROM json_each(COALESCE(json_extract(o.details,'$.items'),'[]')) ji WHERE lower(COALESCE(json_extract(ji.value,'$.sku'),'')) LIKE lower(?) ESCAPE '\\')",
+    );
+    baseValues.push(likePattern(skuFilter));
+  }
+  const storeFilter = (params.get("store") || "").trim().slice(0, 80);
+  if (storeFilter) {
+    baseClauses.push("COALESCE(json_extract(o.details,'$.store_name'),'') LIKE ? ESCAPE '\\'");
+    baseValues.push(likePattern(storeFilter));
+  }
+  const tagFilter = (params.get("tag") || "").trim().slice(0, 32);
+  if (tagFilter) {
+    baseClauses.push(
+      "EXISTS(SELECT 1 FROM order_tags ot WHERE ot.order_id=o.id AND lower(ot.tag)=lower(?))",
+    );
+    baseValues.push(tagFilter);
+  }
+  const tripFilter = (params.get("trip") || "").trim();
+  if (tripFilter) {
+    baseClauses.push(
+      `EXISTS(SELECT 1 FROM trip_orders tm JOIN trips tr ON tr.id=tm.trip_id WHERE tm.order_id=o.id AND tr.id=? ${user.customer_id ? "AND tr.customer_id=?" : ""})`,
+    );
+    baseValues.push(tripFilter);
+    if (user.customer_id) baseValues.push(user.customer_id);
+  }
+
+  const fromDate = params.get("from") ? date(params.get("from"), "from") : "";
+  const toDate = params.get("to") ? date(params.get("to"), "to") : "";
+  const fromTime = params.get("from_time")
+    ? parseClockTime(params.get("from_time")!, "Start time")
+    : "";
+  const toTime = params.get("to_time")
+    ? parseClockTime(params.get("to_time")!, "End time")
+    : "";
+  if (fromTime && !fromDate)
+    throw new InputError("Choose a start date before filtering by start time.");
+  if (toTime && !toDate)
+    throw new InputError("Choose an end date before filtering by end time.");
+  if (fromDate && toDate && fromDate > toDate)
     throw new InputError("Start date must be before end date.");
+  if (fromDate && toDate && fromDate === toDate && fromTime && toTime && fromTime > toTime)
+    throw new InputError("Start time must not follow end time on the same day.");
+
+  const createdMsSql =
+    "COALESCE((SELECT MIN(oe.created_at) FROM order_events oe WHERE oe.order_id=o.id), CAST(strftime('%s', o.created_date || 'T00:00:00Z') AS INTEGER) * 1000)";
+  if (fromDate) {
+    baseClauses.push("o.created_date>=?");
+    baseValues.push(fromDate);
+    if (fromTime) {
+      baseClauses.push(`${createdMsSql}>=?`);
+      baseValues.push(Date.parse(`${fromDate}T${fromTime}:00Z`));
+    }
+  }
+  if (toDate) {
+    baseClauses.push("o.created_date<=?");
+    baseValues.push(toDate);
+    if (toTime) {
+      baseClauses.push(`${createdMsSql}<=?`);
+      baseValues.push(Date.parse(`${toDate}T${toTime}:59.999Z`));
+    }
+  }
+
+  let bulkSummary: BulkSearchSummary | null = null;
+  const rawBulk = (params.get("ids") || "").trim();
+  const bulkModeRaw = (params.get("bulk_mode") || "order_ids").trim();
+  if (bulkModeRaw !== "order_ids" && bulkModeRaw !== "trip_ids")
+    throw new InputError("Bulk search mode must be order_ids or trip_ids.");
+  if (rawBulk) {
+    const parsed = parseIdentifierList(rawBulk, 500);
+    const scopeWhere = user.customer_id
+      ? "AND o.customer_id=?"
+      : customerFilter
+        ? "AND o.customer_id=?"
+        : "";
+    const scopeVal: SQLInputValue[] = user.customer_id
+      ? [user.customer_id]
+      : customerFilter
+        ? [customerFilter]
+        : [];
+    const matchedTokens = new Set<string>();
+    const ambiguousMap = new Map<
+      string,
+      { ids: Set<string>; customers: Set<string> }
+    >();
+
+    if (bulkModeRaw === "order_ids") {
+      if (parsed.unique.length > 0) {
+        const lowerTokens = parsed.unique.map((t) => t.toLowerCase());
+        const placeholders = lowerTokens.map(() => "?").join(",");
+        const found = db
+          .prepare(
+            `SELECT o.id, o.reference, o.parcel_reference, o.customer
+             FROM orders o
+             WHERE (lower(o.reference) IN (${placeholders}) OR lower(o.parcel_reference) IN (${placeholders}))
+             ${scopeWhere}`,
+          )
+          .all(...lowerTokens, ...lowerTokens, ...scopeVal) as {
+          id: string;
+          reference: string;
+          parcel_reference: string;
+          customer: string;
+        }[];
+        const matchedIds: string[] = [];
+        for (const row of found) {
+          matchedIds.push(row.id);
+          const refLow = row.reference.toLowerCase();
+          const prcLow = (row.parcel_reference || "").toLowerCase();
+          for (const tok of parsed.unique) {
+            const tLow = tok.toLowerCase();
+            if (tLow === refLow || (prcLow && tLow === prcLow)) {
+              matchedTokens.add(tok);
+              const entry = ambiguousMap.get(tok) || {
+                ids: new Set<string>(),
+                customers: new Set<string>(),
+              };
+              entry.ids.add(row.id);
+              entry.customers.add(row.customer);
+              ambiguousMap.set(tok, entry);
+            }
+          }
+        }
+        if (matchedIds.length > 0) {
+          const idPlaceholders = matchedIds.map(() => "?").join(",");
+          baseClauses.push(`o.id IN (${idPlaceholders})`);
+          baseValues.push(...matchedIds);
+        } else {
+          baseClauses.push("1=0");
+        }
+      } else {
+        baseClauses.push("1=0");
+      }
+    } else {
+      // trip_ids mode
+      const tripScopeWhere = user.customer_id
+        ? "AND t.customer_id=?"
+        : customerFilter
+          ? "AND t.customer_id=?"
+          : "";
+      if (parsed.unique.length > 0) {
+        const lowerTokens = parsed.unique.map((t) => t.toLowerCase());
+        const placeholders = lowerTokens.map(() => "?").join(",");
+        const foundTrips = db
+          .prepare(
+            `SELECT t.id, t.code, c.name AS customer
+             FROM trips t JOIN customers c ON c.id=t.customer_id
+             WHERE lower(t.code) IN (${placeholders}) ${tripScopeWhere}`,
+          )
+          .all(...lowerTokens, ...scopeVal) as {
+          id: string;
+          code: string;
+          customer: string;
+        }[];
+        const matchedTripIds: string[] = [];
+        for (const row of foundTrips) {
+          matchedTripIds.push(row.id);
+          const codeLow = row.code.toLowerCase();
+          for (const tok of parsed.unique) {
+            if (tok.toLowerCase() === codeLow) {
+              matchedTokens.add(tok);
+              const entry = ambiguousMap.get(tok) || {
+                ids: new Set<string>(),
+                customers: new Set<string>(),
+              };
+              entry.ids.add(row.id);
+              entry.customers.add(row.customer);
+              ambiguousMap.set(tok, entry);
+            }
+          }
+        }
+        if (matchedTripIds.length > 0) {
+          const idPlaceholders = matchedTripIds.map(() => "?").join(",");
+          baseClauses.push(
+            `EXISTS(SELECT 1 FROM trip_orders tm WHERE tm.order_id=o.id AND tm.trip_id IN (${idPlaceholders}))`,
+          );
+          baseValues.push(...matchedTripIds);
+        } else {
+          baseClauses.push("1=0");
+        }
+      } else {
+        baseClauses.push("1=0");
+      }
+    }
+
+    const ambiguous = [...ambiguousMap.entries()]
+      .filter(([, entry]) => entry.ids.size > 1)
+      .map(([token, entry]) => ({
+        token,
+        customers: [...entry.customers].sort(),
+        count: entry.ids.size,
+      }));
+
+    bulkSummary = {
+      mode: bulkModeRaw,
+      requested: parsed.tokens.length,
+      unique_count: parsed.unique.length,
+      matched_tokens: parsed.unique.filter((t) => matchedTokens.has(t)),
+      unmatched: parsed.unique.filter((t) => !matchedTokens.has(t)),
+      duplicates: parsed.duplicates,
+      invalid: parsed.invalid,
+      ambiguous,
+      truncated: parsed.truncated,
+    };
+  }
+
+  const fromJoin =
+    "FROM orders o LEFT JOIN customers c ON c.id=o.customer_id JOIN warehouses w ON w.id=o.warehouse_id";
+  const baseWhere = baseClauses.join(" AND ");
+  const tabRow = db
+    .prepare(
+      `SELECT count(*) AS all_count,
+              sum(CASE WHEN o.status='new' THEN 1 ELSE 0 END) AS new_count,
+              sum(CASE WHEN o.status='unprocessed' THEN 1 ELSE 0 END) AS unprocessed_count,
+              sum(CASE WHEN o.status='shipped' THEN 1 ELSE 0 END) AS shipped_count,
+              sum(CASE WHEN o.status='cancelled' THEN 1 ELSE 0 END) AS cancelled_count,
+              sum(CASE WHEN o.payment_mode='cod' THEN 1 ELSE 0 END) AS cod_count
+       ${fromJoin} WHERE ${baseWhere}`,
+    )
+    .get(...baseValues) as Record<string, number | null>;
+  const tabCounts: OrderTabCounts = {
+    all: Number(tabRow?.all_count || 0),
+    new: Number(tabRow?.new_count || 0),
+    unprocessed: Number(tabRow?.unprocessed_count || 0),
+    shipped: Number(tabRow?.shipped_count || 0),
+    cancelled: Number(tabRow?.cancelled_count || 0),
+    cod: Number(tabRow?.cod_count || 0),
+  };
+
+  const clauses = [...baseClauses];
+  const values = [...baseValues];
+  const statusFilter = (params.get("status") || "").trim();
+  if (statusFilter) {
+    if (!["new", "unprocessed", "shipped", "cancelled"].includes(statusFilter))
+      throw new InputError("Invalid order status filter.");
+    clauses.push("o.status=?");
+    values.push(statusFilter);
+  }
+  const paymentFilter = (params.get("payment") || "").trim();
+  if (paymentFilter) {
+    if (!["prepaid", "cod"].includes(paymentFilter))
+      throw new InputError("Invalid payment mode filter.");
+    clauses.push("o.payment_mode=?");
+    values.push(paymentFilter);
+  }
+
   const where = clauses.join(" AND ");
   const total = Number(
-    db.prepare(`SELECT count(*) n FROM orders o WHERE ${where}`).get(...values)!
+    db.prepare(`SELECT count(*) n ${fromJoin} WHERE ${where}`).get(...values)!
       .n,
   );
   const pageSize = 20;
@@ -864,10 +1210,21 @@ export function listOrders(
     throw new InputError(
       "Narrow your filters to export at most 10,000 orders.",
     );
+
+  const tagStmt = db.prepare(
+    "SELECT tag FROM order_tags WHERE order_id=? ORDER BY lower(tag)",
+  );
+  const tripStmt = db.prepare(
+    `SELECT t.id, t.code, t.name, t.status
+     FROM trip_orders m JOIN trips t ON t.id=m.trip_id
+     WHERE m.order_id=? ${user.customer_id ? "AND t.customer_id=?" : ""}
+     ORDER BY t.updated_at DESC, t.code ASC`,
+  );
+
   const rows = db
     .prepare(
-      `SELECT o.*,c.name merchant,w.name warehouse,s.id shipment_id,COALESCE(s.awb,json_extract(o.details,'$.external_awb')) awb,s.status shipment_status,s.carrier shipment_carrier
-      FROM orders o LEFT JOIN customers c ON c.id=o.customer_id JOIN warehouses w ON w.id=o.warehouse_id
+      `SELECT o.*,c.name merchant,w.name warehouse,s.id shipment_id,COALESCE(s.awb,json_extract(o.details,'$.external_awb')) awb,s.status shipment_status,s.carrier shipment_carrier,(${ORDER_SOURCE_SQL}) AS order_source
+      ${fromJoin}
       LEFT JOIN shipments s ON s.id=(SELECT id FROM shipments WHERE order_id=o.id AND direction='forward' AND status<>'cancelled' ORDER BY created_at DESC,id DESC LIMIT 1)
       WHERE ${where} ORDER BY ${sort} LIMIT ? OFFSET ?`,
     )
@@ -876,7 +1233,24 @@ export function listOrders(
       exportAll ? 10000 : pageSize,
       exportAll ? 0 : (page - 1) * pageSize,
     )
-    .map((r) => ({ ...r, details: JSON.parse(String(r.details)) }));
+    .map((r) => {
+      const id = String(r.id);
+      const tags = tagStmt.all(id).map((t) => String(t.tag));
+      const trips = (
+        user.customer_id ? tripStmt.all(id, user.customer_id) : tripStmt.all(id)
+      ).map((t) => ({
+        id: String(t.id),
+        code: String(t.code),
+        name: String(t.name),
+        status: String(t.status),
+      }));
+      return {
+        ...r,
+        details: JSON.parse(String(r.details)),
+        tags,
+        trips,
+      };
+    });
   return {
     rows: rows as unknown as (Order & {
       warehouse: string;
@@ -885,9 +1259,14 @@ export function listOrders(
       awb: string | null;
       shipment_status: string | null;
       shipment_carrier: string | null;
+      order_source: string;
+      tags: string[];
+      trips: { id: string; code: string; name: string; status: string }[];
     })[],
     total,
     page,
     pages,
+    tabCounts,
+    bulkSummary,
   };
 }

@@ -31,7 +31,7 @@ export default async function ShipmentDetail({
     if (error instanceof InputError && error.status === 404) notFound();
     throw error;
   }
-  const { shipment: s, events, proofs, history } = data,
+  const { shipment: s, events, proofs, history, notes } = data,
     editable = user.role !== "viewer",
     isStaff = !user.customer_id && editable,
     existingReturn =
@@ -277,6 +277,30 @@ export default async function ShipmentDetail({
             {!proofs.length && <p>No delivery proof uploaded.</p>}
             {editable && s.mode === "simulator" && s.status === "delivered" && (
               <ProofUpload shipmentId={s.id} />
+            )}
+          </section>
+          <section className="card op-panel">
+            <h2>Internal shipment notes ({notes.length})</h2>
+            {notes.length === 0 ? (
+              <p className="muted">
+                No internal notes yet. Add notes from the shipment inspector
+                drawer on the Shipments worklist.
+              </p>
+            ) : (
+              <ul className="drawer-notes-list">
+                {notes.map((n) => (
+                  <li key={n.id} className="drawer-note-card">
+                    <p>{n.note}</p>
+                    <small className="muted">
+                      {n.author_name} ({n.author_role}) ·{" "}
+                      {new Date(n.created_at).toLocaleString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                      })}{" "}
+                      IST
+                    </small>
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
         </div>

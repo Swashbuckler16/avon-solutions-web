@@ -349,7 +349,9 @@ export function transformOrder(db: DatabaseSync, user: User, input: unknown) {
         };
     } else throw new InputError("Choose split or merge.");
     for (const output of outputs) validateOrder(db, user, output);
-    const ids = outputs.map((output) => saveOrder(db, user, output));
+    const ids = outputs.map((output) =>
+      saveOrder(db, user, { ...output, order_source: "transform" }),
+    );
     for (const source of sources) {
       changeOrder(
         db,

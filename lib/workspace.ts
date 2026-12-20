@@ -1,6 +1,67 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { User } from "./auth-core.ts";
 import { InputError, record, text, transaction } from "./orders.ts";
+
+export const ORDER_OPTIONAL_COLUMNS = [
+  "parcel_reference",
+  "awb",
+  "customer",
+  "destination",
+  "warehouse",
+  "payment_mode",
+  "amount_paise",
+  "created_date",
+  "source",
+  "trips",
+  "tags",
+] as const;
+
+export const SHIPMENT_OPTIONAL_COLUMNS = [
+  "customer",
+  "carrier",
+  "status",
+  "substatus",
+  "payment_mode",
+  "source",
+  "expected_delivery",
+  "attempts",
+  "label_status",
+  "manifest_status",
+  "tags",
+  "created_date",
+  "charge",
+] as const;
+
+export type TableScreen = "orders" | "shipments";
+
+const ALLOWED_COLUMNS: Record<TableScreen, readonly string[]> = {
+  orders: ORDER_OPTIONAL_COLUMNS,
+  shipments: SHIPMENT_OPTIONAL_COLUMNS,
+};
+
+export function tableColumnPreferences(
+  db: DatabaseSync,
+  user: User,
+  screen: TableScreen,
+): string[] {
+  const row = db
+    .prepare(
+      "SELECT hidden_columns FROM user_table_preferences WHERE user_id=? AND screen=?",
+    )
+    .get(user.id, screen) as { hidden_columns?: string } | undefined;
+  if (!row?.hidden_columns) return [];
+  try {
+    const parsed = JSON.parse(row.hidden_columns);
+    if (!Array.isArray(parsed)) return [];
+    const allowed = new Set(ALLOWED_COLUMNS[screen]);
+    return parsed.filter(
+      (col): col is string => typeof col === "string" && allowed.has(col),
+    );
+  } catch {
+    return [];
+  }
+}
+
 export function workspace(db: DatabaseSync, user: User) {
   return {
     brand: {
@@ -58,6 +119,31 @@ export function saveWorkspace(db: DatabaseSync, user: User, input: unknown) {
       db.prepare(
         "INSERT INTO user_preferences(user_id,theme,density) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET theme=excluded.theme,density=excluded.density,revision=user_preferences.revision+1",
       ).run(user.id, theme, density);
+    } else if (v.kind === "table_columns") {
+      const screenRaw = text(v.screen, "Screen", 20);
+      if (screenRaw !== "orders" && screenRaw !== "shipments")
+        throw new InputError("Choose orders or shipments screen.");
+      const screen: TableScreen = screenRaw;
+      if (!Array.isArray(v.hidden))
+        throw new InputError("Hidden columns must be a list.");
+      const allowed = new Set(ALLOWED_COLUMNS[screen]);
+      const deduped: string[] = [];
+      for (const entry of v.hidden) {
+        if (typeof entry !== "string" || !allowed.has(entry))
+          throw new InputError("Unknown table column.");
+        if (!deduped.includes(entry)) deduped.push(entry);
+      }
+      const visibleCount = ALLOWED_COLUMNS[screen].length - deduped.length;
+      if (visibleCount < 2)
+        throw new InputError("Keep at least two optional columns visible.");
+      db.prepare(
+        "INSERT INTO user_table_preferences(user_id,screen,hidden_columns,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id,screen) DO UPDATE SET hidden_columns=excluded.hidden_columns,updated_at=excluded.updated_at",
+      ).run(user.id, screen, JSON.stringify(deduped), Date.now());
+      return {
+        message: "Column preferences saved.",
+        screen,
+        hidden: deduped,
+      };
     } else throw new InputError("Unknown settings action.");
     db.prepare(
       "INSERT INTO audit_events(user_id,action,created_at) VALUES(?,?,?)",

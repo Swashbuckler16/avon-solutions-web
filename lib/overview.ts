@@ -19,7 +19,7 @@ export function overview(
 ) {
   const prepare = (sql: string) =>
     db.prepare(
-      `WITH orders AS (SELECT * FROM main.orders WHERE customer_id=? OR ? IS NULL), shipments AS (SELECT s.* FROM main.shipments s JOIN orders o ON o.id=s.order_id) ${sql}`,
+      `WITH orders AS (SELECT * FROM main.orders WHERE customer_id=? OR ? IS NULL), shipments AS (SELECT s.* FROM main.shipments s JOIN orders o ON o.id=s.order_id WHERE s.direction='forward') ${sql}`,
     );
   const end = now.toISOString().slice(0, 10);
   const start = new Date(now.getTime() - (days - 1) * 86400000)
@@ -45,7 +45,35 @@ export function overview(
   const shipments = groups.reduce((total, g) => total + g.count, 0);
   const byStatus = (status: string) => groups.find(g => g.status === status)?.count ?? 0;
   const delivered = byStatus("delivered");
+  const inProcess =
+    byStatus("info_received") +
+    byStatus("in_transit") +
+    byStatus("out_for_delivery") +
+    byStatus("exception");
   const attention = byStatus("exception") + byStatus("rto");
+  const exceptionSummary = db
+    .prepare(
+      `SELECT e.kind,
+              count(*) AS total,
+              sum(CASE WHEN e.status<>'resolved' THEN 1 ELSE 0 END) AS active
+       FROM exception_cases e
+       JOIN shipments s ON s.id=e.shipment_id
+       JOIN orders o ON o.id=s.order_id
+       WHERE (o.customer_id=? OR ? IS NULL)
+         AND date(e.created_at/1000,'unixepoch') BETWEEN ? AND ?
+       GROUP BY e.kind`,
+    )
+    .all(customerId, customerId, start, end) as {
+    kind: string;
+    total: number;
+    active: number;
+  }[];
+  const ndrRow = exceptionSummary.find((r) => r.kind === "ndr");
+  const nprRow = exceptionSummary.find((r) => r.kind === "npr");
+  const ndrCases = Number(ndrRow?.total ?? 0);
+  const ndrOpen = Number(ndrRow?.active ?? 0);
+  const nprCases = Number(nprRow?.total ?? 0);
+  const nprOpen = Number(nprRow?.active ?? 0);
   const dates = prepare(
     `SELECT created_date day,count(*) count,sum(CASE WHEN status='delivered' THEN 1 ELSE 0 END) delivered
     FROM shipments WHERE created_date BETWEEN ? AND ? GROUP BY created_date`,
@@ -94,7 +122,12 @@ export function overview(
     orders,
     shipments,
     delivered,
+    inProcess,
     attention,
+    ndrCases,
+    ndrOpen,
+    nprCases,
+    nprOpen,
     groups,
     trend,
     activity,

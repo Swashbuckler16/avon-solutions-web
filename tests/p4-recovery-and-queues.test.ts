@@ -414,7 +414,7 @@ test("P4 synthetic backup/restore drill verifies integrity, totals, paused sched
         .prepare("SELECT version FROM schema_migrations ORDER BY version")
         .all()
         .map((r) => Number(r.version));
-      assert.deepEqual(ledger, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+      assert.deepEqual(ledger, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
       assert.equal(
         restoredA.prepare("PRAGMA integrity_check").get()?.integrity_check,
         "ok",

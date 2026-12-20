@@ -22,6 +22,11 @@ import {
   ArrowLeftRight,
   CornerUpLeft,
   Building2,
+  Zap,
+  Plus,
+  Upload,
+  Truck,
+  ListChecks,
 } from "lucide-react";
 import type { User } from "@/lib/auth-core";
 import type { workspace } from "@/lib/workspace";
@@ -276,10 +281,12 @@ export function Shell({
   );
   const [themeBusy, setThemeBusy] = useState(false);
   const [switchOpen, setSwitchOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
   const [switchTarget, setSwitchTarget] = useState("");
   const [switchReason, setSwitchReason] = useState("");
   const [switchBusy, setSwitchBusy] = useState(false);
   const [switchError, setSwitchError] = useState("");
+  const quickMenuRef = useRef<HTMLDivElement>(null);
   const themeLock = useRef(false);
   const switching = useRef(false);
   const recheckScope = useRef<() => void>(() => {});
@@ -389,7 +396,29 @@ export function Shell({
 
   useEffect(() => {
     setOpenGroup(groupForPath(pathname));
+    setQuickOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!quickOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setQuickOpen(false);
+    };
+    const onPointer = (event: MouseEvent) => {
+      if (
+        quickMenuRef.current &&
+        !quickMenuRef.current.contains(event.target as Node)
+      ) {
+        setQuickOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onPointer);
+    };
+  }, [quickOpen]);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -591,6 +620,169 @@ export function Shell({
             </Suspense>
           </div>
           <div className="topbar-right">
+            <div className="quick-actions-wrap" ref={quickMenuRef}>
+              <button
+                type="button"
+                className="quick-actions-btn"
+                aria-label="Quick Actions"
+                aria-expanded={quickOpen}
+                aria-haspopup="menu"
+                aria-controls="quick-actions-menu"
+                onClick={() => setQuickOpen((open) => !open)}
+              >
+                <Zap size={14} aria-hidden="true" />
+                <span>Quick Actions</span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </button>
+              {quickOpen && (
+                <div
+                  id="quick-actions-menu"
+                  className="quick-actions-menu"
+                  role="menu"
+                  aria-label="Quick operational actions"
+                >
+                  <div className="quick-actions-head">
+                    <strong>
+                      {user.role === "viewer"
+                        ? "Quick queues (read-only)"
+                        : "Quick operational actions"}
+                    </strong>
+                    <small>
+                      {activeCustomerName
+                        ? `Scope: ${activeCustomerName}`
+                        : "Scope: Avon Workspace"}
+                    </small>
+                  </div>
+                  {user.role !== "viewer" ? (
+                    <>
+                      <Link
+                        href="/orders/import"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <Upload size={15} aria-hidden="true" />
+                        <span>
+                          <strong>Upload orders</strong>
+                          <small>Bulk CSV / XLSX import (up to 5,000 rows)</small>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/orders/new"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <Plus size={15} aria-hidden="true" />
+                        <span>
+                          <strong>Create order</strong>
+                          <small>Manual single order entry</small>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/shipments/new"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <Truck size={15} aria-hidden="true" />
+                        <span>
+                          <strong>Create shipment</strong>
+                          <small>Compare local simulator rates & book</small>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/orders?panel=bulk"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <ListChecks size={15} aria-hidden="true" />
+                        <span>
+                          <strong>Bulk search & trips</strong>
+                          <small>Paste Order IDs or manage customer trips</small>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/dispatch#tracking"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <Package size={15} aria-hidden="true" />
+                        <span>
+                          <strong>Update local tracking</strong>
+                          <small>Replay scan CSV · external AWB enroll in Phase 3</small>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/exceptions?queue=ndr"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <ShieldAlert size={15} aria-hidden="true" />
+                        <span>
+                          <strong>Open NDR queue</strong>
+                          <small>Review delivery failure cases</small>
+                        </span>
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      <Link
+                        href="/orders"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <Package size={15} aria-hidden="true" />
+                        <span>
+                          <strong>Orders worklist</strong>
+                          <small>Inspect orders, trips and CSV exports</small>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/shipments"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <Truck size={15} aria-hidden="true" />
+                        <span>
+                          <strong>Shipments worklist</strong>
+                          <small>Inspect AWBs and tracking timelines</small>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/exceptions?queue=ndr"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <ShieldAlert size={15} aria-hidden="true" />
+                        <span>
+                          <strong>NDR queue</strong>
+                          <small>View delivery failure cases (read-only)</small>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/exceptions?queue=npr"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <ShieldAlert size={15} aria-hidden="true" />
+                        <span>
+                          <strong>NPR queue</strong>
+                          <small>View pickup failure cases (read-only)</small>
+                        </span>
+                      </Link>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
             {access.canSwitch && !user.switched && (
               <button
                 type="button"

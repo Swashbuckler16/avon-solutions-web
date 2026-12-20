@@ -1,14 +1,16 @@
 import Link from "next/link";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowRight,
   ArrowUpRight,
   Box,
   CheckCheck,
   ChevronRight,
-  CircleAlert,
+  Clock,
   FlaskConical,
   Search,
+  ShieldAlert,
   Truck,
   Warehouse,
 } from "lucide-react";
@@ -92,18 +94,27 @@ export default async function Dashboard({
           </Link>
         </div>
       </div>
-      <section className="metrics" aria-label="Activity totals">
+      <section className="metrics metrics-six" aria-label="Activity totals">
         <Metric
           label="Total orders"
           value={data.orders}
-          note="Orders in this period"
+          note="Open filtered orders"
           icon={<Box size={20} />}
+          href={`/orders?from=${data.start}&to=${data.end}`}
         />
         <Metric
           label="Total shipments"
           value={data.shipments}
-          note="From saved orders"
+          note="Open period shipments"
           icon={<Truck size={20} />}
+          href={`/shipments?from=${data.start}&to=${data.end}`}
+        />
+        <Metric
+          label="In-process"
+          value={data.inProcess}
+          note="Active transit & pickup"
+          icon={<Clock size={20} />}
+          href={`/shipments?status=in_process&from=${data.start}&to=${data.end}`}
         />
         <Metric
           label="Delivered"
@@ -111,12 +122,29 @@ export default async function Dashboard({
           note={`${rate}% of period shipments`}
           icon={<CheckCheck size={20} />}
           accent
+          href={`/shipments?status=delivered&from=${data.start}&to=${data.end}`}
         />
         <Metric
-          label="Needs attention"
-          value={data.attention}
-          note="Exceptions and returns"
-          icon={<CircleAlert size={20} />}
+          label="NDR cases"
+          value={data.ndrCases}
+          note={
+            data.ndrOpen > 0
+              ? `${data.ndrOpen} open delivery failure${data.ndrOpen === 1 ? "" : "s"}`
+              : "Delivery exceptions in period"
+          }
+          icon={<ShieldAlert size={20} />}
+          href={`/exceptions?queue=ndr&from=${data.start}&to=${data.end}`}
+        />
+        <Metric
+          label="NPR cases"
+          value={data.nprCases}
+          note={
+            data.nprOpen > 0
+              ? `${data.nprOpen} open pickup failure${data.nprOpen === 1 ? "" : "s"}`
+              : "Pickup exceptions in period"
+          }
+          icon={<AlertTriangle size={20} />}
+          href={`/exceptions?queue=npr&from=${data.start}&to=${data.end}`}
         />
       </section>
       <div className="insight-grid">
@@ -225,13 +253,18 @@ export default async function Dashboard({
                 ...(data.groups.some(g => g.status === "cancelled") ? [["cancelled", "Cancelled"]] : []),
               ].map(([status, label]) => (
                 <li key={status}>
-                  <span>
-                    <i className={`segment-${status}`} />
-                    {label}
-                  </span>
-                  <strong>
-                    {data.groups.find((g) => g.status === status)?.count || 0}
-                  </strong>
+                  <Link
+                    href={`/shipments?status=${status}&from=${data.start}&to=${data.end}`}
+                    className="status-breakdown-link"
+                  >
+                    <span>
+                      <i className={`segment-${status}`} />
+                      {label}
+                    </span>
+                    <strong>
+                      {data.groups.find((g) => g.status === status)?.count || 0}
+                    </strong>
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -283,10 +316,12 @@ export default async function Dashboard({
               {data.activity.map((row) => (
                 <tr key={row.id}>
                   <td className="order-reference">
-                    <span className="table-icon">
-                      <Box size={16} />
-                    </span>
-                    {row.reference}
+                    <Link href={`/orders/${row.id}`} className="order-ref-link">
+                      <span className="table-icon">
+                        <Box size={16} />
+                      </span>
+                      {row.reference}
+                    </Link>
                   </td>
                   <td>{row.customer}</td>
                   <td>{row.destination}</td>
