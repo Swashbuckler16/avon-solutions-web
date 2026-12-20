@@ -3,7 +3,11 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { InputError } from "@/lib/orders";
-import { shipmentDetail } from "@/lib/shipping";
+import {
+  activeReturnForShipment,
+  pendingBookingForOrder,
+  shipmentDetail,
+} from "@/lib/shipping";
 import { formatINR, simulationNotice } from "@/lib/shipping-format";
 import { PageHeading, Badge } from "@/components/ui";
 import { ShippingDetailsSummary } from "@/components/shipping-details";
@@ -30,6 +34,12 @@ export default async function ShipmentDetail({
   const { shipment: s, events, proofs, history } = data,
     editable = user.role !== "viewer",
     isStaff = !user.customer_id && editable,
+    existingReturn =
+      s.direction === "forward" ? activeReturnForShipment(db, user, s.id) : null,
+    pendingReturn =
+      s.direction === "forward" && s.status === "delivered" && !existingReturn
+        ? pendingBookingForOrder(db, user, s.order_id)
+        : null,
     openCases = db
       .prepare(
         "SELECT id, kind, status, reason, follow_up_date FROM exception_cases WHERE shipment_id=? ORDER BY status='resolved',created_at DESC,id DESC LIMIT 5",
@@ -163,10 +173,39 @@ export default async function ShipmentDetail({
                 </ul>
               </>
             )}
+            {s.mode === "simulator" &&
+              s.direction === "forward" &&
+              existingReturn && (
+                <div className="op-actions">
+                  <Link
+                    className="button button-secondary"
+                    href={"/shipments/" + existingReturn.id}
+                  >
+                    View existing return ({existingReturn.awb || existingReturn.status})
+                  </Link>
+                </div>
+              )}
             {editable &&
               s.mode === "simulator" &&
               s.direction === "forward" &&
-              s.status === "delivered" && (
+              s.status === "delivered" &&
+              !existingReturn &&
+              pendingReturn && (
+                <div className="op-actions">
+                  <Link
+                    className="button button-secondary"
+                    href={"/returns/new?shipment=" + s.id}
+                  >
+                    Reconcile pending return ({pendingReturn.booking_ref})
+                  </Link>
+                </div>
+              )}
+            {editable &&
+              s.mode === "simulator" &&
+              s.direction === "forward" &&
+              s.status === "delivered" &&
+              !existingReturn &&
+              !pendingReturn && (
                 <Link className="button" href={"/returns/new?shipment=" + s.id}>
                   Create full return
                 </Link>

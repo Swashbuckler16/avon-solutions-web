@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { customers, warehouses, type Order } from "@/lib/orders";
 import { profiles, type DispatchProfile } from "@/lib/rate-cards";
+import { duplicatedOrderIdentifiers } from "@/lib/dispatch";
 import { PageHeading } from "@/components/ui";
 import {
   OperationForm,
@@ -70,6 +71,9 @@ export default async function Dispatch({
     next.set("page", String(p));
     return "/dispatch?" + next.toString();
   };
+  const reviewPage = Math.max(1, Math.min(1_000_000, Math.floor(Number(params.reviewPage)) || 1));
+  const duplicates = duplicatedOrderIdentifiers(db, user, customer, reviewPage);
+  const reviewLink = (page: number) => pageLink(safePage) + "&reviewPage=" + page + "#duplicate-review";
   const startIndex = totalOrders ? (safePage - 1) * pageSize + 1 : 0;
   const endIndex = totalOrders
     ? Math.min(safePage * pageSize, totalOrders)
@@ -274,6 +278,25 @@ export default async function Dispatch({
         prevHref={safePage > 1 ? pageLink(safePage - 1) : undefined}
         nextHref={safePage < totalPages ? pageLink(safePage + 1) : undefined}
       />
+      {(duplicates.length > 0 || reviewPage > 1) && (
+        <section id="duplicate-review" className="card op-panel" aria-label="Duplicate transport identifiers">
+          <h2>Duplicate transport identifiers</h2>
+          <p>Read-only review for {scopeLabel}, including cancelled orders. No records are changed automatically.</p>
+          <ul>
+            {duplicates.slice(0, 25).map((row) => (
+              <li key={String(row.field) + ":" + row.id}>
+                {row.field === "external_awb" ? "Pre-assigned AWB" : "E-waybill"}{" "}
+                <code>{String(row.value)}</code> ({String(row.copies)} orders){" "}
+                <Link className="text-link" href={`/orders/${row.id}`}>{String(row.reference)}</Link> ({String(row.status)})
+              </li>
+            ))}
+          </ul>
+          <nav className="pagination" aria-label="Duplicate identifiers pagination">
+            {reviewPage > 1 && <Link href={reviewLink(reviewPage - 1)}>Previous</Link>}
+            {duplicates.length > 25 && <Link href={reviewLink(reviewPage + 1)}>Next</Link>}
+          </nav>
+        </section>
+      )}
       {(["rate", "packing"] as const).map((kind) => (
         <section className="card op-panel" key={kind}>
           <h2>

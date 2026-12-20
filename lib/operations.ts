@@ -407,7 +407,17 @@ export function applyRule(
           r.config.payment === data.payment_mode) &&
         grams <= r.config.max_kg * 1000,
     );
-    if (!match) return { message: "No active rule matches this order." };
+    if (!match) {
+      if (commit)
+        throw new InputError(
+          "No active rule matches this order. Preview again before applying.",
+          409,
+        );
+      return {
+        matched: false,
+        message: "No active rule matches this order.",
+      };
+    }
     const c = match.config,
       next: OrderData = {
         ...data,
@@ -423,19 +433,55 @@ export function applyRule(
           : data.packages,
       };
     validateOrder(db, user, next);
+    const pickup = db
+      .prepare("SELECT id,name,revision FROM warehouses WHERE id=?")
+      .get(next.warehouse_id)!;
+    const token = createHash("sha256")
+      .update(
+        JSON.stringify({
+          order_id: id,
+          order_revision: order.revision,
+          rule_id: String(match.id),
+          rule_revision: Number(match.revision),
+          pickup_id: String(pickup.id),
+          pickup_revision: Number(pickup.revision),
+          carrier: c.carrier,
+          packages: next.packages,
+        }),
+      )
+      .digest("hex");
     if (commit) {
+      if (typeof v.token !== "string" || !v.token)
+        throw new InputError(
+          "Preview the matching rule before applying it to this order.",
+          409,
+        );
+      if (v.token !== token)
+        throw new InputError(
+          "Matching rule, pickup location, or order changed since preview. Preview again before applying.",
+          409,
+        );
       saveOrder(db, user, { ...next, revision: order.revision }, id);
       db.prepare(
         "INSERT INTO order_events(order_id,user_id,action,note,created_at) VALUES (?,?,'rule_applied',?,?)",
       ).run(id, user.id, String(match.name), Date.now());
     }
-    const pickup = db
-      .prepare("SELECT name FROM warehouses WHERE id=?")
-      .get(next.warehouse_id)!;
     return {
+      matched: true,
+      token,
       message: `${commit ? "Applied" : "Preview"}: ${match.name}. Carrier preference ${c.carrier}; pickup ${pickup.name}; ${c.length ? "package dimensions replaced" : "package dimensions preserved"}. No booking created.`,
-      rule_id: match.id,
+      rule_id: String(match.id),
+      rule_name: String(match.name),
+      rule_revision: Number(match.revision),
       order_id: id,
+      order_revision: order.revision,
+      pickup_id: String(pickup.id),
+      pickup_name: String(pickup.name),
+      pickup_revision: Number(pickup.revision),
+      carrier: c.carrier,
+      dimensions: c.length
+        ? `${c.length} × ${c.width} × ${c.height} cm`
+        : "Preserved",
       packages: next.packages,
     };
   });

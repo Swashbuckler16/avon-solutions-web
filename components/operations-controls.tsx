@@ -276,3 +276,133 @@ export function ExceptionQueue({
     </>
   );
 }
+
+type RulePreviewResult = {
+  matched?: boolean;
+  token?: string;
+  message: string;
+  rule_id?: string;
+  rule_name?: string;
+  rule_revision?: number;
+  order_revision?: number;
+  pickup_name?: string;
+  carrier?: string;
+  dimensions?: string;
+};
+
+export function RuleApplyControl({
+  orderId,
+  revision,
+  reference,
+  customer,
+  parcelReference,
+  destination,
+}: {
+  orderId: string;
+  revision: number;
+  reference: string;
+  customer: string;
+  parcelReference: string;
+  destination: string;
+}) {
+  const router = useRouter(),
+    lock = useRef(false),
+    [busy, setBusy] = useState(false),
+    [preview, setPreview] = useState<RulePreviewResult | null>(null),
+    [message, setMessage] = useState(""),
+    [error, setError] = useState("");
+
+  async function runPreview() {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await operation<RulePreviewResult>("rule_preview", {
+        order_id: orderId,
+        revision,
+      });
+      setPreview(res.matched && res.token ? res : null);
+      setMessage(res.message);
+    } catch (e) {
+      setPreview(null);
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }
+
+  async function runApply() {
+    if (lock.current || !preview?.token) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await operation<RulePreviewResult>("rule_apply", {
+        order_id: orderId,
+        revision,
+        token: preview.token,
+      });
+      setPreview(null);
+      setMessage(res.message);
+      router.refresh();
+    } catch (e) {
+      // Clear stale confirmation on any conflict so operator must review a fresh preview.
+      setPreview(null);
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }
+
+  return (
+    <div className="op-panel">
+      <p className="field-help">
+        Target: <strong>{reference}</strong> · {customer}
+        {parcelReference ? ` · Parcel ${parcelReference}` : ""} · {destination}
+      </p>
+      <div className="op-actions">
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={busy}
+          onClick={() => void runPreview()}
+        >
+          {busy ? "Checking…" : "Preview matching rule"}
+        </button>
+        {preview?.token && (
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={() => void runApply()}
+          >
+            {busy ? "Applying…" : `Apply ${preview.rule_name} (${preview.carrier})`}
+          </button>
+        )}
+      </div>
+      {preview?.token && (
+        <div className="notice" role="status">
+          <strong>
+            Reviewed match: {preview.rule_name} (rev {preview.rule_revision})
+          </strong>{" "}
+          · Carrier: {preview.carrier} · Pickup: {preview.pickup_name} ·
+          Dimensions: {preview.dimensions}
+        </div>
+      )}
+      {message && !preview?.token && (
+        <p role="status" className="op-message">
+          {message}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="export-error">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -502,6 +502,7 @@ export function generateWaybill(
   user: User,
   input: unknown,
   now = Date.now(),
+  provider?: OfflineProvider,
 ) {
   writable(user);
   const v = record(input);
@@ -535,25 +536,53 @@ export function generateWaybill(
       message: "Existing simulated waybill ready.",
     };
   }
-  const quoted = quoteShipment(db, user, { order_id: orderId }, now);
-  const available = quoted.quotes.filter((q) => q.available && q.id);
-  if (!available.length)
+  const pending = pendingBookingForOrder(db, user, orderId);
+  if (pending)
     throw new InputError(
-      "No simulated service is available for this order's route or weight.",
+      `Booking ${pending.booking_ref} is pending confirmation. Refresh booking status before generating a waybill.`,
       409,
     );
-  const preferredCarrier = quoted.snapshot.order.carrier;
-  const chosen =
-    available.find((q) => q.carrier === preferredCarrier) ||
-    [...available].sort(
-      (a, b) =>
-        a.price_paise - b.price_paise || a.carrier.localeCompare(b.carrier),
-    )[0];
+
+  const prior = db.prepare(
+    "SELECT * FROM booking_attempts WHERE user_id=? AND request_key=?",
+  ).get(user.id, key) as Attempt | undefined;
+  let quoteId: string;
+  if (prior) {
+    if (prior.order_id !== orderId || prior.outcome !== "retryable")
+      throw new InputError("Request key was already used for a different booking.", 409);
+    const quote = loadQuote(db, prior.quote_id);
+    const pickup = db.prepare("SELECT active, revision FROM warehouses WHERE id=?").get(order.warehouse_id);
+    if (quote.expires_at <= now || order.revision !== quote.order_revision ||
+        !pickup?.active || pickup.revision !== quote.warehouse_revision)
+      throw new InputError(
+        "The estimate expired or the order changed. Review a fresh estimate before booking.",
+        409,
+      );
+    quoteId = prior.quote_id;
+  } else {
+    const quoted = quoteShipment(db, user, { order_id: orderId }, now);
+    const available = quoted.quotes.filter((q) => q.available && q.id);
+    if (!available.length)
+      throw new InputError(
+        "No simulated service is available for this order's route or weight.",
+        409,
+      );
+    const preferredCarrier = quoted.snapshot.order.carrier;
+    const chosen =
+      available.find((q) => q.carrier === preferredCarrier) ||
+      [...available].sort(
+        (a, b) =>
+          a.price_paise - b.price_paise || a.carrier.localeCompare(b.carrier),
+      )[0];
+    quoteId = chosen.id!;
+  }
+
   const booked = bookShipment(
     db,
     user,
-    { quote_id: chosen.id, request_key: key, scenario: "success" },
+    { quote_id: quoteId, request_key: key, scenario: prior?.scenario ?? "success" },
     now,
+    provider,
   );
   if (!booked.id) throw new InputError(booked.message, 409);
   const created = getShipment(db, user, booked.id!);
@@ -615,6 +644,98 @@ export function cancelShipment(db: DatabaseSync, user: User, input: unknown) {
     };
   });
 }
+export function parseTrackingTimestamp(
+  value: unknown,
+  requireOffset = false,
+): number {
+  const raw = text(value, "Event time", 40);
+  const match =
+    /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:(Z)|([+-])(\d{2}):(\d{2}))?$/i.exec(
+      raw,
+    );
+  if (!match) {
+    throw new InputError(
+      requireOffset
+        ? "Tracking timestamp needs a valid ISO date/time with Z or an explicit offset."
+        : "Event time must be a valid ISO date/time.",
+    );
+  }
+  const [
+    ,
+    datePart,
+    hh,
+    mm,
+    ss = "00",
+    frac = "",
+    zulu,
+    sign,
+    offH,
+    offM,
+  ] = match;
+  if (requireOffset && !zulu && !sign) {
+    throw new InputError(
+      "Tracking timestamp needs an ISO date/time with Z or an explicit offset.",
+    );
+  }
+  // Strictly verify calendar date in the supplied date component before UTC conversion.
+  date(datePart, "Event date");
+  const [year, month, day] = datePart.split("-").map(Number);
+  const hour = Number(hh),
+    minute = Number(mm),
+    second = Number(ss),
+    ms = frac ? Number(frac.slice(0, 3).padEnd(3, "0")) : 0;
+  if (hour > 23 || minute > 59 || second > 59) {
+    throw new InputError("Event time must contain a valid clock value.");
+  }
+  if (zulu || sign) {
+    let offsetMinutes = 0;
+    if (sign) {
+      const oh = Number(offH),
+        om = Number(offM);
+      if (oh > 23 || om > 59)
+        throw new InputError("Event time offset must be within ±23:59.");
+      offsetMinutes = (sign === "+" ? 1 : -1) * (oh * 60 + om);
+    }
+    return (
+      Date.UTC(year, month - 1, day, hour, minute, second, ms) -
+      offsetMinutes * 60_000
+    );
+  }
+  const local = new Date(year, month - 1, day, hour, minute, second, ms);
+  if (
+    !Number.isFinite(local.getTime()) ||
+    local.getFullYear() !== year ||
+    local.getMonth() !== month - 1 ||
+    local.getDate() !== day
+  ) {
+    throw new InputError("Event time must be a real calendar date and time.");
+  }
+  return local.getTime();
+}
+
+export function activeReturnForShipment(
+  db: DatabaseSync,
+  user: User,
+  parentId: string,
+) {
+  const row = db
+    .prepare(
+      `SELECT r.id, r.awb, r.status, r.qa_status
+       FROM shipments r JOIN orders o ON o.id=r.order_id
+       WHERE r.parent_id=? AND r.status<>'cancelled' AND (? IS NULL OR o.customer_id=?)
+       ORDER BY r.created_at DESC, r.id DESC LIMIT 1`,
+    )
+    .get(parentId, user.customer_id ?? null, user.customer_id ?? null);
+  return row
+    ? {
+        id: String(row.id),
+        awb: row.awb ? String(row.awb) : null,
+        status: String(row.status),
+        qa_status: String(row.qa_status),
+      }
+    : null;
+}
+
 export function replayTracking(
   db: DatabaseSync,
   user: User,
@@ -630,7 +751,7 @@ export function replayTracking(
     note = multilineText(v.note ?? "", "Note", 250, false);
   if (!(trackingStatuses as readonly string[]).includes(status))
     throw new InputError("Unknown tracking status.");
-  const occurred = Date.parse(text(v.occurred_at, "Event time", 40));
+  const occurred = parseTrackingTimestamp(v.occurred_at, false);
   if (!Number.isFinite(occurred) || occurred > now + 300000)
     throw new InputError(
       "Event time must be valid and no more than five minutes in the future.",
@@ -892,14 +1013,113 @@ export function shipmentDetail(db: DatabaseSync, user: User, id: string) {
     .all(id);
   return { shipment, events, proofs, history };
 }
+export function expiredUnusedQuotesReport(
+  db: DatabaseSync,
+  options?: { now?: number; graceMs?: number },
+) {
+  const now = options?.now ?? Date.now();
+  const graceMs = Math.max(0, Math.floor(options?.graceMs ?? 0));
+  const cutoff = now - graceMs;
+  const row = db
+    .prepare(
+      `SELECT count(*) AS count,
+              MIN(q.expires_at) AS oldest_expires_at,
+              COALESCE(SUM(length(q.snapshot)), 0) AS snapshot_chars
+       FROM shipping_quotes q
+       WHERE q.expires_at <= ?
+         AND q.id NOT IN (SELECT quote_id FROM booking_attempts)`,
+    )
+    .get(cutoff) as {
+    count: number;
+    oldest_expires_at: number | null;
+    snapshot_chars: number;
+  };
+  const oldest = row.oldest_expires_at != null ? Number(row.oldest_expires_at) : null;
+  return {
+    expired_unreferenced_count: Number(row.count),
+    oldest_expires_at: oldest,
+    oldest_age_ms: oldest != null ? Math.max(0, now - oldest) : 0,
+    snapshot_chars: Number(row.snapshot_chars),
+    cutoff,
+    deletion_enabled: false as const,
+  };
+}
+
+// Bounded quote maintenance defaults to dry-run. Production deletion remains
+// disabled until Avon approves a retention grace period.
+export function pruneExpiredUnusedQuotes(
+  db: DatabaseSync,
+  options?: { now?: number; graceMs?: number; limit?: number; dryRun?: boolean },
+) {
+  const now = options?.now ?? Date.now();
+  const graceMs = Math.max(0, Math.floor(options?.graceMs ?? 24 * 3600_000));
+  const limit = Math.max(1, Math.min(5000, Math.floor(options?.limit ?? 500)));
+  const dryRun = options?.dryRun !== false;
+  // Only exercise deletion in disposable in-memory rehearsals until retention is approved.
+  if (!dryRun && db.location() !== null)
+    throw new InputError("Quote deletion is disabled for persistent databases.", 403);
+  const cutoff = now - graceMs;
+  const selectCandidates = () =>
+    db
+      .prepare(
+        `SELECT q.id FROM shipping_quotes q
+         WHERE q.expires_at <= ?
+           AND q.id NOT IN (SELECT quote_id FROM booking_attempts)
+         ORDER BY q.expires_at ASC, q.id ASC
+         LIMIT ?`,
+      )
+      .all(cutoff, limit)
+      .map((r) => String(r.id));
+
+  if (dryRun) {
+    const report = expiredUnusedQuotesReport(db, { now, graceMs });
+    return {
+      dry_run: true,
+      eligible_count: report.expired_unreferenced_count,
+      batch_count: selectCandidates().length,
+      deleted_count: 0,
+      remaining_count: report.expired_unreferenced_count,
+    };
+  }
+  return transaction(db, () => {
+    const before = expiredUnusedQuotesReport(db, { now, graceMs }).expired_unreferenced_count;
+    const ids = selectCandidates();
+    // Recheck expiry and absence of ANY referencing booking attempt inside the write transaction.
+    const del = db.prepare(
+      `DELETE FROM shipping_quotes
+       WHERE id = ?
+         AND expires_at <= ?
+         AND NOT EXISTS (SELECT 1 FROM booking_attempts b WHERE b.quote_id = shipping_quotes.id)`,
+    );
+    let deleted = 0;
+    for (const id of ids) {
+      deleted += Number(del.run(id, cutoff).changes);
+    }
+    const remaining = expiredUnusedQuotesReport(db, { now, graceMs }).expired_unreferenced_count;
+    return {
+      dry_run: false,
+      eligible_count: before,
+      batch_count: ids.length,
+      deleted_count: deleted,
+      remaining_count: remaining,
+    };
+  });
+}
+
 export function listShipments(
   db: DatabaseSync,
   user: User,
   params: URLSearchParams,
   direction = "forward",
+  options?: { eligibleForReturn?: boolean },
 ) {
   const where = ["s.direction=?"],
     values: SQLInputValue[] = [direction];
+  if (options?.eligibleForReturn) {
+    where.push(
+      "s.mode='simulator' AND s.status='delivered' AND NOT EXISTS (SELECT 1 FROM shipments r WHERE r.parent_id=s.id AND r.status<>'cancelled')",
+    );
+  }
   if (user.customer_id) {
     where.push("o.customer_id=?");
     values.push(user.customer_id);

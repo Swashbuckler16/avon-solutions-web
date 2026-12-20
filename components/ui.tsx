@@ -1,4 +1,4 @@
-import { ArrowUpRight, PackageCheck } from "lucide-react";
+import { PackageCheck } from "lucide-react";
 
 export function Brand({ light = false }: { light?: boolean }) {
   return (
@@ -8,7 +8,7 @@ export function Brand({ light = false }: { light?: boolean }) {
       </span>
       <span>
         avon<span className="brand-dot">.</span>
-        <small>SOLUTIONS & LOGISTICS</small>
+        <small>Solutions & Logistics</small>
       </span>
     </div>
   );
@@ -36,7 +36,7 @@ export function PageHeading({
   return (
     <div className="page-heading">
       <div>
-        <p className="eyebrow">{eyebrow}</p>
+        <p className="sr-only">{eyebrow}</p>
         <h1>{title}</h1>
         <p className="muted">{description}</p>
       </div>
@@ -64,10 +64,7 @@ export function Metric({
         <span className="metric-icon">{icon}</span>
       </div>
       <strong>{value}</strong>
-      <div className="metric-note">
-        <ArrowUpRight size={14} />
-        {note}
-      </div>
+      <div className="metric-note">{note}</div>
     </article>
   );
 }

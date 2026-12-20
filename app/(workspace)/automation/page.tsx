@@ -1,4 +1,5 @@
 import { customerLabel } from "@/lib/order-format";
+import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { customers, warehouses } from "@/lib/orders";
@@ -7,6 +8,7 @@ import { simulatorCarriers } from "@/lib/shipping-format";
 import { PageHeading } from "@/components/ui";
 import {
   OperationForm,
+  RuleApplyControl,
   type FormField,
 } from "@/components/operations-controls";
 export default async function Automation() {
@@ -18,9 +20,31 @@ export default async function Automation() {
     ws = warehouses(db, user).filter((w) => w.active);
   const orders = db
     .prepare(
-      `SELECT id,reference,revision FROM orders WHERE status IN ('new','unprocessed') ${user.customer_id ? "AND customer_id=?" : ""} ORDER BY creation_seq DESC LIMIT 100`,
+      `SELECT o.id, o.customer_id, o.reference, o.parcel_reference, o.destination, o.revision, o.customer,
+              c.name AS customer_name, c.email AS customer_email
+       FROM orders o
+       LEFT JOIN customers c ON c.id = o.customer_id
+       WHERE o.status IN ('new','unprocessed') ${user.customer_id ? "AND o.customer_id=?" : ""}
+       ORDER BY o.creation_seq DESC LIMIT 100`,
     )
-    .all(...(user.customer_id ? [user.customer_id] : []));
+    .all(...(user.customer_id ? [user.customer_id] : []))
+    .map((o) => {
+      const custText = o.customer_name
+        ? customerLabel({
+            id: String(o.customer_id || o.id),
+            name: String(o.customer_name),
+            email: String(o.customer_email || ""),
+          })
+        : String(o.customer || "");
+      return {
+        id: String(o.id),
+        reference: String(o.reference),
+        parcel_reference: String(o.parcel_reference || ""),
+        destination: String(o.destination || ""),
+        revision: Number(o.revision),
+        customerLabel: custText,
+      };
+    });
   const fields = (r?: (typeof list)[number]): FormField[] => [
     { name: "name", label: "Rule name", value: r ? String(r.name) : "" },
     {
@@ -135,27 +159,37 @@ export default async function Automation() {
       <section className="card op-panel">
         <h2>Preview and apply to an order</h2>
         <p>
-          Most recent 100 eligible orders. Shipment creation still requires your
-          confirmation.
+          Most recent 100 eligible orders. Preview the winning rule before
+          applying. Shipment creation still requires your confirmation.
         </p>
-        {user.role !== "viewer" &&
-          orders.map((o) => (
-            <details key={String(o.id)}>
-              <summary>{String(o.reference)}</summary>
-              <OperationForm
-                action="rule_preview"
-                title="Preview matching rule"
-                data={{ order_id: o.id, revision: o.revision }}
-                button="Preview rule"
+        {!orders.length && <p className="muted">No eligible orders available.</p>}
+        {orders.map((o) => (
+          <details key={o.id}>
+            <summary>
+              {o.reference} · {o.customerLabel}
+              {o.parcel_reference ? ` · ${o.parcel_reference}` : ` · ${o.id.slice(0, 8)}`} ·{" "}
+              {o.destination}
+            </summary>
+            <p>
+              <Link className="text-link" href={`/orders/${o.id}`}>
+                Open order {o.reference} ({o.customerLabel}) →
+              </Link>
+            </p>
+            {user.role !== "viewer" ? (
+              <RuleApplyControl
+                key={`${o.id}:${o.revision}`}
+                orderId={o.id}
+                revision={o.revision}
+                reference={o.reference}
+                customer={o.customerLabel}
+                parcelReference={o.parcel_reference}
+                destination={o.destination}
               />
-              <OperationForm
-                action="rule_apply"
-                title="Apply current matching rule"
-                data={{ order_id: o.id, revision: o.revision }}
-                button="Apply rule to order"
-              />
-            </details>
-          ))}
+            ) : (
+              <p className="muted">Read-only access. Rules cannot be applied.</p>
+            )}
+          </details>
+        ))}
       </section>
     </>
   );

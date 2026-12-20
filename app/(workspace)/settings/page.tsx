@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db";
 import { PageHeading } from "@/components/ui";
 import { workspace } from "@/lib/workspace";
 import { carrierSummary } from "@/lib/carriers";
+import { expiredUnusedQuotesReport } from "@/lib/shipping";
 import { WorkspaceSettings } from "@/components/workspace-settings";
 import { AccessManager } from "@/components/access-manager";
 
@@ -29,6 +30,10 @@ export default async function Settings({
   const carriers = carrierSummary(db, user);
   const users = accountDirectory(db, user);
   const access = users ? workspaceAccess(db, user) : null;
+  const quoteDiag =
+    !user.customer_id && user.role === "admin"
+      ? expiredUnusedQuotesReport(db)
+      : null;
   return (
     <>
       <PageHeading
@@ -127,6 +132,20 @@ export default async function Settings({
               <dt>Current release</dt>
               <dd>Stage 7 · Local working model</dd>
             </div>
+            {quoteDiag && (
+              <div>
+                <dt>Expired unused quotes</dt>
+                <dd>
+                  {quoteDiag.expired_unreferenced_count} unreferenced expired
+                  snapshot{quoteDiag.expired_unreferenced_count === 1 ? "" : "s"}
+                  {quoteDiag.oldest_expires_at
+                    ? ` (oldest expired ${Math.floor(quoteDiag.oldest_age_ms / 3600_000)}h ago)`
+                    : ""}{" "}
+                  · Read-only diagnostic (cleanup disabled pending retention
+                  policy)
+                </dd>
+              </div>
+            )}
           </dl>
           <div className="notice">
             <ShieldCheck size={20} />

@@ -373,25 +373,36 @@ export function DispatchWorkbench({
                   value={boxB}
                   onChange={setBoxB}
                 />
-                {data.shipping && data.shipping.country !== "IN" && (
-                  <div className="op-grid">
-                    <Field
-                      label={`First declared value (${data.shipping.currency})`}
-                      value={declaredA}
-                      onChange={setDeclaredA}
-                      type="number"
-                      min={0.01}
-                      step="0.01"
-                    />
-                    <Field
-                      label={`Second declared value (${data.shipping.currency})`}
-                      value={declaredB}
-                      onChange={setDeclaredB}
-                      type="number"
-                      min={0.01}
-                      step="0.01"
-                    />
-                  </div>
+                {data.shipping &&
+                  (data.shipping.country !== "IN" ||
+                    Number(data.shipping.declared_value || 0) > 0) && (
+                    <div className="op-grid">
+                      <Field
+                        label={`First declared value (${data.shipping.currency || "INR"})`}
+                        value={declaredA}
+                        onChange={setDeclaredA}
+                        type="number"
+                        min={data.shipping.country === "IN" ? 0 : 0.01}
+                        step="0.01"
+                      />
+                      <Field
+                        label={`Second declared value (${data.shipping.currency || "INR"})`}
+                        value={declaredB}
+                        onChange={setDeclaredB}
+                        type="number"
+                        min={data.shipping.country === "IN" ? 0 : 0.01}
+                        step="0.01"
+                      />
+                    </div>
+                  )}
+                {(data.external_awb ||
+                  data.ewaybill_no ||
+                  data.ewaybill_date) && (
+                  <p className="notice">
+                    Pre-assigned AWB and e-waybill fields stay on the cancelled
+                    source and are cleared on both replacements so they can be
+                    reassigned individually.
+                  </p>
                 )}
                 <button className="button">
                   Create two replacements and cancel source
@@ -403,9 +414,11 @@ export function DispatchWorkbench({
             <summary>Merge for combined shipment preparation</summary>
             <p>
               Select 2–20 orders with the same customer, pickup, recipient,
-              payment, invoice and shipping details. Items and boxes are
-              retained; declared values are added. Sources are retained as
-              cancelled. Review packing on the merged order before booking.
+              payment, invoice, shipment type, carrier preference, store,
+              transport documents and shipping details. Items and boxes are
+              retained; declared values are added. Pre-assigned AWB/e-waybill
+              identifiers are cleared on the merged order and kept on cancelled
+              sources. Review packing on the merged order before booking.
             </p>
             <form
               onSubmit={(e) => {

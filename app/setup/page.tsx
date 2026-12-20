@@ -1,3 +1,4 @@
+import { FreightScene } from "@/components/freight-scene";
 import { redirect } from "next/navigation";
 import { ShieldCheck, KeyRound, Lock } from "lucide-react";
 import { currentUser } from "@/lib/auth";
@@ -17,9 +18,9 @@ export default async function AccountSetupPage() {
   }
 
   return (
-    <main className="login-page">
+    <main className="login-page setup-page">
       <section className="login-story">
-        <Brand light />
+        <Brand />
         <div className="login-story-body">
           <span className="login-kicker">ACCOUNT SETUP & RECOVERY</span>
           <h1>
@@ -50,6 +51,7 @@ export default async function AccountSetupPage() {
             <span>Sign in</span>
           </div>
         </div>
+        <FreightScene />
         <div className="login-story-footer">
           PURPOSE-BUILT FOR AVON <span>LOCAL TEST DELIVERY</span>
         </div>
@@ -57,7 +59,7 @@ export default async function AccountSetupPage() {
       <section className="login-form-side">
         <div className="login-environment">
           <span className="live-dot" />{" "}
-          {local ? "LOCAL WORKSPACE · NO EMAIL SENT" : "RELEASE MODE"}
+          {local ? "Local workspace · NO EMAIL SENT" : "RELEASE MODE"}
         </div>
         <div className="login-form-wrap">
           <span className="eyebrow">INVITATION & RECOVERY</span>

@@ -27,6 +27,10 @@ import {
   cancelShipment,
   getShipment,
   replayTracking,
+  parseTrackingTimestamp,
+  activeReturnForShipment,
+  expiredUnusedQuotesReport,
+  pruneExpiredUnusedQuotes,
   reviewReturn,
   uploadProof,
   getProof,
@@ -778,4 +782,194 @@ test("P3 local crash before acceptance allows a fenced retry only after lookup",
     assert.equal(first.booking_ref, result.booking_ref);
     assert.equal(x.db.prepare("SELECT attempts FROM booking_attempts").get()!.attempts, 2);
   } finally { x.db.close(); }
+});
+
+test("H03 strict tracking timestamp validation rejects impossible calendar dates and invalid clocks while allowing valid leap and offset-crossing dates", () => {
+  const x = setup();
+  try {
+    const bookedAt = Date.parse("2024-02-20T10:00:00Z");
+    const evalNow = Date.parse("2026-05-01T12:00:00Z");
+    const q = quoteShipment(x.db, x.user, { order_id: x.order }, bookedAt).quotes[0];
+    const shipId = bookShipment(x.db, x.user, { quote_id: q.id, request_key: "h03-strict-ts" }, bookedAt).id!;
+
+    for (const bad of [
+      "2026-02-30T10:00:00Z",
+      "2025-02-29T10:00:00Z",
+      "2026-04-31T10:00:00Z",
+      "2026-02-21T24:00:00Z",
+      "2026-02-21T10:60:00Z",
+      "2026-02-21T10:00:60Z",
+      "2026-02-21T10:00:00+25:00",
+    ]) {
+      assert.throws(
+        () =>
+          replayTracking(
+            x.db,
+            x.staff,
+            { id: shipId, event_key: "bad-" + bad, status: "delivered", occurred_at: bad },
+            evalNow,
+          ),
+        /date|clock|offset|Event time/i,
+        `Should reject ${bad}`,
+      );
+    }
+    assert.equal(getShipment(x.db, x.user, shipId).status, "info_received");
+    assert.equal(
+      x.db.prepare("SELECT count(*) n FROM tracking_events WHERE shipment_id=?").get(shipId)!.n,
+      1,
+    );
+
+    const leap = replayTracking(
+      x.db,
+      x.staff,
+      { id: shipId, event_key: "leap-ok", status: "in_transit", occurred_at: "2024-02-29T12:00:00Z" },
+      evalNow,
+    );
+    assert.equal(leap.applied, true);
+    const offsetCross = parseTrackingTimestamp("2024-03-01T00:30:00+05:30", true);
+    assert.equal(new Date(offsetCross).toISOString(), "2024-02-29T19:00:00.000Z");
+    const delivered = replayTracking(
+      x.db,
+      x.staff,
+      { id: shipId, event_key: "offset-ok", status: "delivered", occurred_at: "2024-03-01T00:30:00+05:30" },
+      evalNow,
+    );
+    assert.equal(delivered.applied, true);
+    assert.equal(getShipment(x.db, x.user, shipId).status, "delivered");
+  } finally {
+    x.db.close();
+  }
+});
+
+test("M03 return candidate query excludes already-returned shipments before pagination and restores eligibility on cancellation", () => {
+  const x = setup();
+  try {
+    const deliveredIds: string[] = [];
+    for (let i = 1; i <= 21; i++) {
+      const ordId = saveOrder(x.db, x.user, { ...x.data, reference: `M03-ORD-${String(i).padStart(2, "0")}` });
+      const q = quoteShipment(x.db, x.user, { order_id: ordId }, x.now).quotes[0];
+      const sid = bookShipment(x.db, x.user, { quote_id: q.id, request_key: `m03-fwd-${String(i).padStart(2, "0")}` }, x.now).id!;
+      replayTracking(x.db, x.staff, {
+        id: sid,
+        event_key: `m03-deliv-${i}`,
+        status: "delivered",
+        occurred_at: new Date(x.now + 1000).toISOString(),
+      }, x.now + 2000);
+      deliveredIds.push(sid);
+    }
+
+    const before = listShipments(x.db, x.user, new URLSearchParams({ page: "1" }), "forward", { eligibleForReturn: true });
+    assert.equal(before.total, 21);
+    assert.equal(before.pages, 2);
+    assert.equal(before.rows.length, 20);
+    assert.equal(activeReturnForShipment(x.db, x.user, deliveredIds[0]), null);
+
+    const firstShip = getShipment(x.db, x.user, deliveredIds[0]);
+    const rq = quoteShipment(x.db, x.user, { order_id: firstShip.order_id, parent_id: firstShip.id }, x.now + 3000).quotes[0];
+    const ret = bookShipment(x.db, x.user, { quote_id: rq.id, request_key: "m03-ret-01" }, x.now + 3000);
+    assert.equal(ret.state, "booked");
+    assert.equal(activeReturnForShipment(x.db, x.user, deliveredIds[0])?.id, ret.id);
+    assert.equal(activeReturnForShipment(x.db, x.other, deliveredIds[0]), null);
+
+    const afterBook = listShipments(x.db, x.user, new URLSearchParams({ page: "1" }), "forward", { eligibleForReturn: true });
+    assert.equal(afterBook.total, 20);
+    assert.equal(afterBook.pages, 1);
+    assert.ok(!afterBook.rows.some((r) => r.id === deliveredIds[0]));
+
+    cancelShipment(x.db, x.user, { id: ret.id, revision: 1, note: "Customer cancelled return" });
+    assert.equal(activeReturnForShipment(x.db, x.user, deliveredIds[0]), null);
+    const afterCancel = listShipments(x.db, x.user, new URLSearchParams({ page: "1" }), "forward", { eligibleForReturn: true });
+    assert.equal(afterCancel.total, 21);
+    assert.equal(afterCancel.pages, 2);
+  } finally {
+    x.db.close();
+  }
+});
+
+test("M06 expired unused quote diagnostic and dry-run/bounded maintenance preserve referenced and fresh quotes cleanly", () => {
+  const x = setup();
+  try {
+    const oldTime = x.now - 72 * 3600_000;
+    // Generate 5 old quote batches (5 * 6 = 30 quotes) + 1 fresh quote batch (6 quotes)
+    const oldBatches = Array.from({ length: 5 }, () =>
+      quoteShipment(x.db, x.user, { order_id: x.order }, oldTime).quotes,
+    );
+    const freshBatch = quoteShipment(x.db, x.user, { order_id: x.order }, x.now).quotes;
+
+    // Reference one old quote with a retryable attempt (fail_once) -> must NEVER be deleted
+    const refRetryQuote = oldBatches[0][0];
+    const retryRes = bookShipment(
+      x.db,
+      x.user,
+      { quote_id: refRetryQuote.id, request_key: "m06-ref-retry", scenario: "fail_once" },
+      oldTime,
+    );
+    assert.equal(retryRes.state, "retryable");
+
+    // Reference another old quote with a pending attempt (timeout_after_booking) on a second order -> must NEVER be deleted
+    const ord2 = saveOrder(x.db, x.user, { ...x.data, reference: "M06-ORD-2" });
+    const oldQ2 = quoteShipment(x.db, x.user, { order_id: ord2 }, oldTime).quotes;
+    const pendRes = bookShipment(
+      x.db,
+      x.user,
+      { quote_id: oldQ2[0].id, request_key: "m06-ref-pend", scenario: "timeout_after_booking" },
+      oldTime,
+    );
+    assert.equal(pendRes.state, "unknown");
+
+    // Capture snapshots of referenced and fresh quotes to assert byte-identity after maintenance
+    const refRetrySnapBefore = x.db
+      .prepare("SELECT snapshot FROM shipping_quotes WHERE id=?")
+      .get(refRetryQuote.id!)!.snapshot;
+    const refPendSnapBefore = x.db
+      .prepare("SELECT snapshot FROM shipping_quotes WHERE id=?")
+      .get(oldQ2[0].id!)!.snapshot;
+    const freshSnapBefore = x.db
+      .prepare("SELECT snapshot FROM shipping_quotes WHERE id=?")
+      .get(freshBatch[0].id!)!.snapshot;
+
+    // Read-only diagnostic & dry-run preview agree exactly (36 old quotes - 2 referenced = 34 expired unused)
+    const diag = expiredUnusedQuotesReport(x.db, { now: x.now, graceMs: 24 * 3600_000 });
+    assert.equal(diag.deletion_enabled, false);
+    assert.equal(diag.expired_unreferenced_count, 34);
+    assert.ok(diag.oldest_age_ms >= 71 * 3600_000);
+    assert.ok(diag.snapshot_chars > 0);
+
+    const dry = pruneExpiredUnusedQuotes(x.db, { now: x.now, graceMs: 24 * 3600_000, limit: 10 });
+    assert.equal(dry.dry_run, true);
+    assert.equal(dry.eligible_count, 34);
+    assert.equal(dry.batch_count, 10);
+    assert.equal(dry.deleted_count, 0);
+
+    // Bounded execution in batches of 10 resumes cleanly until 0 remain
+    const run1 = pruneExpiredUnusedQuotes(x.db, { now: x.now, graceMs: 24 * 3600_000, limit: 10, dryRun: false });
+    assert.equal(run1.deleted_count, 10);
+    assert.equal(run1.remaining_count, 24);
+    const run2 = pruneExpiredUnusedQuotes(x.db, { now: x.now, graceMs: 24 * 3600_000, limit: 100, dryRun: false });
+    assert.equal(run2.deleted_count, 24);
+    assert.equal(run2.remaining_count, 0);
+
+    // Repeat run does zero further work
+    const run3 = pruneExpiredUnusedQuotes(x.db, { now: x.now, graceMs: 24 * 3600_000, limit: 100, dryRun: false });
+    assert.equal(run3.deleted_count, 0);
+    assert.equal(run3.remaining_count, 0);
+
+    // Referenced and fresh rows remain byte-identical, and integrity + FK checks pass
+    assert.equal(
+      x.db.prepare("SELECT snapshot FROM shipping_quotes WHERE id=?").get(refRetryQuote.id!)!.snapshot,
+      refRetrySnapBefore,
+    );
+    assert.equal(
+      x.db.prepare("SELECT snapshot FROM shipping_quotes WHERE id=?").get(oldQ2[0].id!)!.snapshot,
+      refPendSnapBefore,
+    );
+    assert.equal(
+      x.db.prepare("SELECT snapshot FROM shipping_quotes WHERE id=?").get(freshBatch[0].id!)!.snapshot,
+      freshSnapBefore,
+    );
+    assert.equal(x.db.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
+    assert.equal(x.db.prepare("PRAGMA foreign_key_check").all().length, 0);
+  } finally {
+    x.db.close();
+  }
 });

@@ -18,6 +18,7 @@ import {
   exceptionCases,
   exceptionAction,
   saveRule,
+  rules,
   applyRule,
   saveChannel,
   channelTemplates,
@@ -525,14 +526,114 @@ test("rules are prioritized, scoped, preview-only until applied and reject stale
     const revision = getOrder(x.db, x.user, x.order).revision;
     const result = applyRule(x.db, x.user, { order_id: x.order, revision });
     assert.match(result.message, /Chennai/);
+    assert.ok(result.token);
     assert.equal(getOrder(x.db, x.user, x.order).revision, revision);
-    applyRule(x.db, x.user, { order_id: x.order, revision }, true);
+    // Applying without preview token is rejected (M02)
+    assert.throws(
+      () => applyRule(x.db, x.user, { order_id: x.order, revision }, true),
+      /Preview the matching rule/i,
+    );
+    // Changing the winning rule after preview invalidates the stale token (M02)
+    const chennaiRule = rules(x.db, x.staff).find((r) => r.name === "Chennai")!;
+    saveRule(x.db, x.staff, {
+      ...base,
+      id: chennaiRule.id,
+      revision: chennaiRule.revision,
+      name: "Chennai",
+      priority: 10,
+      pin: "600",
+      carrier: "Delhivery",
+      warehouse_id: x.warehouse,
+      length: "20",
+      width: "15",
+      height: "10",
+    });
+    assert.throws(
+      () =>
+        applyRule(
+          x.db,
+          x.user,
+          { order_id: x.order, revision, token: result.token },
+          true,
+        ),
+      /changed since preview/i,
+    );
+    assert.equal(getOrder(x.db, x.user, x.order).revision, revision);
+    // Inserting a higher-priority rule invalidates a preview too (M02)
+    const freshPreview = applyRule(x.db, x.user, {
+      order_id: x.order,
+      revision,
+    });
+    saveRule(x.db, x.staff, {
+      ...base,
+      name: "Top Priority",
+      priority: 1,
+      pin: "600",
+      carrier: "DTDC",
+      warehouse_id: x.warehouse,
+      length: "20",
+      width: "15",
+      height: "10",
+    });
+    assert.throws(
+      () =>
+        applyRule(
+          x.db,
+          x.user,
+          { order_id: x.order, revision, token: freshPreview.token },
+          true,
+        ),
+      /changed since preview/i,
+    );
+    // Disabling the pickup warehouse invalidates the preview (M02)
+    const topPreview = applyRule(x.db, x.user, {
+      order_id: x.order,
+      revision,
+    });
+    assert.equal(topPreview.carrier, "DTDC");
+    x.db
+      .prepare("UPDATE warehouses SET active=0,revision=revision+1 WHERE id=?")
+      .run(x.warehouse);
+    assert.throws(
+      () =>
+        applyRule(
+          x.db,
+          x.user,
+          { order_id: x.order, revision, token: topPreview.token },
+          true,
+        ),
+      /warehouse|pickup|changed/i,
+    );
+    x.db
+      .prepare("UPDATE warehouses SET active=1,revision=revision+1 WHERE id=?")
+      .run(x.warehouse);
+    // Re-preview after warehouse change and apply once
+    const finalPreview = applyRule(x.db, x.user, {
+      order_id: x.order,
+      revision,
+    });
+    applyRule(
+      x.db,
+      x.user,
+      { order_id: x.order, revision, token: finalPreview.token },
+      true,
+    );
     assert.equal(
       getOrder(x.db, x.user, x.order).details.packages![0].length,
       "20",
     );
+    assert.equal(
+      getOrder(x.db, x.user, x.order).details.carrier,
+      "DTDC",
+    );
     assert.throws(
-      () => applyRule(x.db, x.user, { order_id: x.order, revision }, true),
+      () =>
+        applyRule(
+          x.db,
+          x.user,
+          { order_id: x.order, revision, token: finalPreview.token },
+          true,
+        ),
       /changed/,
     );
     assert.throws(

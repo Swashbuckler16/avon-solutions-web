@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { getDb } from "@/lib/db";
 import { overview } from "@/lib/overview";
+import { formatINR } from "@/lib/shipping-format";
 import { PageHeading, Metric, Badge } from "@/components/ui";
 import { WorkspaceGuide } from "@/components/guide";
 import { requireUser } from "@/lib/auth";
@@ -35,9 +36,9 @@ export default async function Dashboard({
   return (
     <>
       <PageHeading
-        eyebrow="OPERATIONS OVERVIEW"
-        title="Your day, in perspective."
-        description="A little clarity for everything on the move."
+        eyebrow="Dashboard"
+        title="Operations overview"
+        description="Your day, in perspective."
       >
         <WorkspaceGuide />
         <a href="#activity" className="button">
@@ -53,7 +54,7 @@ export default async function Dashboard({
             connections.
           </span>
         </span>
-        <span className="sample-tag">LOCAL MODEL</span>
+        <span className="sample-tag">Local model</span>
       </div>
       <div className="section-toolbar">
         <div className="section-title">
@@ -71,7 +72,7 @@ export default async function Dashboard({
               year: "numeric",
               timeZone: "UTC",
             })}{" "}
-            · UTC
+            (UTC)
           </span>
         </div>
         <div className="period-switch" aria-label="Reporting period">
@@ -101,7 +102,7 @@ export default async function Dashboard({
         <Metric
           label="Total shipments"
           value={data.shipments}
-          note="From persisted orders"
+          note="From saved orders"
           icon={<Truck size={20} />}
         />
         <Metric
@@ -123,7 +124,7 @@ export default async function Dashboard({
           <div className="card-heading">
             <div>
               <h2>Shipment activity</h2>
-              <p className="muted">A clear view of movement over time</p>
+              <p className="muted">Created and delivered shipments</p>
             </div>
             <div className="chart-legend">
               <span>
@@ -187,52 +188,54 @@ export default async function Dashboard({
           <div className="card-heading">
             <div>
               <h2>Shipment breakdown</h2>
-              <p className="muted">Every shipment, accounted for</p>
+              <p className="muted">Current status for this period</p>
             </div>
           </div>
-          <div className="delivery-rate">
-            <strong>
-              {rate}
-              <span>%</span>
-            </strong>
-            <div>
-              <strong>Delivered</strong>
-              <span>of shipments in this period</span>
+          <div className="breakdown">
+            <div className="shipment-ring">
+              <svg viewBox="0 0 120 120" aria-label="Status distribution" role="img">
+                <circle cx="60" cy="60" r="50" className="ring-track" />
+                {data.groups.map((g, i) => {
+                  const prior = data.groups.slice(0, i).reduce((sum, group) => sum + group.count, 0);
+                  return (
+                    <circle
+                      key={g.status}
+                      className={`segment-${g.status}`}
+                      cx="60" cy="60" r="50"
+                      pathLength={data.shipments}
+                      strokeDasharray={`${g.count} ${data.shipments}`}
+                      strokeDashoffset={-prior}
+                    >
+                      <title>{`${g.status.replaceAll("_", " ")}: ${g.count}`}</title>
+                    </circle>
+                  );
+                })}
+              </svg>
+              <strong>{rate}%</strong>
+              <span>Delivered</span>
             </div>
-            <CheckCheck size={29} />
+            <ul className="status-list">
+              {[
+                ["delivered", "Delivered"],
+                ["in_transit", "In transit"],
+                ["out_for_delivery", "Out for delivery"],
+                ["info_received", "Awaiting pickup"],
+                ["exception", "Exception"],
+                ["rto", "Return to origin"],
+                ...(data.groups.some(g => g.status === "cancelled") ? [["cancelled", "Cancelled"]] : []),
+              ].map(([status, label]) => (
+                <li key={status}>
+                  <span>
+                    <i className={`segment-${status}`} />
+                    {label}
+                  </span>
+                  <strong>
+                    {data.groups.find((g) => g.status === status)?.count || 0}
+                  </strong>
+                </li>
+              ))}
+            </ul>
           </div>
-          <div className="distribution" aria-label="Status distribution">
-            {data.groups.map((g) => (
-              <span
-                key={g.status}
-                className={`segment-${g.status}`}
-                style={{
-                  width: `${data.shipments ? (g.count / data.shipments) * 100 : 0}%`,
-                }}
-                title={`${g.status}: ${g.count}`}
-              />
-            ))}
-          </div>
-          <ul className="status-list">
-            {[
-              ["delivered", "Delivered"],
-              ["in_transit", "In transit"],
-              ["out_for_delivery", "Out for delivery"],
-              ["info_received", "Awaiting pickup"],
-              ["exception", "Exception"],
-              ["rto", "Return to origin"],
-            ].map(([status, label]) => (
-              <li key={status}>
-                <span>
-                  <i className={`segment-${status}`} />
-                  {label}
-                </span>
-                <strong>
-                  {data.groups.find((g) => g.status === status)?.count || 0}
-                </strong>
-              </li>
-            ))}
-          </ul>
         </section>
       </div>
       <section className="card activity-card" id="activity">
@@ -264,7 +267,7 @@ export default async function Dashboard({
         <div className="table-scroll">
           <table>
             <caption className="sr-only">
-              Recent synthetic order and shipment activity
+              Recent order and shipment activity
             </caption>
             <thead>
               <tr>
@@ -278,7 +281,7 @@ export default async function Dashboard({
             </thead>
             <tbody>
               {data.activity.map((row) => (
-                <tr key={row.reference}>
+                <tr key={row.id}>
                   <td className="order-reference">
                     <span className="table-icon">
                       <Box size={16} />
@@ -290,13 +293,7 @@ export default async function Dashboard({
                   <td>
                     <Badge status={row.status} />
                   </td>
-                  <td className="number">
-                    {(row.amount_paise / 100).toLocaleString("en-IN", {
-                      style: "currency",
-                      currency: "INR",
-                      maximumFractionDigits: 0,
-                    })}
-                  </td>
+                  <td className="number">{formatINR(row.amount_paise)}</td>
                   <td className="muted">
                     {new Date(
                       row.created_date + "T00:00:00Z",

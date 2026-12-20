@@ -822,37 +822,106 @@ export function GenerateWaybillButton({
   const router = useRouter(),
     lock = useRef(false),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [statusNote, setStatusNote] = useState(""),
+    [recovery, setRecovery] = useState<"none" | "reconcile" | "fresh_quote">(
+      "none",
+    );
+
+  async function submitWaybill() {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    setStatusNote("");
+    try {
+      const result = await operation<{ id: string; awb: string }>(
+        "waybill_generate",
+        { order_id: orderId },
+      );
+      setRecovery("none");
+      if (openWaybill) {
+        router.push(`/shipments/${result.id}/documents?type=waybill`);
+      }
+      router.refresh();
+    } catch (e) {
+      const msg = (e as Error).message;
+      setError(msg);
+      if (/pending|refresh booking status/i.test(msg)) {
+        setRecovery("reconcile");
+      } else if (/expired|fresh estimate/i.test(msg)) {
+        setRecovery("fresh_quote");
+      } else {
+        setRecovery("none");
+      }
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function refreshPendingStatus() {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const rec = await operation<BookingResult>("shipping_reconcile", {
+        order_id: orderId,
+      });
+      setStatusNote(rec.message);
+      if (rec.state === "booked" && rec.id) {
+        setRecovery("none");
+        if (openWaybill) {
+          router.push(`/shipments/${rec.id}/documents?type=waybill`);
+        }
+        router.refresh();
+      } else if (rec.state === "retryable") {
+        setRecovery("none");
+        router.refresh();
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
   return (
     <span className="waybill-action-wrap">
       <button
         type="button"
         className={compact ? "text-link waybill-inline-btn" : "button"}
         disabled={busy}
-        onClick={async () => {
-          if (lock.current) return;
-          lock.current = true;
-          setBusy(true);
-          setError("");
-          try {
-            const result = await operation<{ id: string; awb: string }>(
-              "waybill_generate",
-              { order_id: orderId },
-            );
-            if (openWaybill) {
-              router.push(`/shipments/${result.id}/documents?type=waybill`);
-            }
-            router.refresh();
-          } catch (e) {
-            setError((e as Error).message);
-          } finally {
-            lock.current = false;
-            setBusy(false);
-          }
-        }}
+        onClick={() => void submitWaybill()}
       >
-        {busy ? "Generating…" : compact ? "Generate waybill" : "Generate waybill (1-click)"}
+        {busy
+          ? "Generating…"
+          : compact
+            ? "Generate waybill"
+            : "Generate waybill (1-click)"}
       </button>
+      {recovery === "reconcile" && (
+        <button
+          type="button"
+          className="text-link waybill-inline-btn"
+          disabled={busy}
+          onClick={() => void refreshPendingStatus()}
+        >
+          Refresh booking status
+        </button>
+      )}
+      {recovery === "fresh_quote" && (
+        <Link className="text-link waybill-inline-btn" href={`/shipments/new?order=${orderId}`}>
+          Review fresh rates and confirm booking
+        </Link>
+      )}
+      {statusNote && (
+        <small role="status" className="export-status">
+          {statusNote}
+        </small>
+      )}
       {error && (
         <small role="alert" className="waybill-inline-error">
           {error}

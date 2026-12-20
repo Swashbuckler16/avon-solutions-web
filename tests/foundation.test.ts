@@ -232,3 +232,55 @@ test("optional local AVON_DEV_PASSWORD sets and updates seeded test accounts out
     db.close();
   }
 });
+
+test("M04 & L01 dashboard overview preserves exact paise and unique order IDs for shared references across shops", async () => {
+  const { formatINR } = await import("../lib/shipping-format.ts");
+  const { saveCustomer, saveWarehouse, saveOrder } = await import("../lib/orders.ts");
+  const db = openDatabase(":memory:");
+  try {
+    await seed(db);
+    const admin = { id: "admin", email: "admin@avon.local", name: "Admin", role: "admin" as const };
+    const addr = {
+      name: "Contact", phone: "9999999999", address: "1 Road",
+      city: "Chennai", state: "Tamil Nadu", pincode: "600001",
+    };
+    const shopA = saveCustomer(db, admin, { ...addr, name: "Shop A", email: "a@example.test" });
+    const shopB = saveCustomer(db, admin, { ...addr, name: "Shop B", email: "b@example.test" });
+    const whA = saveWarehouse(db, admin, { ...addr, code: "WHA", customer_id: shopA });
+    const whB = saveWarehouse(db, admin, { ...addr, code: "WHB", customer_id: shopB });
+
+    const idA = saveOrder(db, admin, {
+      reference: "ZZZ-SHARED", customer_id: shopA, warehouse_id: whA, recipient: addr,
+      payment_mode: "prepaid", invoice_number: "INV-A", invoice_date: "2026-12-20",
+      carrier: "Blue Dart", items: [{ name: "Item", sku: "S", hsn: "6109", quantity: 2, price: "100.25" }],
+      packages: [{ weight: "0.5", length: "20", width: "15", height: "10" }], notes: "",
+    });
+    const idB = saveOrder(db, admin, {
+      reference: "ZZZ-SHARED", customer_id: shopB, warehouse_id: whB, recipient: addr,
+      payment_mode: "cod", invoice_number: "INV-B", invoice_date: "2026-12-20",
+      carrier: "Blue Dart", items: [{ name: "Item", sku: "S", hsn: "6109", quantity: 1, price: "200.99" }],
+      packages: [{ weight: "0.5", length: "20", width: "15", height: "10" }], notes: "",
+    });
+
+    const all = overview(db, 30, "ZZZ-SHARED", new Date(), null);
+    assert.equal(all.matches, 2);
+    assert.equal(all.activity.length, 2);
+    assert.equal(new Set(all.activity.map((r) => r.id)).size, 2);
+    assert.ok(all.activity.some((r) => r.id === idA && r.amount_paise === 20050));
+    assert.ok(all.activity.some((r) => r.id === idB && r.amount_paise === 20099));
+
+    // Customer-scoped views still isolate cleanly
+    assert.deepEqual(overview(db, 30, "ZZZ-SHARED", new Date(), shopA).activity.map((r) => r.id), [idA]);
+    assert.deepEqual(overview(db, 30, "ZZZ-SHARED", new Date(), shopB).activity.map((r) => r.id), [idB]);
+
+    // M04 exact paise formatting check (1, 100, 20049, 20050, 20099 paise)
+    const norm = (s: string) => s.replace(/\s+/g, "");
+    assert.equal(norm(formatINR(1)), "₹0.01");
+    assert.equal(norm(formatINR(100)), "₹1.00");
+    assert.equal(norm(formatINR(20049)), "₹200.49");
+    assert.equal(norm(formatINR(20050)), "₹200.50");
+    assert.equal(norm(formatINR(20099)), "₹200.99");
+  } finally {
+    db.close();
+  }
+});

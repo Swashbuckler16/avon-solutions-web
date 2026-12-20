@@ -653,16 +653,56 @@ try {
         (await (await op("channel_sync", sync, ca)).json()).results[0].status,
         "duplicate",
       );
+      const rulePreviewRes = await op(
+        "rule_preview",
+        { order_id: imported.results[0].order_id, revision: 1 },
+        ca,
+      );
+      assert.equal(rulePreviewRes.status, 200);
+      const rulePreviewBody = await rulePreviewRes.json();
+      assert.ok(rulePreviewBody.token);
       assert.equal(
         (
           await op(
             "rule_apply",
-            { order_id: imported.results[0].order_id, revision: 1 },
+            {
+              order_id: imported.results[0].order_id,
+              revision: 1,
+              token: rulePreviewBody.token,
+            },
             ca,
           )
         ).status,
         200,
       );
+      // H04: Two shops sharing identical reference ZZZ-SHARED are distinguishable in /automation
+      const whB = (
+        await (
+          await op("warehouse", { ...contact, code: "HTTP-B", customer_id: b })
+        ).json()
+      ).id;
+      const sharedA = (
+        await (
+          await op("order", { ...data, reference: "ZZZ-SHARED" }, ca)
+        ).json()
+      ).id;
+      const sharedB = (
+        await (
+          await op(
+            "order",
+            { ...data, customer_id: b, warehouse_id: whB, reference: "ZZZ-SHARED" },
+            cb,
+          )
+        ).json()
+      ).id;
+      const adminAutoHtml = await (await get("/automation")).text();
+      assert.match(adminAutoHtml, /ZZZ-SHARED[\s\S]*HTTP Shop A/);
+      assert.match(adminAutoHtml, /ZZZ-SHARED[\s\S]*HTTP Shop B/);
+      assert.ok(adminAutoHtml.includes(`/orders/${sharedA}`));
+      assert.ok(adminAutoHtml.includes(`/orders/${sharedB}`));
+      const custAAutoHtml = await (await customerGet("/automation", ca)).text();
+      assert.ok(custAAutoHtml.includes(`/orders/${sharedA}`));
+      assert.ok(!custAAutoHtml.includes(`/orders/${sharedB}`));
       assert.equal(
         (
           await op(

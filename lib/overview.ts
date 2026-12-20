@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 export type Activity = {
+  id: string;
   reference: string;
   customer: string;
   destination: string;
@@ -65,8 +66,8 @@ export function overview(
   const search = "%" + query.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
   const where = `o.created_date BETWEEN ? AND ? AND (o.reference LIKE ? ESCAPE '\\' OR o.customer LIKE ? ESCAPE '\\' OR o.destination LIKE ? ESCAPE '\\')`;
   const activity = prepare(
-    `SELECT o.reference,o.customer,o.destination,o.created_date,o.amount_paise,o.payment_mode,COALESCE((SELECT status FROM main.shipments WHERE order_id=o.id AND direction='forward' AND status<>'cancelled'),o.status) status
-    FROM orders o WHERE ${where} ORDER BY o.created_date DESC,o.reference DESC LIMIT 8`,
+    `SELECT o.id,o.reference,o.customer,o.destination,o.created_date,o.amount_paise,o.payment_mode,COALESCE((SELECT status FROM main.shipments WHERE order_id=o.id AND direction='forward' AND status<>'cancelled'),o.status) status
+    FROM orders o WHERE ${where} ORDER BY o.created_date DESC,o.reference DESC,o.id DESC LIMIT 8`,
   ).all(
     customerId,
     customerId,

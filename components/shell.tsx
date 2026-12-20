@@ -631,7 +631,7 @@ export function Shell({
             )}
             <span className="environment">
               <span />
-              {access.local ? "LOCAL WORKSPACE" : "RELEASE MODE"}
+              {access.local ? "Local workspace" : "Release mode"}
             </span>
             <Link
               className="icon-button help-link"

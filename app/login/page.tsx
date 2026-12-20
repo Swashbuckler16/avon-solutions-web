@@ -1,3 +1,4 @@
+import { FreightScene } from "@/components/freight-scene";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -28,16 +29,16 @@ export default async function Login({
   return (
     <main className="login-page">
       <section className="login-story">
-        <Brand light />
+        <Brand />
         <div className="login-story-body">
-          <span className="login-kicker">YOUR OPERATIONS. CONNECTED.</span>
+          <span className="login-kicker">Your operations, connected</span>
           <h1>
-            Less friction.
+            Shipping,
             <br />
-            More forward.
+            simplified.
           </h1>
           <p>
-            One thoughtful workspace for the people
+            One workspace for the people
             <br className="desktop-only" /> keeping your shipments moving.
           </p>
           <div className="route-art" aria-hidden="true">
@@ -59,18 +60,19 @@ export default async function Login({
             <span>Deliver</span>
           </div>
         </div>
+        <FreightScene />
         <div className="login-story-footer">
           PURPOSE-BUILT FOR AVON <span>01 — FOUNDATION</span>
         </div>
       </section>
       <section className="login-form-side">
         <div className="login-environment">
-          <span className="live-dot" /> LOCAL WORKSPACE
+          <span className="live-dot" /> Local workspace
         </div>
         <div className="login-form-wrap">
           <span className="eyebrow">WELCOME TO AVON</span>
-          <h2>Let’s get you signed in.</h2>
-          <p className="muted">Your workspace, ready when you are.</p>
+          <h2>Sign in to Avon</h2>
+          <p className="muted">Use your work email to access your workspace.</p>
           {setup === "1" && (
             <div className="alert alert-success" role="status">
               <Check size={17} />
@@ -125,7 +127,7 @@ export default async function Login({
             {local && (
               <p className="login-setup-action">
                 <Link href="/setup" className="text-link">
-                  Redeem a local setup or recovery code →
+                  Redeem a local setup or recovery code
                 </Link>
               </p>
             )}

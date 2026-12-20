@@ -3,7 +3,12 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { InputError } from "@/lib/orders";
-import { getShipment, listShipments, pendingBookingForOrder } from "@/lib/shipping";
+import {
+  activeReturnForShipment,
+  getShipment,
+  listShipments,
+  pendingBookingForOrder,
+} from "@/lib/shipping";
 import { PageHeading } from "@/components/ui";
 import { BookingPanel } from "@/components/shipping-controls";
 export default async function CreateReturn({
@@ -24,17 +29,27 @@ export default async function CreateReturn({
       throw error;
     }
   }
-  const q = typeof params.q === "string" ? params.q : "";
+  const q = typeof params.q === "string" ? params.q.trim() : "";
+  const existingReturn = shipment
+    ? activeReturnForShipment(db, user, shipment.id)
+    : null;
+  const shipmentEligible = Boolean(
+    shipment &&
+      shipment.mode === "simulator" &&
+      shipment.direction === "forward" &&
+      shipment.status === "delivered" &&
+      !existingReturn,
+  );
   const candidates = !shipment
     ? listShipments(
         db,
         user,
         new URLSearchParams({
-          status: "delivered",
-          mode: "simulator",
           q,
           page: typeof params.page === "string" ? params.page : "1",
         }),
+        "forward",
+        { eligibleForReturn: true },
       )
     : null;
   return (
@@ -49,19 +64,71 @@ export default async function CreateReturn({
         </Link>
       </PageHeading>
       {shipment ? (
-        <BookingPanel key={shipment.id} orderId={shipment.order_id} parentId={shipment.id}
-          customerName={shipment.customer}
-          initialPending={pendingBookingForOrder(db, user, shipment.order_id)}
-          originalWarehouseId={shipment.snapshot.order.warehouse_id}
-          returnWarehouses={db.prepare("SELECT id,name FROM warehouses WHERE customer_id=? AND active=1 ORDER BY name,id").all(shipment.customer_id).map(w => ({id: String(w.id), name: String(w.name)}))} />
+        existingReturn ? (
+          <section className="card op-panel" role="status">
+            <h2>Return already exists</h2>
+            <p>
+              Shipment <strong>{shipment.awb || shipment.reference}</strong>{" "}
+              already has an active return (
+              <code>{existingReturn.awb || existingReturn.id}</code> ·{" "}
+              {existingReturn.status.replaceAll("_", " ")}).
+            </p>
+            <div className="op-actions">
+              <Link
+                className="button"
+                href={"/shipments/" + existingReturn.id}
+              >
+                Open existing return
+              </Link>
+              <Link className="button button-secondary" href="/returns/new">
+                Choose another shipment
+              </Link>
+            </div>
+          </section>
+        ) : !shipmentEligible ? (
+          <section className="card op-panel" role="alert">
+            <h2>Shipment not eligible for return</h2>
+            <p>
+              Only delivered simulated forward shipments without an active
+              return can be returned.
+            </p>
+            <Link className="button button-secondary" href="/returns/new">
+              Choose an eligible shipment
+            </Link>
+          </section>
+        ) : (
+          <BookingPanel
+            key={shipment.id}
+            orderId={shipment.order_id}
+            parentId={shipment.id}
+            customerName={shipment.customer}
+            initialPending={pendingBookingForOrder(db, user, shipment.order_id)}
+            originalWarehouseId={shipment.snapshot.order.warehouse_id}
+            returnWarehouses={db
+              .prepare(
+                "SELECT id,name FROM warehouses WHERE customer_id=? AND active=1 ORDER BY name,id",
+              )
+              .all(shipment.customer_id)
+              .map((w) => ({ id: String(w.id), name: String(w.name) }))}
+          />
+        )
       ) : (
         <section className="card op-panel">
           <form action="/returns/new" className="search-form">
             <label className="op-field">
-              Search delivered shipments
-              <input name="q" defaultValue={q} />
+              Search eligible delivered shipments
+              <input
+                name="q"
+                defaultValue={q}
+                placeholder="AWB, order reference or customer"
+              />
             </label>
             <button className="button">Search</button>
+            {q && (
+              <Link className="text-link" href="/returns/new">
+                Clear search
+              </Link>
+            )}
           </form>
           <ul className="booking-candidates">
             {candidates!.rows.map((s) => (
@@ -82,26 +149,50 @@ export default async function CreateReturn({
             ))}
           </ul>
           {!candidates!.total && (
-            <p>
-              No delivered simulator shipments yet. Complete a forward journey
-              first.
-            </p>
+            <div className="empty-state">
+              {q ? (
+                <>
+                  <h3>No eligible shipments match &ldquo;{q}&rdquo;</h3>
+                  <p>
+                    Check the AWB or reference, or clear the search to view all
+                    eligible delivered shipments.
+                  </p>
+                  <Link className="text-link" href="/returns/new">
+                    Clear search
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <h3>No shipments eligible for return</h3>
+                  <p>
+                    Returns are available for delivered simulated forward
+                    shipments that do not already have an active return.
+                  </p>
+                </>
+              )}
+            </div>
           )}
-          <div className="pagination">
-            {candidates!.page > 1 && (
-              <Link
-                href={`/returns/new?q=${encodeURIComponent(q)}&page=${candidates!.page - 1}`}
-              >
-                ← Previous
-              </Link>
-            )}
-            {candidates!.page < candidates!.pages && (
-              <Link
-                href={`/returns/new?q=${encodeURIComponent(q)}&page=${candidates!.page + 1}`}
-              >
-                Next →
-              </Link>
-            )}
+          <div className="table-footer">
+            <span className="queue-range">
+              {candidates!.total} eligible · Page {candidates!.page} of{" "}
+              {candidates!.pages}
+            </span>
+            <nav className="pagination" aria-label="Return candidates pagination">
+              {candidates!.page > 1 && (
+                <Link
+                  href={`/returns/new?q=${encodeURIComponent(q)}&page=${candidates!.page - 1}`}
+                >
+                  ← Previous
+                </Link>
+              )}
+              {candidates!.page < candidates!.pages && (
+                <Link
+                  href={`/returns/new?q=${encodeURIComponent(q)}&page=${candidates!.page + 1}`}
+                >
+                  Next →
+                </Link>
+              )}
+            </nav>
           </div>
         </section>
       )}

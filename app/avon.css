@@ -1,0 +1,230 @@
+/* Hallmark · Avon · modern-minimal · scope: app · redesign: full · theme: project · material: product · signature: freight landscape */
+/* Hallmark · pre-emit critique: P5 H4 E4 S3 R4 V4 · weakest: S, small status text. Give the breakdown a labelled ring and a numerical key. */
+:root {
+  --page: #f3f6f8;
+  --surface: #fff;
+  --ink: #132d36;
+  --muted: #4b616a;
+  --link: #00665f;
+  --line: #dce5e8;
+  --teal: #00776f;
+  --radius: 12px;
+  --shadow: 0 2px 4px #10293706;
+  --title: "Manrope", var(--font);
+  --paper: #fffef6;
+  --mist: #ddf3ec;
+  --haze: #acdcd0;
+  --ridge: #73c4b3;
+  --lake: #39a69e;
+  --grove: #116864;
+  --night: #082e35;
+  --steel: #709699;
+  --sun: #ffda8f;
+  --cab: #ffa646;
+  --white: #fff;
+  --outline: #1769a6;
+  --field-edge: #819297;
+  --sky: #3378d4;
+  --amber: #e6a03d;
+  --red: #de6854;
+  --slate: #92a5b3;
+  --iris: #8975bd;
+  --empty: transparent;
+}
+
+@media screen {
+  html, body { overflow-x: clip; }
+  body :focus-visible { outline: 3px solid var(--outline); outline-offset: 3px; }
+  h1, h2, h3 { text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
+  h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.9px; }
+  h2 { font-size: 17px; }
+  .login-page { background: var(--surface); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .login-story {
+    background: linear-gradient(var(--mist) 24%, var(--paper) 90%);
+    padding: 0;
+    color: var(--teal-dark);
+    justify-content: space-between;
+  }
+  .login-story::after, .login-kicker, .login-story-footer,
+  .login-page .route-art, .login-page .route-labels,
+  .login-page .eyebrow, .login-environment .live-dot { display: none; }
+  .login-story .brand { margin: 48px 10% 0; }
+  .brand .brand-symbol { background: var(--teal-dark); color: var(--mist); border: 0; width: 48px; height: 48px; }
+  .brand .brand-symbol svg { width: 28px; height: 28px; }
+  .brand .brand-dot { color: var(--teal); }
+  .brand small { font-weight: 700; font-size: 11px; letter-spacing: normal; margin-top: 4px; }
+  .login-story-body { margin: auto 10%; padding: 48px 0 0; }
+  .login-story h1 { font: 800 68px/1.04 var(--title); letter-spacing: -3px; margin: 0; }
+  .setup-page .login-form-wrap h2 { font-size: 26px; }
+  .login-story-body > p { font-size: 18px; line-height: 1.5; color: var(--grove); max-width: 46ch; margin-top: 20px; }
+  .freight-scene { display: block; flex: none; width: 100%; margin-top: auto; }
+  .truck-wordmark { font: 800 58px var(--title); fill: var(--teal-dark); letter-spacing: -3px; }
+  .login-form-side { padding: 40px 8% 28px; }
+  .login-environment, .login-copyright { font-size: 12px; color: var(--muted); letter-spacing: normal; }
+  .login-form-wrap { max-width: 408px; padding: 40px 0; }
+  .login-form-wrap h2 { font-size: 32px; font-weight: 800; margin: 0 0 8px; }
+  .login-form-wrap > .muted { font-size: 15px; margin-bottom: 32px; }
+  .login-form label, .login-setup strong { font-size: 14px; color: var(--ink); font-weight: 700; }
+  .login-form input { border-color: var(--field-edge); height: 48px; font-size: 15px; padding-inline: 16px; margin-bottom: 20px; }
+  .button.login-submit { height: 48px; font-size: 15px; justify-content: center; gap: 12px; }
+  .login-help, .login-setup p, .login-setup .text-link { color: var(--muted); font-size: 13px; line-height: 1.55; }
+  .login-help { margin-top: 16px; }
+  .login-help svg { flex: none; color: var(--teal); }
+  .login-setup { margin-top: 28px; padding-top: 24px; }
+  .login-setup .login-setup-action { margin-top: 12px; text-align: start; }
+  .login-setup .text-link { color: var(--link); font-weight: 700; }
+  .login-setup .text-link:hover { text-decoration: underline; }
+
+  .settings-back a { color: var(--link); }
+  .app-shell { --tint: color-mix(in srgb, var(--teal) 8%, var(--surface)); }
+  .sidebar { background: color-mix(in srgb, var(--teal-dark) 68%, var(--night)); }
+  .sidebar .nav-link, .sidebar .nav-sublink { border-radius: 8px; }
+  .sidebar .nav-link.active { background: var(--teal); border-color: var(--empty); color: var(--white); }
+  .sidebar .brand-emblem { background: var(--mist); color: var(--teal-dark); font: 800 20px var(--title); }
+  .app-shell .topbar { box-shadow: var(--shadow); min-height: 64px; }
+  .topbar .environment, .sample-banner .sample-tag, .sidebar .environment {
+    letter-spacing: normal;
+    font-size: 12px;
+    text-transform: none;
+  }
+  .app-shell .environment, .app-shell .page-heading .muted, .app-shell .card-heading .muted { color: var(--muted); }
+  .page-heading { margin-bottom: 20px; }
+  .page-heading .muted, .card-heading .muted { font-size: 13px; margin-top: 4px; }
+  .app-shell .button, .app-shell .scope-trigger-btn { font-size: 13px; font-weight: 600; border-radius: 8px; }
+  .app-shell .button-secondary { background: var(--surface); color: var(--ink); border-color: var(--line); box-shadow: var(--shadow); }
+  .app-shell .button-secondary:hover { background: var(--tint); border-color: var(--teal); }
+  .button:active:not(:disabled), .icon-button:active:not(:disabled) { transform: translateY(1px); }
+  .app-shell .card { box-shadow: var(--shadow); border-radius: var(--radius); }
+  .app-shell .sample-banner { font-size: 12px; color: var(--ink); background: var(--tint); padding: 8px 16px; border-color: var(--line); }
+  .sample-banner .sample-tag, .small-teal-dot, .badge-dot { display: none; }
+  .section-toolbar { margin: 20px 0 12px; }
+  .section-title .muted, .period-switch a { font-size: 12px; }
+  .metrics { gap: 16px; margin-bottom: 16px; }
+  .app-shell .metric { background: var(--surface); border-color: var(--line); padding: 16px 20px; position: relative; }
+  .app-shell .metric-top { padding-right: 40px; color: var(--ink); font-size: 14px; font-weight: 600; }
+  .app-shell .metric strong { overflow-wrap: anywhere; margin: 4px 0; font-size: 32px; color: var(--ink); }
+  .app-shell .metric-note { font-size: 12px; }
+  .metric-icon { position: absolute; top: 16px; right: 16px; }
+  .metrics .metric .metric-icon {
+    --tone: var(--sky);
+    color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 12%, var(--surface));
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+  .metrics .metric:nth-child(2) .metric-icon { --tone: var(--iris); }
+  .metrics .metric.metric-accent .metric-icon { --tone: var(--teal); }
+  .metrics .metric:last-child .metric-icon { --tone: var(--red); }
+  .insight-grid { gap: 16px; margin-bottom: 16px; }
+  .chart .bar, .chart-legend span:first-child i { background: var(--teal); }
+  .chart .delivered-bar, .chart-legend span:nth-child(2) i { background: var(--ridge); }
+  .chart-day > span, .chart-axis, .chart-legend, .chart-foot { font-size: 12px; color: var(--muted); }
+  .chart .bar { min-height: 0; }
+  .chart-bars { background-image: repeating-linear-gradient(to top, var(--empty) 0, var(--empty) calc(50% - 1px), var(--line) calc(50% - 1px), var(--line) 50%); }
+  .status-card { container-type: inline-size; display: flex; flex-direction: column; }
+  .breakdown { display: flex; flex: 1; align-items: center; justify-content: space-evenly; gap: 24px; padding: 0 24px 24px; }
+  .shipment-ring { width: 46%; max-width: 200px; aspect-ratio: 1; display: grid; place-content: center; text-align: center; position: relative; }
+  .shipment-ring svg { position: absolute; inset: 0; width: 100%; transform: rotate(-90deg); }
+  .shipment-ring circle { stroke-width: 13; stroke: var(--segment, var(--line)); fill: none; }
+  .shipment-ring strong { font: 800 30px var(--title); letter-spacing: -1px; }
+  .shipment-ring span { font-size: 12px; color: var(--muted); }
+  .segment-delivered { --segment: var(--teal); }
+  .segment-in_transit { --segment: var(--sky); }
+  .segment-out_for_delivery { --segment: var(--ridge); }
+  .segment-info_received { --segment: var(--slate); }
+  .segment-exception { --segment: var(--amber); }
+  .segment-rto { --segment: var(--red); }
+  .segment-cancelled { --segment: var(--iris); }
+  .breakdown .status-list { flex: 1; margin: 0; grid-template-columns: 1fr; gap: 12px; }
+  .breakdown .status-list i { width: 10px; height: 10px; background: var(--segment); }
+  .app-shell .status-list li, .app-shell .status-list strong { font-size: 13px; font-variant-numeric: tabular-nums; }
+  .app-shell :is(td, th) { font-size: 13px; padding-inline: 12px; font-variant-numeric: tabular-nums; }
+  .app-shell td { padding-block: 12px; }
+  .app-shell .order-reference { color: var(--link); }
+  .app-shell .order-reference:hover { text-decoration: underline; }
+  .app-shell .search-form label { color: var(--ink); }
+  .app-shell .role-pill { background: var(--tint); color: var(--ink); border-color: var(--line); }
+  .app-shell .search-form input { font-size: 13px; }
+  .app-shell .count-pill { font-size: 12px; color: var(--ink); background: var(--tint); }
+  .app-shell .breadcrumbs { font-size: 13px; color: var(--muted); min-width: 0; }
+  .app-shell .breadcrumbs strong { color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .app-shell .breadcrumbs button { flex: none; }
+  .app-shell .user-menu :is(strong,small) { font-size: 12px; }
+  .app-shell .user-menu small { color: var(--muted); }
+  .app-shell .badge {
+    --status: var(--slate);
+    color: color-mix(in srgb, var(--status) 40%, var(--ink));
+    background: color-mix(in srgb, var(--status) 10%, var(--surface));
+    border-color: color-mix(in srgb, var(--status) 22%, var(--surface));
+  }
+  .app-shell .badge:is(.badge-shipped, .badge-in_transit) { --status: var(--sky); }
+  .app-shell .badge:is(.badge-new, .badge-out_for_delivery) { --status: var(--iris); }
+  .app-shell .badge.badge-delivered { --status: var(--teal); }
+  .app-shell .badge:is(.badge-cancelled, .badge-rto) { --status: var(--red); }
+  .app-shell .badge:is(.badge-exception, .badge-unprocessed, .badge-info_received) { --status: var(--amber); }
+  .app-shell th { letter-spacing: normal; text-transform: none; font-weight: 700; }
+  .app-shell tbody tr:hover td { background-color: var(--tint); }
+  .app-shell .badge { font-size: 12px; font-weight: 600; border-radius: 6px; padding: 4px 8px; }
+  .app-shell :is(.filter-bar, .op-field, .op-grid) :is(label, input, select, textarea), .app-shell .op-field > span { font-size: 13px; }
+  .app-shell :is(input, select, textarea):not([type=checkbox], [type=radio], [type=color]) { border-radius: 8px; }
+  :is(input, select, textarea):focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+  @container (max-width: 382px) {
+    .breakdown { flex-direction: column; gap: 12px; }
+    .shipment-ring { width: 144px; }
+    .shipment-ring strong { font-size: 24px; }
+    .breakdown .status-list { width: 100%; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+    .app-shell .status-list li { font-size: 12px; }
+  }
+  @media (max-width: 1150px) {
+    .login-story h1 { font-size: 52px; }
+    .login-story-body > p { font-size: 16px; }
+    .app-shell .metric { padding: 16px; }
+    .metrics .metric .metric-icon { height: 32px; width: 32px; }
+    .app-shell .metric-top { font-size: 13px; padding-right: 32px; }
+  }
+  @media (max-width: 850px) {
+    .login-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+    .login-story { display: block; padding: 24px; }
+    .setup-page .freight-scene { display: none; }
+    .login-story .brand { margin: 0; }
+    .login-story-body { padding: 24px 0 0; margin: 0; max-width: 100%; }
+    .login-story h1 { font-size: 28px; letter-spacing: -1px; }
+    .login-story-body > p { font-size: 14px; }
+    .login-page:not(.setup-page) .login-story-body { display: none; }
+    .freight-scene { position: absolute; width: min(48%, 240px); right: 0; bottom: -8%; mask-image: linear-gradient(to right, var(--empty), var(--night) 18%); }
+    .login-form-side { padding: 24px; }
+    .login-form-wrap { padding: 24px 0; }
+    .login-form-wrap h2 { font-size: 26px; }
+    .login-form input { font-size: 16px; }
+    h1 { font-size: 24px; }
+    .app-shell .metric strong { font-size: 26px; }
+  }
+  @media (max-width: 620px) {
+    .app-shell .metric { padding: 12px; }
+    .metrics { gap: 8px; }
+    .app-shell .metric-top { padding: 0; font-size: 12px; }
+    .metrics .metric .metric-icon { position: static; width: 24px; height: 24px; border-radius: 6px; }
+    .app-shell .metric-note, .chart-foot, .chart-legend { font-size: 11px; }
+    .app-shell .scope-trigger-btn { font-size: 12px; }
+    .app-shell .breadcrumbs { gap: 8px; font-size: 12px; }
+    .app-shell .topbar-right { flex: none; }
+    .trend-card .card-heading { flex-wrap: wrap; gap: 12px; }
+    .app-shell .sample-banner .banner-detail { font-size: 12px; }
+    .login-copyright { flex-wrap: wrap; justify-content: center; font-size: 11px; gap: 4px 16px; }
+    .login-form-side { padding: 16px 20px; }
+  }
+  @media (max-width: 380px) {
+    .metrics .metric .metric-icon, .topbar .breadcrumbs strong { display: none; }
+    .breakdown .status-list { grid-template-columns: 1fr; }
+    .login-story { padding: 16px; }
+    .brand .brand-symbol { width: 36px; height: 40px; }
+    .brand small { font-size: 10px; }
+    .login-story .brand { font-size: 24px; }
+    .freight-scene { width: 46%; }
+  }
+}
+
+@media print {
+  .shipment-ring svg, .freight-scene { display: none; }
+}

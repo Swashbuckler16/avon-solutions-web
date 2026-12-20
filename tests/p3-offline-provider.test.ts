@@ -21,6 +21,7 @@ import {
   cancelShipment,
   generateWaybill,
   getShipment,
+  pruneExpiredUnusedQuotes,
   quoteShipment,
   reconcileBooking,
   replayTracking,
@@ -626,6 +627,155 @@ test("P3 concurrent submissions across two separate SQLite connections produce e
   } finally {
     db2.close();
     fx.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("M01 one-click waybill recovers after no-receipt interruption, blocks pending, handles expired confirmation, second click, switch and cancellation", async () => {
+  const fx = await createDbFixture();
+  try {
+    const t0 = Date.now();
+    const orderId = saveOrder(fx.db, fx.user, fx.makeOrder("M01-INTERRUPTED"));
+    const defaultKey = `wb_${orderId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)}_r1`;
+
+    // 1. Interrupted local send with no receipt (at t0 - 60_000): unknown -> pending blocks waybill -> reconcile -> retryable
+    const initialQuote = quoteShipment(fx.db, fx.user, { order_id: orderId }, t0 - 60_000).quotes[0];
+    fx.db.exec(
+      "CREATE TEMP TRIGGER m01_stop_receipt BEFORE INSERT ON simulator_receipts BEGIN SELECT RAISE(ABORT,'simulated lost send'); END",
+    );
+    const interrupted = bookShipment(
+      fx.db,
+      fx.user,
+      { quote_id: initialQuote.id, request_key: defaultKey },
+      t0 - 60_000,
+    );
+    fx.db.exec("DROP TRIGGER m01_stop_receipt");
+    assert.equal(interrupted.state, "unknown");
+
+    // Pending attempt cannot generate a second dispatch
+    assert.throws(
+      () => generateWaybill(fx.db, fx.user, { order_id: orderId }, t0),
+      /pending/i,
+    );
+
+    // Reconcile by order confirms retryable
+    const rec = reconcileBooking(fx.db, fx.user, { order_id: orderId });
+    assert.equal(rec.state, "retryable");
+
+    // Generate waybill reuses original still-valid quote and key -> creates exactly 1 receipt, 1 shipment, 1 booking event
+    const recovered = generateWaybill(fx.db, fx.user, { order_id: orderId }, t0);
+    assert.equal(recovered.state, "booked");
+    assert.ok(recovered.awb.startsWith("SIM-"));
+    assert.equal(
+      (fx.db.prepare("SELECT count(*) AS n FROM shipments WHERE order_id=?").get(orderId) as { n: number }).n,
+      1,
+    );
+    assert.equal(
+      (fx.db.prepare("SELECT count(*) AS n FROM simulator_receipts").get() as { n: number }).n,
+      1,
+    );
+    assert.equal(
+      (fx.db.prepare("SELECT count(*) AS n FROM tracking_events WHERE shipment_id=?").get(recovered.id) as { n: number }).n,
+      1,
+    );
+
+    // Second click returns exact same existing shipment without duplicate receipt/shipment
+    const secondClick = generateWaybill(fx.db, fx.user, { order_id: orderId }, t0 + 1000);
+    assert.equal(secondClick.id, recovered.id);
+    assert.equal(
+      (fx.db.prepare("SELECT count(*) AS n FROM shipments WHERE order_id=?").get(orderId) as { n: number }).n,
+      1,
+    );
+
+    // Switched customer (different customer scope) cannot generate waybill for Shop A's order
+    const otherCustomer = saveCustomer(fx.db, fx.staff, {
+      name: "Other Shop",
+      email: "other-m01@example.test",
+      phone: "9999999998",
+      address: "2 Other Road",
+      city: "Chennai",
+      state: "Tamil Nadu",
+      pincode: "600001",
+    });
+    const switchedOther = { ...fx.staff, role: "operator" as const, customer_id: otherCustomer };
+    assert.throws(
+      () => generateWaybill(fx.db, switchedOther, { order_id: orderId }, t0 + 1000),
+      /not found/i,
+    );
+
+    // Cancel shipment -> revision increments -> generating waybill again books cleanly
+    cancelShipment(fx.db, fx.user, {
+      id: recovered.id,
+      revision: 1,
+      note: "Rebook after cancel",
+    });
+    const rebooked = generateWaybill(fx.db, fx.user, { order_id: orderId }, t0 + 2000);
+    assert.equal(rebooked.state, "booked");
+    assert.notEqual(rebooked.id, recovered.id);
+
+    // 2. Expired retryable waybill estimate requires reviewing and selecting a new quote
+    const expOrderId = saveOrder(fx.db, fx.user, fx.makeOrder("M01-EXPIRED"));
+    const expKey = `wb_${expOrderId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)}_r1`;
+    const expQ = quoteShipment(fx.db, fx.user, { order_id: expOrderId }, t0 - 1_000_000).quotes[0];
+    fx.db.exec(
+      "CREATE TEMP TRIGGER m01_stop_receipt2 BEFORE INSERT ON simulator_receipts BEGIN SELECT RAISE(ABORT,'lost'); END",
+    );
+    bookShipment(fx.db, fx.user, { quote_id: expQ.id, request_key: expKey }, t0 - 1_000_000);
+    fx.db.exec("DROP TRIGGER m01_stop_receipt2");
+    assert.equal(reconcileBooking(fx.db, fx.user, { order_id: expOrderId }).state, "retryable");
+
+    // Without confirmation, rejected clearly as expired
+    assert.throws(
+      () => generateWaybill(fx.db, fx.user, { order_id: expOrderId }, t0),
+      /expired|fresh estimate/i,
+    );
+    // A boolean cannot authorize a price the user hasn't seen.
+    assert.throws(
+      () => generateWaybill(fx.db, fx.user, { order_id: expOrderId, confirm_fresh_quote: true }, t0),
+      /fresh estimate/i,
+    );
+    const fresh = quoteShipment(fx.db, fx.user, { order_id: expOrderId }, t0).quotes[0];
+    const freshBooked = bookShipment(
+      fx.db, fx.user, { quote_id: fresh.id, request_key: "reviewed-m01-quote" }, t0,
+    );
+    assert.equal(freshBooked.price_paise, fresh.price_paise);
+    assert.equal(freshBooked.state, "booked");
+    assert.equal(
+      (fx.db.prepare("SELECT count(*) AS n FROM shipments WHERE order_id=?").get(expOrderId) as { n: number }).n,
+      1,
+    );
+
+    // 3. Late reply after lost send: reconcile resolves to booked -> generateWaybill returns that same booked shipment
+    const lateOrderId = saveOrder(fx.db, fx.user, fx.makeOrder("M01-LATE"));
+    const lateKey = `wb_${lateOrderId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)}_r1`;
+    const lateQ = quoteShipment(fx.db, fx.user, { order_id: lateOrderId }, t0).quotes[0];
+    const latePending = bookShipment(
+      fx.db,
+      fx.user,
+      { quote_id: lateQ.id, request_key: lateKey, scenario: "timeout_after_booking" },
+      t0,
+    );
+    assert.equal(latePending.state, "unknown");
+    const lateReconciled = reconcileBooking(fx.db, fx.user, { order_id: lateOrderId });
+    assert.equal(lateReconciled.state, "booked");
+    const lateWaybill = generateWaybill(fx.db, fx.user, { order_id: lateOrderId }, t0 + 500);
+    assert.equal(lateWaybill.id, lateReconciled.id);
+  } finally {
+    fx.db.close();
+  }
+});
+
+test("M06 persisted quote retention remains read-only", () => {
+  const dir = mkdtempSync(join(tmpdir(), "avon-retention-"));
+  const db = openDatabase(join(dir, "test.sqlite"));
+  try {
+    assert.equal(pruneExpiredUnusedQuotes(db).dry_run, true);
+    assert.throws(
+      () => pruneExpiredUnusedQuotes(db, { dryRun: false }),
+      /disabled for persistent databases/,
+    );
+  } finally {
+    db.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
