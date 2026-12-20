@@ -637,16 +637,22 @@ export function previewMergeCandidates(
       appointment_time: "",
       timezone: "Asia/Kolkata",
     };
+    const primaryCurrency =
+      (Array.isArray(d.invoices) && d.invoices[0]?.currency) ||
+      shipping.currency ||
+      "INR";
     const key = JSON.stringify([
       d.customer_id,
       d.warehouse_id,
       d.recipient,
       d.payment_mode,
-      d.invoice_number,
-      d.invoice_date,
       d.shipment_type || "parcel",
       d.carrier,
       d.store_name || "",
+      d.external_awb || "",
+      d.ewaybill_no || "",
+      d.ewaybill_date || "",
+      primaryCurrency,
       shipping.country,
       shipping.currency,
       shipping.purpose,
@@ -683,7 +689,7 @@ export function previewMergeCandidates(
         id: solo.id,
         reference: solo.reference,
         reason:
-          "No matching partner in selection (merge requires same customer, pickup warehouse, recipient, payment, invoice, carrier, store, and shipping terms).",
+          "No matching partner in selection (merge requires same customer, pickup warehouse, recipient, payment, invoice currency, carrier, store, shipping terms, and non-conflicting AWB/e-waybill).",
       });
     }
   }

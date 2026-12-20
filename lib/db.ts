@@ -21,6 +21,7 @@ const migrations = [
   "013-booking-intent.sql",
   "014-report-claims.sql",
   "015-operational-phase1.sql",
+  "016-operational-phase2.sql",
 ];
 
 export function checkLedger(db: DatabaseSync, allowUpgrade = false) {

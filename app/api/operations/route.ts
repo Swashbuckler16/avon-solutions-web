@@ -63,6 +63,28 @@ import {
   bulkTagOrders,
   previewMergeCandidates,
 } from "@/lib/trips";
+import {
+  saveAddress,
+  savePackage,
+  saveSku,
+  importSkus,
+  listPackages,
+  listSkus,
+} from "@/lib/catalogs";
+import {
+  saveAllocationRule,
+  evaluateAllocation,
+  applyAllocationPreview,
+} from "@/lib/allocation";
+import {
+  loadComposerBatch,
+  releaseHeldOrders,
+  composerBulkUpdate,
+  composerQuoteBatch,
+  composerBookBatch,
+  composerReconcileRow,
+  composerRequoteRow,
+} from "@/lib/composer";
 
 export async function POST(request: Request) {
   const user = await currentUser();
@@ -247,6 +269,73 @@ export async function POST(request: Request) {
         break;
       case "merge_preview":
         result = previewMergeCandidates(db, user, data);
+        break;
+      case "address_save":
+        result = saveAddress(db, user, data);
+        break;
+      case "package_save":
+        result = savePackage(db, user, data);
+        break;
+      case "sku_save":
+        result = saveSku(db, user, data);
+        break;
+      case "sku_import_preview":
+        result = importSkus(db, user, data, false);
+        break;
+      case "sku_import_commit":
+        result = importSkus(db, user, data, true);
+        break;
+      case "catalog_search": {
+        const v = record(data);
+        const kind = text(v.kind, "Catalog kind", 20);
+        const q = text(v.q ?? "", "Search query", 120, false);
+        const customer_id = text(v.customer_id ?? "", "Customer", 80, false) || undefined;
+        if (kind === "packages") {
+          result = { packages: listPackages(db, user, { q, customer_id }) };
+        } else if (kind === "skus") {
+          result = { skus: listSkus(db, user, { q, customer_id }) };
+        } else {
+          throw new InputError("Catalog kind must be packages or skus.");
+        }
+        break;
+      }
+      case "allocation_rule_save":
+        result = saveAllocationRule(db, user, data);
+        break;
+      case "allocation_preview": {
+        const v = record(data);
+        result = evaluateAllocation(db, user, text(v.order_id, "Order ID"), {
+          manualCarrier:
+            typeof v.manual_carrier === "string" && v.manual_carrier.trim()
+              ? v.manual_carrier.trim()
+              : undefined,
+          includeQuotes: v.include_quotes !== false,
+        });
+        break;
+      }
+      case "allocation_apply":
+        result = applyAllocationPreview(db, user, data);
+        break;
+      case "composer_load":
+        result = loadComposerBatch(db, user, data);
+        break;
+      case "composer_release_held":
+        result = releaseHeldOrders(db, user, data);
+        break;
+      case "composer_bulk_update":
+        result = composerBulkUpdate(db, user, data);
+        break;
+      case "composer_quote_batch":
+        result = composerQuoteBatch(db, user, data);
+        break;
+      case "composer_book_batch":
+        result = composerBookBatch(db, user, data);
+        break;
+      case "composer_reconcile":
+        result = composerReconcileRow(db, user, data);
+        break;
+      case "composer_requote":
+        result = composerRequoteRow(db, user, data);
         break;
       case "customer":
         result = { id: saveCustomer(db, user, data) };

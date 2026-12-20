@@ -7,6 +7,7 @@ import {
   record,
   text,
   money,
+  moneyTotal,
   itemQuantity,
   transaction,
   writable,
@@ -15,8 +16,10 @@ import {
   saveOrder,
   type Item,
   type OrderData,
+  type OrderInvoice,
   type Parcel,
 } from "./orders.ts";
+import { findSkuMapping } from "./catalogs.ts";
 import { businessDate } from "./order-format.ts";
 
 export { importFields, csv } from "./order-format.ts";
@@ -108,6 +111,7 @@ function mapped(row: Record<string, unknown>, mapping: Record<string, unknown>, 
 }
 
 function parseMappedRow(
+  db: DatabaseSync,
   raw: unknown,
   mapping: Record<string, unknown>,
   customerId: string,
@@ -115,6 +119,7 @@ function parseMappedRow(
 ) {
   const row = record(raw);
   const get = (field: string) => mapped(row, mapping, field);
+  const warnings: string[] = [];
   const reference = get("reference");
   const parcelReference = get("parcel_reference");
   const recipientFirst = get("recipient_name");
@@ -126,23 +131,108 @@ function parseMappedRow(
   const country = normalizeCountry(get("country"));
   const weightUom = get("weight_uom");
   const dimsUom = get("dimensions_uom");
-  const weight = convertWeight(
+
+  // Resolve optional customer package profile by code or name.
+  const packageLookup = get("package_code") || get("box_type");
+  let matchedPkg: {
+    id: string;
+    name: string;
+    length_cm: number;
+    width_cm: number;
+    height_cm: number;
+    tare_kg: number;
+  } | null = null;
+  if (packageLookup) {
+    const foundPkg = db
+      .prepare(
+        `SELECT id, name, length_cm, width_cm, height_cm, tare_kg
+         FROM package_catalog
+         WHERE customer_id=? AND active=1 AND (lower(code)=lower(?) OR lower(name)=lower(?))
+         LIMIT 1`,
+      )
+      .get(customerId, packageLookup, packageLookup) as
+      | {
+          id: string;
+          name: string;
+          length_cm: number;
+          width_cm: number;
+          height_cm: number;
+          tare_kg: number;
+        }
+      | undefined;
+    if (foundPkg) matchedPkg = foundPkg;
+    else if (get("package_code"))
+      throw new InputError(
+        `Package code "${packageLookup}" was not found or is inactive for this customer.`,
+      );
+  }
+
+  const rawParcelWeight = convertWeight(
     get("parcel_weight") || get("weight"),
     weightUom,
   );
-  const length = convertDimension(
+  const rawParcelLength = convertDimension(
     get("parcel_length") || get("length"),
     dimsUom,
   );
-  const width = convertDimension(get("parcel_width") || get("width"), dimsUom);
-  const height = convertDimension(
+  const rawParcelWidth = convertDimension(
+    get("parcel_width") || get("width"),
+    dimsUom,
+  );
+  const rawParcelHeight = convertDimension(
     get("parcel_height") || get("height"),
     dimsUom,
   );
+
+  const length = rawParcelLength || (matchedPkg ? String(matchedPkg.length_cm) : "");
+  const width = rawParcelWidth || (matchedPkg ? String(matchedPkg.width_cm) : "");
+  const height = rawParcelHeight || (matchedPkg ? String(matchedPkg.height_cm) : "");
+  if (
+    matchedPkg &&
+    rawParcelLength &&
+    rawParcelWidth &&
+    rawParcelHeight &&
+    (Number(rawParcelLength) !== matchedPkg.length_cm ||
+      Number(rawParcelWidth) !== matchedPkg.width_cm ||
+      Number(rawParcelHeight) !== matchedPkg.height_cm)
+  ) {
+    warnings.push(
+      `Box "${matchedPkg.name}": imported dimensions override saved catalogue (${matchedPkg.length_cm}x${matchedPkg.width_cm}x${matchedPkg.height_cm} cm).`,
+    );
+  }
+
+  // SKU-to-HSN catalogue lookup (populate blanks; preserve explicit values with warning on conflict).
+  const skuRaw = get("sku");
+  const skuCatalog = skuRaw ? findSkuMapping(db, customerId, skuRaw) : null;
+  const importedHsn = get("hsn");
+  let resolvedHsn = importedHsn;
+  if (skuCatalog) {
+    if (!importedHsn && skuCatalog.hsn) {
+      resolvedHsn = skuCatalog.hsn;
+    } else if (importedHsn && skuCatalog.hsn && importedHsn !== skuCatalog.hsn) {
+      warnings.push(
+        `SKU "${skuRaw}": imported HSN ${importedHsn} differs from saved mapping ${skuCatalog.hsn} (kept imported value).`,
+      );
+    }
+  }
+
+  const itemWeight =
+    convertWeight(get("item_weight"), weightUom) ||
+    (skuCatalog?.default_weight_kg ? String(skuCatalog.default_weight_kg) : "");
+  const itemLength =
+    convertDimension(get("item_length"), dimsUom) ||
+    (skuCatalog?.length_cm ? String(skuCatalog.length_cm) : "");
+  const itemWidth =
+    convertDimension(get("item_width"), dimsUom) ||
+    (skuCatalog?.width_cm ? String(skuCatalog.width_cm) : "");
+  const itemHeight =
+    convertDimension(get("item_height"), dimsUom) ||
+    (skuCatalog?.height_cm ? String(skuCatalog.height_cm) : "");
+
   const item: Item = {
-    name: get("product"),
-    sku: get("sku"),
-    hsn: get("hsn"),
+    name: get("product") || skuCatalog?.product_name || "",
+    sku: skuRaw,
+    hsn: resolvedHsn,
     quantity: itemQuantity(get("quantity")),
     price: get("price"),
     ...(get("product_id") ? { product_id: get("product_id") } : {}),
@@ -150,15 +240,39 @@ function parseMappedRow(
     ...(get("discount") && get("discount") !== "0"
       ? { discount: get("discount") }
       : {}),
+    ...(itemWeight ? { weight: itemWeight } : {}),
+    ...(itemLength ? { length: itemLength } : {}),
+    ...(itemWidth ? { width: itemWidth } : {}),
+    ...(itemHeight ? { height: itemHeight } : {}),
+    ...(get("item_description")
+      ? { description: get("item_description") }
+      : skuCatalog?.description
+        ? { description: skuCatalog.description }
+        : {}),
   };
+
   const parcel: Parcel = {
-    weight,
+    weight: rawParcelWeight,
     length,
     width,
     height,
     ...(get("box_no") ? { box_no: get("box_no") } : {}),
-    ...(get("box_type") ? { box_type: get("box_type") } : {}),
+    ...(get("box_type")
+      ? { box_type: get("box_type") }
+      : matchedPkg
+        ? { box_type: matchedPkg.name }
+        : {}),
+    ...(matchedPkg
+      ? {
+          package_id: matchedPkg.id,
+          ...(matchedPkg.tare_kg > 0 && Number(rawParcelWeight) > matchedPkg.tare_kg
+            ? { tare_kg: String(matchedPkg.tare_kg) }
+            : {}),
+          weight_basis: "gross" as const,
+        }
+      : {}),
   };
+
   const rawShipmentType = get("shipment_type").toLowerCase();
   if (rawShipmentType && !["document", "parcel"].includes(rawShipmentType))
     throw new InputError("Choose parcel or document.");
@@ -177,6 +291,41 @@ function parseMappedRow(
     throw new InputError("Product currency must match order currency.");
   const declaredValue = get("declared_value");
   if (declaredValue) money(declaredValue, "Declared value");
+
+  const invoiceCurrency = (get("invoice_currency") || currency).toUpperCase();
+  const invoiceValueRaw = get("invoice_value");
+  if (invoiceValueRaw) moneyTotal(invoiceValueRaw, "Invoice value");
+
+  const paymentMode = normalizePayment(get("payment_mode"));
+  const codAmountRaw = get("cod_amount");
+  const codAmount =
+    paymentMode === "cod" && codAmountRaw && moneyTotal(codAmountRaw, "COD amount") > 0
+      ? (moneyTotal(codAmountRaw) / 100).toFixed(2)
+      : undefined;
+
+  // Optional saved RTO address lookup by label
+  let rtoAddressId: string | undefined;
+  const rtoLabel = get("rto_address_label");
+  if (rtoLabel) {
+    const rtoRow = db
+      .prepare(
+        `SELECT id FROM address_book
+         WHERE customer_id=? AND active=1 AND role IN ('rto','return','pickup') AND lower(label)=lower(?)
+         LIMIT 1`,
+      )
+      .get(customerId, rtoLabel) as { id: string } | undefined;
+    if (!rtoRow)
+      throw new InputError(
+        `Saved RTO address "${rtoLabel}" was not found or is inactive for this customer.`,
+      );
+    rtoAddressId = rtoRow.id;
+  }
+
+  const rowTags = get("tags")
+    .split(/[;,]/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
   const purpose = get("courier_purpose").toLowerCase();
   const contents = get("parcel_contents") || item.name;
   const shipping =
@@ -202,6 +351,9 @@ function parseMappedRow(
     ...(ewaybillNo ? { ewaybill_no: ewaybillNo } : {}),
     ...(ewaybillDate ? { ewaybill_date: ewaybillDate } : {}),
     ...(get("awb") ? { external_awb: get("awb") } : {}),
+    ...(codAmount ? { cod_amount: codAmount } : {}),
+    ...(rtoAddressId ? { rto_address_id: rtoAddressId } : {}),
+    ...(rowTags.length ? { tags: rowTags } : {}),
     reference,
     customer_id: customerId,
     warehouse_id: warehouseId,
@@ -219,17 +371,42 @@ function parseMappedRow(
     packages: [parcel],
     invoice_number: get("invoice_number"),
     invoice_date: invoiceDate,
-    payment_mode: normalizePayment(get("payment_mode")),
+    payment_mode: paymentMode,
     carrier: get("carrier") || "No preference",
     notes: "",
   };
-  return { data, parcelReference, declaredValue, contents: get("parcel_contents") };
+  return {
+    data,
+    parcelReference,
+    declaredValue,
+    contents: get("parcel_contents"),
+    invoiceRow: {
+      invoice_number: get("invoice_number"),
+      invoice_date: invoiceDate,
+      amount: invoiceValueRaw,
+      currency: invoiceCurrency,
+      ewaybill_no: ewaybillNo,
+      ewaybill_date: ewaybillDate,
+    },
+    warnings,
+  };
 }
 
 type Parsed = ReturnType<typeof parseMappedRow>;
 
 function orderFields({ data, contents }: Parsed) {
-  const { items, packages, reference, shipping, ...fields } = data;
+  const {
+    items,
+    packages,
+    reference,
+    shipping,
+    invoice_number,
+    invoice_date,
+    ewaybill_no,
+    ewaybill_date,
+    tags,
+    ...fields
+  } = data;
   return {
     ...fields,
     shipping: shipping && { ...shipping, declared_value: "", description: contents },
@@ -239,12 +416,23 @@ function orderFields({ data, contents }: Parsed) {
 function combine(rows: Parsed[]) {
   const first = rows[0];
   const fields = orderFields(first);
-  const items: Item[] = [], packages: Parcel[] = [];
+  const items: Item[] = [],
+    packages: Parcel[] = [];
   const boxes = new Map<string, Parcel>();
-  let declared = "", parcel = "";
+  const invoiceMap = new Map<string, OrderInvoice>();
+  const warningSet = new Set<string>();
+  const tagSet = new Set<string>();
+  let declared = "",
+    parcel = "";
+  let explicitInvoiceValues = false;
+
   for (const row of rows) {
     if (!isDeepStrictEqual(fields, orderFields(row)))
-      throw new InputError("Conflicting recipient, payment, invoice or shipping details for one Order ID.");
+      throw new InputError(
+        "Conflicting recipient, payment, pickup, RTO or shipping details for one Order ID.",
+      );
+    for (const w of row.warnings) warningSet.add(w);
+    for (const t of row.data.tags || []) tagSet.add(t);
     if (row.declaredValue) {
       if (declared && money(declared) !== money(row.declaredValue))
         throw new InputError("Conflicting declared values for one Order ID.");
@@ -261,28 +449,107 @@ function combine(rows: Parsed[]) {
     const previous = key && boxes.get(key);
     if (previous) {
       validateMeasurements(box);
-      if (previous.box_type !== box.box_type ||
-          (["weight","length","width","height"] as const).some(k =>
-            Number(previous[k]) !== Number(box[k])))
-        throw new InputError("Conflicting measurements or type for the same box number.");
+      if (
+        previous.box_type !== box.box_type ||
+        (["weight", "length", "width", "height"] as const).some(
+          (k) => Number(previous[k]) !== Number(box[k]),
+        )
+      )
+        throw new InputError(
+          "Conflicting measurements or type for the same box number.",
+        );
     } else {
       if (key) boxes.set(key, box);
       packages.push(box);
     }
+
+    // Group distinct invoices by Invoice No (exact match deduplicates sibling product rows).
+    const inv = row.invoiceRow;
+    if (inv.invoice_number) {
+      const invKey = inv.invoice_number.toLowerCase();
+      if (inv.amount) explicitInvoiceValues = true;
+      const existingInv = invoiceMap.get(invKey);
+      if (existingInv) {
+        if (
+          existingInv.invoice_date !== inv.invoice_date ||
+          existingInv.currency !== inv.currency ||
+          (existingInv.ewaybill_no || "") !== (inv.ewaybill_no || "") ||
+          (existingInv.ewaybill_date || "") !== (inv.ewaybill_date || "") ||
+          (inv.amount &&
+            existingInv.amount &&
+            moneyTotal(existingInv.amount) !== moneyTotal(inv.amount))
+        ) {
+          throw new InputError(
+            `Conflicting details for invoice "${inv.invoice_number}" within one Order ID.`,
+          );
+        }
+        if (inv.amount && !existingInv.amount) {
+          existingInv.amount = (moneyTotal(inv.amount) / 100).toFixed(2);
+          existingInv.amount_paise = moneyTotal(inv.amount);
+        }
+      } else {
+        invoiceMap.set(invKey, {
+          invoice_number: inv.invoice_number,
+          invoice_date: inv.invoice_date,
+          amount: inv.amount ? (moneyTotal(inv.amount) / 100).toFixed(2) : "",
+          amount_paise: inv.amount ? moneyTotal(inv.amount) : undefined,
+          currency: inv.currency || "INR",
+          ...(inv.ewaybill_no ? { ewaybill_no: inv.ewaybill_no } : {}),
+          ...(inv.ewaybill_date ? { ewaybill_date: inv.ewaybill_date } : {}),
+        });
+      }
+    }
   }
-  const data = { ...first.data, items, packages, parcel_reference: parcel };
+
+  const totalPaise = items.reduce(
+    (sum, it) => sum + money(it.price) * it.quantity,
+    0,
+  );
+  const invoices = [...invoiceMap.values()];
+  if (invoices.length > 1) {
+    if (invoices.some((inv) => !inv.amount))
+      throw new InputError(
+        "When an order combines multiple invoices, every distinct invoice must include an explicit Invoice Value.",
+      );
+  } else if (invoices.length === 1 && !invoices[0].amount) {
+    invoices[0].amount = (totalPaise / 100).toFixed(2);
+    invoices[0].amount_paise = totalPaise;
+  }
+
+  const data: OrderData = {
+    ...first.data,
+    items,
+    packages,
+    parcel_reference: parcel,
+    ...(tagSet.size ? { tags: [...tagSet] } : {}),
+    ...(invoices.length
+      ? {
+          invoices,
+          invoice_number: invoices[0].invoice_number,
+          invoice_date: invoices[0].invoice_date,
+          ...(invoices[0].ewaybill_no
+            ? { ewaybill_no: invoices[0].ewaybill_no }
+            : {}),
+          ...(invoices[0].ewaybill_date
+            ? { ewaybill_date: invoices[0].ewaybill_date }
+            : {}),
+        }
+      : {}),
+  };
   if (data.shipping) {
-    const total = items.reduce((sum, it) => sum + money(it.price) * it.quantity, 0);
-    const names = [...new Set(items.map(it => it.name))];
+    const names = [...new Set(items.map((it) => it.name))];
     const joined = names.join(", ");
-    const fallback = joined.length <= 250 ? joined : names[0] + " (+" + (names.length - 1) + " other products)";
+    const fallback =
+      joined.length <= 250
+        ? joined
+        : names[0] + " (+" + (names.length - 1) + " other products)";
     data.shipping = {
       ...data.shipping,
-      declared_value: declared || (total / 100).toFixed(2),
+      declared_value: declared || (totalPaise / 100).toFixed(2),
       description: first.contents || fallback,
     };
   }
-  return data;
+  return { data, warnings: [...warningSet], explicitInvoiceValues };
 }
 
 type Result = {
@@ -294,6 +561,7 @@ type Result = {
   preview_key?: string;
   existing_id?: string;
   interrupted?: boolean;
+  warnings?: string[];
 };
 
 export function importOrders(db: DatabaseSync, user: User, input: unknown, commit = false) {
@@ -352,7 +620,12 @@ export function importOrders(db: DatabaseSync, user: User, input: unknown, commi
       if (interrupted) throw new InputError("Not attempted after a batch failure. Re-validate before retrying.");
       if (conflicts.has(key)) throw new InputError("Duplicate parcel reference within this file.");
       if (indices.length > 100) throw new InputError("Include 1–100 items per order.");
-      const data = combine(indices.map(i => parseMappedRow(rows[i], mapping, customerId, warehouseId)));
+      const combined = combine(
+        indices.map((i) =>
+          parseMappedRow(db, rows[i], mapping, customerId, warehouseId),
+        ),
+      );
+      const data = combined.data;
       const processOrder = () => {
         // Bind the preview to the entire group and both mutable pickup records.
         const revisions = db.prepare(
@@ -386,9 +659,27 @@ export function importOrders(db: DatabaseSync, user: User, input: unknown, commi
       const output = commit ? transaction(db, processOrder) : processOrder();
       let message = commit ? "Saved" : "Valid";
       if (indices.length > 1)
-        message += " (" + data.items.length + " items, " + data.packages.length + " boxes combined)";
+        message +=
+          " (" +
+          data.items.length +
+          " items, " +
+          data.packages.length +
+          " boxes" +
+          ((data.invoices?.length || 1) > 1
+            ? ", " + data.invoices!.length + " invoices"
+            : "") +
+          " combined)";
+      if (combined.warnings.length)
+        message += " · Warning: " + combined.warnings.join(" | ");
       for (const i of indices)
-        results[i] = { row: i + 2, reference, status: commit ? "imported" : "ready", message, ...output };
+        results[i] = {
+          row: i + 2,
+          reference,
+          status: commit ? "imported" : "ready",
+          message,
+          ...(combined.warnings.length ? { warnings: combined.warnings } : {}),
+          ...output,
+        };
     } catch (error) {
       if (!(error instanceof InputError)) {
         if (!commit) throw error;

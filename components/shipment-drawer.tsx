@@ -474,17 +474,19 @@ export function ShipmentDrawer({
                     <div>
                       <h4>Return / RTO address</h4>
                       <address>
-                        <strong>{s.snapshot.pickup.name}</strong>
+                        <strong>{(s.snapshot.rto || s.snapshot.pickup).name}</strong>
                         <br />
-                        {s.snapshot.pickup.address}
+                        {(s.snapshot.rto || s.snapshot.pickup).address}
                         <br />
-                        {s.snapshot.pickup.city}, {s.snapshot.pickup.state}{" "}
-                        {s.snapshot.pickup.pincode}
+                        {(s.snapshot.rto || s.snapshot.pickup).city},{" "}
+                        {(s.snapshot.rto || s.snapshot.pickup).state}{" "}
+                        {(s.snapshot.rto || s.snapshot.pickup).pincode}
                       </address>
-                      <small className="muted">
-                        Defaults to pickup snapshot. Separate RTO address book
-                        roles arrive in Phase 2.
-                      </small>
+                      {!s.snapshot.rto && (
+                        <small className="muted">
+                          Uses pickup snapshot (no separate RTO address selected).
+                        </small>
+                      )}
                     </div>
                   </div>
                 </section>

@@ -89,7 +89,8 @@ const navigation: NavEntry[] = [
     dividerBefore: true,
     children: [
       { href: "/customers", label: "Customers" },
-      { href: "/warehouses", label: "Pickup locations" },
+      { href: "/warehouses", label: "Addresses & pickups" },
+      { href: "/settings/catalogs", label: "Packages & SKU-HSN" },
       { href: "/automation", label: "Shipping rules" },
       { href: "/integrations", label: "Integration" },
       { href: "/insights", label: "Freight & feedback" },

@@ -317,6 +317,14 @@ export function TripsPanel({
                   >
                     {isFiltered ? "Clear filter" : "Filter orders"}
                   </Link>
+                  {editable && trip.total_orders > 0 && (
+                    <Link
+                      href={`/shipments/new?trip=${trip.id}`}
+                      className="text-link"
+                    >
+                      Ship in Composer
+                    </Link>
+                  )}
                   <button
                     type="button"
                     className="text-link"

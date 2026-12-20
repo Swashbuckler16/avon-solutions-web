@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/auth-core";
 import { getDb } from "@/lib/db";
 import { customers, warehouses, getOrder, InputError } from "@/lib/orders";
+import { listAddresses, listPackages, listSkus } from "@/lib/catalogs";
 import { PageHeading } from "@/components/ui";
 import { CreateOrderWorkspace } from "@/components/create-order-tabs";
 
@@ -60,6 +61,9 @@ export default async function NewOrder({
         initialMode={initialMode}
         customers={customers(db, user)}
         warehouses={warehouses(db, user)}
+        addresses={listAddresses(db, user, { activeOnly: true })}
+        packageProfiles={listPackages(db, user, { activeOnly: true })}
+        skuMappings={listSkus(db, user, { activeOnly: true })}
         mappings={mappings}
         order={source}
         clone={!!source}

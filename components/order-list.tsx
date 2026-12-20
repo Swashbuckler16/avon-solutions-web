@@ -466,8 +466,9 @@ export function OrderList({
       );
     }
     setBatchNotice(
-      `Prepared selection contract for ${contract.order_ids.length} order(s) (${contract.ready_count} ready, ${contract.held_count} held, ${contract.non_bookable_count} shipped/cancelled). Unified multi-card batch shipping composer arrives in Phase 2; you can use Dispatch planning today.`,
+      `Prepared selection contract for ${contract.order_ids.length} order(s). Opening Multi-Shipment Composer…`,
     );
+    router.push("/shipments/new?batch=1");
   }
 
   return (
@@ -621,11 +622,11 @@ export function OrderList({
 
             <button
               type="button"
-              className="button button-secondary"
+              className="button"
               disabled={busy}
               onClick={handlePrepareBatchShipping}
             >
-              Prepare batch shipping (Phase 2)
+              Ship selected in Composer ({selectedEntries.length})
             </button>
           </div>
         </div>

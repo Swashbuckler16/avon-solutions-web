@@ -60,6 +60,17 @@ export const extendedImportFields = [
   "currency",
   "declared_value",
   "awb",
+  "cod_amount",
+  "item_weight",
+  "item_length",
+  "item_width",
+  "item_height",
+  "item_description",
+  "invoice_value",
+  "invoice_currency",
+  "package_code",
+  "rto_address_label",
+  "tags",
 ] as const;
 
 export const bulkExcelHeaders = [
@@ -184,6 +195,7 @@ export const bulkExcelPresetMapping: Record<string, string> = {
   currency: "Order Currency",
   declared_value: "Order Total Amount",
   awb: "AWB",
+  cod_amount: "COD Amount",
   carrier: "",
 };
 
@@ -298,6 +310,60 @@ export function businessDate(now = new Date()) {
   const part = (type: string) => parts.find((p) => p.type === type)!.value;
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
+
+export function packageWeights(
+  packages: { weight: string; length: string; width: string; height: string }[],
+) {
+  const toMilli = (raw: string) => {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return 0n;
+    return BigInt(Math.round(n * 1000));
+  };
+  let actualMilli = 0n;
+  let volUnits = 0n;
+  let chargeableUnits = 0n;
+  for (const p of packages) {
+    const w = toMilli(p.weight);
+    const l = toMilli(p.length);
+    const wd = toMilli(p.width);
+    const h = toMilli(p.height);
+    actualMilli += w;
+    const actualUnit = w * 5_000_000_000n;
+    const volumeUnit = l * wd * h;
+    volUnits += volumeUnit;
+    chargeableUnits += actualUnit > volumeUnit ? actualUnit : volumeUnit;
+  }
+  const halfKilo = 2_500_000_000_000n;
+  const actualKg = Number(actualMilli) / 1000;
+  const volumetricKg =
+    volUnits > 0n
+      ? Number((volUnits + 4_999_999_999n) / 5_000_000_000n) / 1000
+      : 0;
+  const chargeableKg =
+    chargeableUnits > 0n
+      ? Number((chargeableUnits + halfKilo - 1n) / halfKilo) / 2
+      : 0;
+  return { actualKg, volumetricKg, chargeableKg };
+}
+
+export const ADDRESS_ROLES = [
+  "pickup",
+  "seller",
+  "delivery",
+  "return",
+  "rto",
+] as const;
+export type AddressRole = (typeof ADDRESS_ROLES)[number];
+
+export const PACKAGE_TYPES = [
+  "box",
+  "mailer",
+  "pallet",
+  "tube",
+  "crate",
+  "custom",
+] as const;
+export type PackageType = (typeof PACKAGE_TYPES)[number];
 
 // One current-page snapshot drives bulk counts, confirmation and submitted revisions.
 export function visibleOrderSelection<T extends { id: string; revision: number }>(

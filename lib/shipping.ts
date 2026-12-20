@@ -29,6 +29,7 @@ export type ShippingSnapshot = {
   recipient_country?: string;
   pickup: Address;
   recipient: Address;
+  rto?: Address;
   total_paise: number;
   reference: string;
   parcel_reference?: string;
@@ -157,6 +158,7 @@ export function quoteShipment(
   user: User,
   input: unknown,
   now = Date.now(),
+  proposal?: { warehouse_id?: string; packages?: OrderData["packages"] },
 ) {
   writable(user);
   const v = record(input);
@@ -166,15 +168,32 @@ export function quoteShipment(
   return transaction(db, () => {
     const order = eligibility(db, user, orderId, parentId);
     const original = parentId ? getShipment(db, user, parentId).snapshot : null;
-    const { data, total } = validateOrder(db, user, original ? {
-      ...original.order,
-      warehouse_id: v.return_warehouse_id || original.order.warehouse_id,
-    } : order.details);
+    const rtoOverrideId =
+      !parentId && typeof v.rto_address_id === "string" && v.rto_address_id.trim()
+        ? v.rto_address_id.trim()
+        : undefined;
+    const { data, total } = validateOrder(
+      db,
+      user,
+      original
+        ? {
+            ...original.order,
+            warehouse_id: v.return_warehouse_id || original.order.warehouse_id,
+          }
+        : {
+            ...order.details,
+            ...(proposal?.warehouse_id ? { warehouse_id: proposal.warehouse_id } : {}),
+            ...(proposal?.packages ? { packages: proposal.packages } : {}),
+            ...(rtoOverrideId ? { rto_address_id: rtoOverrideId, rto_address: undefined } : {}),
+          },
+      original ? { allowInactiveRefs: true } : undefined,
+    );
     const warehouse = db
       .prepare("SELECT details,revision FROM warehouses WHERE id=?")
       .get(data.warehouse_id)!;
     let pickup = address(JSON.parse(String(warehouse.details))),
       recipient = data.recipient;
+    const rto = data.rto_address || pickup;
     if (parentId) {
       recipient = pickup;
       pickup = original!.recipient;
@@ -186,6 +205,7 @@ export function quoteShipment(
       },
       pickup,
       recipient,
+      rto,
       pickup_country: parentId ? original!.recipient_country || original!.order.shipping?.country || "IN" : "IN",
       recipient_country: parentId ? "IN" : data.shipping?.country || "IN",
       total_paise: total,
@@ -244,13 +264,14 @@ export function requireSimulator(v: Record<string, unknown>) {
 
 export function pendingBookingForOrder(db: DatabaseSync, user: User, orderId: string) {
   const row = db.prepare(
-    `SELECT b.booking_ref, q.carrier, q.service, q.price_paise, b.created_at
+    `SELECT b.booking_ref, b.request_key, q.carrier, q.service, q.price_paise, b.created_at
      FROM booking_attempts b JOIN shipping_quotes q ON q.id=b.quote_id
      JOIN orders o ON o.id=b.order_id
      WHERE b.order_id=? AND b.outcome='pending' AND (? IS NULL OR o.customer_id=?)`,
   ).get(orderId, user.customer_id ?? null, user.customer_id ?? null);
   return row ? {
     booking_ref: String(row.booking_ref),
+    request_key: String(row.request_key),
     carrier: String(row.carrier),
     service: String(row.service),
     price_paise: Number(row.price_paise),
@@ -453,8 +474,8 @@ export function bookShipment(
     if (quote.expires_at <= now)
       throw new InputError("Quote expired. Fetch services again.", 409);
     const order = eligibility(db, user, quote.order_id, quote.parent_id);
-    const bookingData = quote.parent_id ? quote.snapshot.order : order.details;
-    validateOrder(db, user, bookingData);
+    const bookingData = quote.parent_id ? quote.snapshot.order : quote.snapshot.order || order.details;
+    validateOrder(db, user, bookingData, quote.parent_id ? { allowInactiveRefs: true } : undefined);
     const warehouse = db
       .prepare("SELECT revision FROM warehouses WHERE id=?")
       .get(bookingData.warehouse_id)!;

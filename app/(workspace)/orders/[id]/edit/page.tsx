@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/auth-core";
 import { getDb } from "@/lib/db";
 import { getOrder, customers, warehouses, InputError } from "@/lib/orders";
+import { listAddresses, listPackages, listSkus } from "@/lib/catalogs";
 import { PageHeading } from "@/components/ui";
 import { OrderEditor } from "@/components/operations-forms";
 export default async function Edit({
@@ -36,6 +37,9 @@ export default async function Edit({
       <OrderEditor
         customers={customers(db, user)}
         warehouses={warehouses(db, user)}
+        addresses={listAddresses(db, user, { activeOnly: true })}
+        packageProfiles={listPackages(db, user, { activeOnly: true })}
+        skuMappings={listSkus(db, user, { activeOnly: true })}
         order={order}
       />
     </>

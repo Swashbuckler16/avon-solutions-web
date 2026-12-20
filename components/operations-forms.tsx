@@ -7,12 +7,20 @@ import type {
   Customer,
   Warehouse,
   OrderData,
+  OrderInvoice,
   Order,
   Item,
   Parcel,
   ShippingDetails,
 } from "@/lib/orders";
-import { carriers, businessDate, customerLabel } from "@/lib/order-format";
+import type { PackageProfile, SavedAddress, SkuMapping } from "@/lib/catalogs";
+import {
+  carriers,
+  businessDate,
+  customerLabel,
+  declaredCurrencies,
+  packageWeights,
+} from "@/lib/order-format";
 import { postAccess, type IssuedAccessCode } from "@/lib/access-client";
 
 export async function operation<T>(
@@ -571,49 +579,94 @@ export function DirectoryEditor({
 }
 const emptyItem: Item = { name: "", sku: "", hsn: "", quantity: 1, price: "" };
 const emptyParcel: Parcel = { weight: "", length: "", width: "", height: "" };
+function emptyInvoice(currency = "INR"): OrderInvoice {
+  return {
+    invoice_number: "",
+    invoice_date: businessDate(),
+    amount: "",
+    currency,
+    ewaybill_no: "",
+    ewaybill_date: "",
+    reference_note: "",
+  };
+}
+
 export function OrderEditor({
   customers,
   warehouses,
+  addresses = [],
+  packageProfiles = [],
+  skuMappings = [],
   order,
   clone = false,
 }: {
   customers: Customer[];
   warehouses: Warehouse[];
+  addresses?: SavedAddress[];
+  packageProfiles?: PackageProfile[];
+  skuMappings?: SkuMapping[];
   order?: Order;
   clone?: boolean;
 }) {
   const router = useRouter(),
     existing = order?.details as OrderData | undefined;
-  const [value, setValue] = useState<OrderData>(() =>
-    existing?.items
-      ? {
-          ...existing,
-          reference: clone ? "" : existing.reference,
-          parcel_reference: clone ? "" : order?.parcel_reference || "",
-          external_awb: clone ? "" : existing.external_awb,
-          ewaybill_no: clone ? "" : existing.ewaybill_no,
-          ewaybill_date: clone ? "" : existing.ewaybill_date,
-        }
-      : {
-          reference: "",
-          parcel_reference: "",
-          store_name: "",
-          shipment_type: "parcel",
-          ewaybill_no: "",
-          ewaybill_date: "",
-          external_awb: "",
-          customer_id: customers.find((c) => c.active)?.id || "",
-          warehouse_id: "",
-          payment_mode: "prepaid",
-          recipient: emptyAddress,
-          items: [{ ...emptyItem }],
-          packages: [{ ...emptyParcel }],
-          invoice_number: "",
-          invoice_date: businessDate(),
-          carrier: "No preference",
-          notes: "",
-        },
+  const [value, setValue] = useState<OrderData>(() => {
+    if (existing?.items) {
+      const initialInvoices: OrderInvoice[] =
+        existing.invoices && existing.invoices.length > 0
+          ? existing.invoices.map((inv) => ({
+              ...inv,
+              ewaybill_no: clone ? "" : inv.ewaybill_no || "",
+              ewaybill_date: clone ? "" : inv.ewaybill_date || "",
+            }))
+          : [
+              {
+                invoice_number: existing.invoice_number || "",
+                invoice_date: existing.invoice_date || businessDate(),
+                amount: order ? (order.amount_paise / 100).toFixed(2) : "",
+                currency: "INR",
+                ewaybill_no: clone ? "" : existing.ewaybill_no || "",
+                ewaybill_date: clone ? "" : existing.ewaybill_date || "",
+              },
+            ];
+      return {
+        ...existing,
+        reference: clone ? "" : existing.reference,
+        parcel_reference: clone ? "" : order?.parcel_reference || "",
+        external_awb: clone ? "" : existing.external_awb,
+        ewaybill_no: clone ? "" : existing.ewaybill_no,
+        ewaybill_date: clone ? "" : existing.ewaybill_date,
+        invoices: initialInvoices,
+      };
+    }
+    return {
+      reference: "",
+      parcel_reference: "",
+      store_name: "",
+      shipment_type: "parcel",
+      ewaybill_no: "",
+      ewaybill_date: "",
+      external_awb: "",
+      customer_id: customers.find((c) => c.active)?.id || "",
+      warehouse_id: "",
+      payment_mode: "prepaid",
+      recipient: emptyAddress,
+      items: [{ ...emptyItem }],
+      packages: [{ ...emptyParcel }],
+      invoices: [emptyInvoice("INR")],
+      invoice_number: "",
+      invoice_date: businessDate(),
+      carrier: "No preference",
+      notes: "",
+    };
+  });
+  const [tagsText, setTagsText] = useState(() =>
+    (existing?.tags || []).join(", "),
   );
+  const [useSellerOverride, setUseSellerOverride] = useState(() =>
+    Boolean(existing?.seller_override),
+  );
+  const [skuNotices, setSkuNotices] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false),
     [generating, setGenerating] = useState(false),
     [confirmed, setConfirmed] = useState(false),
@@ -625,22 +678,128 @@ export function OrderEditor({
   };
   const set = (key: keyof OrderData, v: unknown) =>
     updateValue((old) => ({ ...old, [key]: v }));
-  const total = value.items.reduce(
-    (n, i) => n + Number(i.price || 0) * Number(i.quantity),
-    0,
-  );
+
+  // Exact integer-paise rollup for items & invoices.
+  const totalPaise = value.items.reduce((sum, it) => {
+    const unit = Math.round(Number(it.price || 0) * 100);
+    return sum + (Number.isFinite(unit) ? unit * Number(it.quantity || 0) : 0);
+  }, 0);
+  const total = totalPaise / 100;
   const totalQty = value.items.reduce((n, i) => n + Number(i.quantity || 0), 0);
-  const totalWeight = value.packages.reduce(
-    (n, p) => n + Number(p.weight || 0),
-    0,
+  const invoicesList =
+    value.invoices && value.invoices.length > 0
+      ? value.invoices
+      : [
+          {
+            invoice_number: value.invoice_number,
+            invoice_date: value.invoice_date,
+            amount: totalPaise > 0 ? (totalPaise / 100).toFixed(2) : "",
+            currency: "INR",
+            ewaybill_no: value.ewaybill_no || "",
+            ewaybill_date: value.ewaybill_date || "",
+          },
+        ];
+  const invoiceTotalsByCurrency = invoicesList.reduce<Record<string, number>>(
+    (acc, inv) => {
+      const cur = (inv.currency || "INR").toUpperCase();
+      const vPaise = inv.amount
+        ? Math.round(Number(inv.amount) * 100)
+        : invoicesList.length === 1
+          ? totalPaise
+          : 0;
+      acc[cur] = (acc[cur] || 0) + (Number.isFinite(vPaise) ? vPaise : 0);
+      return acc;
+    },
+    {},
   );
+  const invoiceCurrencyKeys = Object.keys(invoiceTotalsByCurrency);
+  const formattedInvoiceTotals = invoiceCurrencyKeys
+    .map((cur) => {
+      const amount = invoiceTotalsByCurrency[cur] / 100;
+      return cur === "INR"
+        ? amount.toLocaleString("en-IN", { style: "currency", currency: "INR" })
+        : `${cur} ${amount.toFixed(2)}`;
+    })
+    .join(" + ");
+  const weights = packageWeights(value.packages);
+  const totalWeight = weights.actualKg;
+
   const selectedCustomer = customers.find((c) => c.id === value.customer_id);
   const selectedWarehouse = warehouses.find((w) => w.id === value.warehouse_id);
+  const customerAddresses = addresses.filter(
+    (a) => a.active && a.customer_id === value.customer_id,
+  );
+  const deliveryAddresses = customerAddresses.filter(
+    (a) => a.role === "delivery",
+  );
+  const rtoAddresses = customerAddresses.filter((a) =>
+    ["rto", "return", "pickup"].includes(a.role),
+  );
+  const sellerAddresses = customerAddresses.filter((a) => a.role === "seller");
+  const customerPackages = packageProfiles.filter(
+    (p) => p.active && p.customer_id === value.customer_id,
+  );
+  const customerSkus = skuMappings.filter(
+    (s) => s.active && s.customer_id === value.customer_id,
+  );
+  const selectedRto = rtoAddresses.find((a) => a.id === value.rto_address_id);
+
   const isInternational = Boolean(
     value.shipping && value.shipping.country && value.shipping.country !== "IN",
   );
   const { address, city, state, pincode } = value.recipient;
-  const addressParts = [address, city, state, pincode, isInternational ? value.shipping?.country : "IN"];
+  const addressParts = [
+    address,
+    city,
+    state,
+    pincode,
+    isInternational ? value.shipping?.country : "IN",
+  ];
+
+  function applySkuDefaults(index: number, rawSku: string) {
+    const clean = rawSku.trim().toLowerCase();
+    const match = customerSkus.find((s) => s.sku.toLowerCase() === clean);
+    if (!match) {
+      setSkuNotices((prev) => ({
+        ...prev,
+        [index]: clean ? "No active SKU mapping found for this customer." : "",
+      }));
+      return;
+    }
+    const item = value.items[index];
+    const hsnConflict = Boolean(
+      item.hsn.trim() && match.hsn && item.hsn.trim() !== match.hsn,
+    );
+    updateValue((old) => ({
+      ...old,
+      items: old.items.map((it, i) =>
+        i !== index
+          ? it
+          : {
+              ...it,
+              name: it.name.trim() ? it.name : match.product_name,
+              hsn: it.hsn.trim() ? it.hsn : match.hsn,
+              weight:
+                it.weight ||
+                (match.default_weight_kg ? String(match.default_weight_kg) : ""),
+              length:
+                it.length || (match.length_cm ? String(match.length_cm) : ""),
+              width:
+                it.width || (match.width_cm ? String(match.width_cm) : ""),
+              height:
+                it.height || (match.height_cm ? String(match.height_cm) : ""),
+              description: it.description || match.description || "",
+            },
+      ),
+    }));
+    setSkuNotices((prev) => ({
+      ...prev,
+      [index]: hsnConflict
+        ? `Conflict: manual HSN ${item.hsn.trim()} kept (saved SKU mapping has ${match.hsn}).`
+        : `Applied defaults from SKU "${match.sku}" (HSN ${match.hsn || "—"}).`,
+    }));
+  }
+
   return (
     <form
       className="order-editor"
@@ -656,9 +815,32 @@ export function OrderEditor({
         setBusy(true);
         setError("");
         try {
+          const normalizedInvoices = invoicesList.map((inv) => ({
+            ...inv,
+            amount:
+              inv.amount && inv.amount.trim()
+                ? inv.amount.trim()
+                : (totalPaise / 100).toFixed(2),
+            currency: inv.currency || "INR",
+          }));
+          const parsedTags = tagsText
+            .split(",")
+            .map((t) => t.trim())
+            .filter(Boolean);
+          const payload: Record<string, unknown> = {
+            ...value,
+            invoices: normalizedInvoices,
+            invoice_number: normalizedInvoices[0].invoice_number,
+            invoice_date: normalizedInvoices[0].invoice_date,
+            ewaybill_no: normalizedInvoices[0].ewaybill_no || "",
+            ewaybill_date: normalizedInvoices[0].ewaybill_date || "",
+            seller_override: useSellerOverride ? value.seller_override : undefined,
+            tags: parsedTags,
+            revision: order?.revision,
+          };
           const result = await operation<{ id: string }>(
             "order",
-            { ...value, revision: order?.revision },
+            payload,
             clone ? undefined : order?.id,
           );
           router.push(`/orders/${result.id}`);
@@ -710,10 +892,18 @@ export function OrderEditor({
                 onChange={(e) => {
                   genSeq.current++;
                   setGenerating(false);
+                  setSkuNotices({});
                   updateValue((old) => ({
                     ...old,
                     customer_id: e.target.value,
                     warehouse_id: "",
+                    delivery_address_id: "",
+                    rto_address_id: "",
+                    rto_address: undefined,
+                    packages: old.packages.map((p) => {
+                      const { package_id: _pid, tare_kg: _tare, ...rest } = p;
+                      return rest;
+                    }),
                   }));
                 }}
               >
@@ -773,7 +963,87 @@ export function OrderEditor({
               maxLength={80}
               required={false}
             />
+            {value.payment_mode === "cod" && (
+              <Field
+                label="COD collection amount (INR, optional override)"
+                value={value.cod_amount || ""}
+                type="number"
+                min={0.01}
+                step="0.01"
+                onChange={(v) => set("cod_amount", v)}
+                required={false}
+              />
+            )}
+            <Field
+              label="Order tags (comma separated, optional)"
+              value={tagsText}
+              onChange={(v) => {
+                setConfirmed(false);
+                setTagsText(v);
+              }}
+              maxLength={160}
+              required={false}
+            />
           </div>
+          <details className="filter-panel" open={useSellerOverride}>
+            <summary
+              onClick={(e) => {
+                e.preventDefault();
+                setConfirmed(false);
+                setUseSellerOverride((open) => {
+                  const next = !open;
+                  if (next && !value.seller_override) {
+                    set("seller_override", { ...emptyAddress });
+                  }
+                  return next;
+                });
+              }}
+            >
+              Seller address override (optional — defaults to selected pickup)
+            </summary>
+            {useSellerOverride && (
+              <div className="drawer-section-stack">
+                {sellerAddresses.length > 0 && (
+                  <label className="op-field">
+                    Choose saved seller address
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const found = sellerAddresses.find(
+                          (a) => a.id === e.target.value,
+                        );
+                        if (!found) return;
+                        set("seller_override", {
+                          name: found.contact_name,
+                          company: found.company_name,
+                          phone: found.phone,
+                          email: found.email,
+                          tax_id: found.tax_id,
+                          address: [found.line1, found.line2, found.line3]
+                            .filter(Boolean)
+                            .join(", "),
+                          city: found.city,
+                          state: found.state,
+                          pincode: found.pincode,
+                        });
+                      }}
+                    >
+                      <option value="">Select saved seller address…</option>
+                      {sellerAddresses.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.label} · {a.city} ({a.pincode})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <AddressFields
+                  value={value.seller_override || emptyAddress}
+                  onChange={(a) => set("seller_override", a)}
+                />
+              </div>
+            )}
+          </details>
           <div className="op-actions">
             {(!order || clone) && (
               <button
@@ -825,7 +1095,63 @@ export function OrderEditor({
           </div>
         </section>
         <section className="card op-panel">
-          <h2>2. Deliver to</h2>
+          <h2>2. Deliver to & RTO address</h2>
+          {deliveryAddresses.length > 0 && (
+            <label className="op-field">
+              Fill from saved delivery address
+              <select
+                value={value.delivery_address_id || ""}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  const found = deliveryAddresses.find((a) => a.id === id);
+                  if (!found) {
+                    set("delivery_address_id", "");
+                    return;
+                  }
+                  updateValue((old) => ({
+                    ...old,
+                    delivery_address_id: found.id,
+                    recipient: {
+                      name: found.contact_name,
+                      company: found.company_name || undefined,
+                      email: found.email || undefined,
+                      tax_id: found.tax_id || undefined,
+                      phone: found.phone,
+                      address: [found.line1, found.line2, found.line3]
+                        .filter(Boolean)
+                        .join(", "),
+                      city: found.city,
+                      state: found.state,
+                      pincode: found.pincode,
+                    },
+                    shipping: {
+                      country: found.country || "IN",
+                      currency:
+                        (found.country || "IN") === "IN"
+                          ? "INR"
+                          : old.shipping?.currency && old.shipping.currency !== "INR"
+                            ? old.shipping.currency
+                            : "USD",
+                      declared_value: old.shipping?.declared_value || "0",
+                      purpose: old.shipping?.purpose || "sale",
+                      incoterm: old.shipping?.incoterm || "DAP",
+                      description: old.shipping?.description || "",
+                      appointment_date: old.shipping?.appointment_date || "",
+                      appointment_time: old.shipping?.appointment_time || "",
+                      timezone: old.shipping?.timezone || "Asia/Kolkata",
+                    },
+                  }));
+                }}
+              >
+                <option value="">Manual entry (no saved delivery selected)</option>
+                {deliveryAddresses.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label} · {a.contact_name} · {a.city} ({a.pincode})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <ShippingFields
             value={value.shipping}
             onChange={(v) => set("shipping", v)}
@@ -857,73 +1183,185 @@ export function OrderEditor({
               maxLength={160}
               required={false}
             />
+            <label className="op-field">
+              Alternative RTO address (optional — defaults to pickup)
+              <select
+                value={value.rto_address_id || ""}
+                onChange={(e) =>
+                  updateValue((old) => ({
+                    ...old,
+                    rto_address_id: e.target.value || undefined,
+                    rto_address: undefined,
+                  }))
+                }
+              >
+                <option value="">Use pickup warehouse as RTO</option>
+                {rtoAddresses.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label} ({a.role.toUpperCase()}) · {a.city} ({a.pincode})
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
         </section>
         <section className="card op-panel">
-          <h2>3. Products & invoice</h2>
-          {value.items.map((item, index) => (
-            <fieldset key={index} className="line-item">
-              <legend>Item {index + 1}</legend>
-              <div className="op-grid three">
-                {(
-                  [
-                    ["name", "Product name"],
-                    ["sku", "SKU"],
-                    ["hsn", "HSN"],
-                    ["quantity", "Quantity"],
-                    ["price", "Unit price (INR)"],
-                  ] as const
-                ).map(([key, label]) => (
+          <h2>3. Products & multiple invoices</h2>
+          {customerSkus.length > 0 && (
+            <datalist id="customer-sku-list">
+              {customerSkus.map((s) => (
+                <option
+                  key={s.id}
+                  value={s.sku}
+                  label={`${s.product_name}${s.hsn ? ` · HSN ${s.hsn}` : ""}`}
+                />
+              ))}
+            </datalist>
+          )}
+          {value.items.map((item, index) => {
+            const linePaise =
+              Math.round(Number(item.price || 0) * 100) *
+              Number(item.quantity || 0);
+            return (
+              <fieldset key={index} className="line-item">
+                <legend>
+                  Item {index + 1} · Line total:{" "}
+                  {Number.isFinite(linePaise)
+                    ? (linePaise / 100).toLocaleString("en-IN", {
+                        style: "currency",
+                        currency: "INR",
+                      })
+                    : "—"}
+                </legend>
+                <div className="op-grid three">
+                  {(
+                    [
+                      ["name", "Product name"],
+                      ["sku", "SKU"],
+                      ["hsn", "HSN / HS code"],
+                      ["quantity", "Quantity"],
+                      ["price", "Unit price (INR)"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <Field
+                      key={key}
+                      label={label}
+                      value={item[key]}
+                      type={
+                        key === "quantity" || key === "price"
+                          ? "number"
+                          : "text"
+                      }
+                      min={
+                        key === "quantity" ? 1 : key === "price" ? 0 : undefined
+                      }
+                      step={
+                        key === "price"
+                          ? "0.01"
+                          : key === "quantity"
+                            ? "1"
+                            : undefined
+                      }
+                      required={!["sku", "hsn"].includes(key)}
+                      onChange={(v) =>
+                        set(
+                          "items",
+                          value.items.map((it, i) =>
+                            i === index
+                              ? {
+                                  ...it,
+                                  [key]: key === "quantity" ? Number(v) : v,
+                                }
+                              : it,
+                          ),
+                        )
+                      }
+                    />
+                  ))}
+                  {customerSkus.length > 0 && (
+                    <div className="op-field">
+                      <span>SKU–HSN lookup</span>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        disabled={!item.sku.trim()}
+                        onClick={() => applySkuDefaults(index, item.sku)}
+                      >
+                        Fill from SKU master
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {skuNotices[index] && (
+                  <p className="field-help" role="status">
+                    {skuNotices[index]}
+                  </p>
+                )}
+                <details>
+                  <summary>
+                    Item weight, dimensions & description (optional — separate
+                    from box dimensions)
+                  </summary>
+                  <div className="op-grid four">
+                    {(
+                      [
+                        ["weight", "Item weight (kg)"],
+                        ["length", "Item length (cm)"],
+                        ["width", "Item width (cm)"],
+                        ["height", "Item height (cm)"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <Field
+                        key={key}
+                        label={label}
+                        value={item[key] || ""}
+                        type="number"
+                        step="0.001"
+                        min={0.001}
+                        required={false}
+                        onChange={(v) =>
+                          set(
+                            "items",
+                            value.items.map((it, i) =>
+                              i === index ? { ...it, [key]: v } : it,
+                            ),
+                          )
+                        }
+                      />
+                    ))}
+                  </div>
                   <Field
-                    key={key}
-                    label={label}
-                    value={item[key]}
-                    type={
-                      key === "quantity" || key === "price" ? "number" : "text"
-                    }
-                    min={
-                      key === "quantity" ? 1 : key === "price" ? 0 : undefined
-                    }
-                    step={
-                      key === "price"
-                        ? "0.01"
-                        : key === "quantity"
-                          ? "1"
-                          : undefined
-                    }
-                    required={!["sku", "hsn"].includes(key)}
+                    label="Product description"
+                    value={item.description || ""}
+                    maxLength={250}
+                    required={false}
                     onChange={(v) =>
                       set(
                         "items",
                         value.items.map((it, i) =>
-                          i === index
-                            ? {
-                                ...it,
-                                [key]: key === "quantity" ? Number(v) : v,
-                              }
-                            : it,
+                          i === index ? { ...it, description: v } : it,
                         ),
                       )
                     }
                   />
-                ))}
-              </div>
-              {value.items.length > 1 && (
-                <button
-                  type="button"
-                  className="text-link"
-                  onClick={() =>
-                    set(
-                      "items",
-                      value.items.filter((_, i) => i !== index),
-                    )
-                  }
-                >
-                  Remove item {index + 1}
-                </button>
-              )}
-            </fieldset>
-          ))}
+                </details>
+                {value.items.length > 1 && (
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() =>
+                      set(
+                        "items",
+                        value.items.filter((_, i) => i !== index),
+                      )
+                    }
+                  >
+                    Remove item {index + 1}
+                  </button>
+                )}
+              </fieldset>
+            );
+          })}
           <button
             type="button"
             className="button button-secondary"
@@ -932,45 +1370,154 @@ export function OrderEditor({
           >
             + Add product
           </button>
-          <div className="op-grid">
-            <Field
-              label="Invoice number"
-              value={value.invoice_number}
-              onChange={(v) => set("invoice_number", v)}
-            />
-            <Field
-              label="Invoice date"
-              value={value.invoice_date}
-              onChange={(v) => set("invoice_date", v)}
-              type="date"
-            />
-            <Field
-              label="E-Waybill number"
-              value={value.ewaybill_no || ""}
-              onChange={(v) => set("ewaybill_no", v)}
-              maxLength={40}
-              required={false}
-            />
-            <Field
-              label="E-Waybill date"
-              value={value.ewaybill_date || ""}
-              onChange={(v) => set("ewaybill_date", v)}
-              type="date"
-              required={false}
-            />
-          </div>
+
+          <h3>Invoices & e-waybills ({invoicesList.length})</h3>
+          {invoicesList.map((inv, idx) => (
+            <fieldset key={idx} className="line-item">
+              <legend>Invoice {idx + 1}</legend>
+              <div className="op-grid three">
+                <Field
+                  label="Invoice number"
+                  value={inv.invoice_number}
+                  maxLength={60}
+                  onChange={(v) =>
+                    set(
+                      "invoices",
+                      invoicesList.map((row, i) =>
+                        i === idx ? { ...row, invoice_number: v } : row,
+                      ),
+                    )
+                  }
+                />
+                <Field
+                  label="Invoice date"
+                  value={inv.invoice_date}
+                  type="date"
+                  onChange={(v) =>
+                    set(
+                      "invoices",
+                      invoicesList.map((row, i) =>
+                        i === idx ? { ...row, invoice_date: v } : row,
+                      ),
+                    )
+                  }
+                />
+                <Field
+                  label={`Invoice value (${inv.currency || "INR"})`}
+                  value={inv.amount}
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  required={invoicesList.length > 1}
+                  onChange={(v) =>
+                    set(
+                      "invoices",
+                      invoicesList.map((row, i) =>
+                        i === idx
+                          ? { ...row, amount: v, amount_paise: undefined }
+                          : row,
+                      ),
+                    )
+                  }
+                />
+                <label className="op-field">
+                  Currency
+                  <select
+                    value={inv.currency || "INR"}
+                    onChange={(e) =>
+                      set(
+                        "invoices",
+                        invoicesList.map((row, i) =>
+                          i === idx ? { ...row, currency: e.target.value } : row,
+                        ),
+                      )
+                    }
+                  >
+                    {declaredCurrencies.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Field
+                  label="E-Waybill number"
+                  value={inv.ewaybill_no || ""}
+                  maxLength={40}
+                  required={false}
+                  onChange={(v) =>
+                    set(
+                      "invoices",
+                      invoicesList.map((row, i) =>
+                        i === idx ? { ...row, ewaybill_no: v } : row,
+                      ),
+                    )
+                  }
+                />
+                <Field
+                  label="E-Waybill date"
+                  value={inv.ewaybill_date || ""}
+                  type="date"
+                  required={false}
+                  onChange={(v) =>
+                    set(
+                      "invoices",
+                      invoicesList.map((row, i) =>
+                        i === idx ? { ...row, ewaybill_date: v } : row,
+                      ),
+                    )
+                  }
+                />
+              </div>
+              {invoicesList.length > 1 && (
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() =>
+                    set(
+                      "invoices",
+                      invoicesList.filter((_, i) => i !== idx),
+                    )
+                  }
+                >
+                  Remove invoice {idx + 1}
+                </button>
+              )}
+            </fieldset>
+          ))}
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={invoicesList.length >= 20}
+            onClick={() =>
+              set("invoices", [
+                ...invoicesList,
+                emptyInvoice(invoicesList[0]?.currency || "INR"),
+              ])
+            }
+          >
+            + Add invoice
+          </button>
+
           <p className="order-total">
-            Order total:{" "}
+            Products total ({totalQty} qty):{" "}
             {Number.isFinite(total)
               ? total.toLocaleString("en-IN", {
                   style: "currency",
                   currency: "INR",
                 })
-              : "—"}
+              : "—"}{" "}
+            · Invoices sum: {formattedInvoiceTotals || "—"}
+            {invoiceCurrencyKeys.length > 1 && (
+              <span className="export-error">
+                {" "}
+                (Mixed invoice currencies — use one currency per order)
+              </span>
+            )}
           </p>
           <p className="field-help">
-            Enter final unit prices inclusive of any tax. This stores your
-            invoice reference; it does not issue a tax invoice.
+            Enter final unit prices inclusive of any tax. Saved invoice records
+            are operational summaries, not legally issued tax invoices.
           </p>
         </section>
         <section className="card op-panel">
@@ -978,10 +1525,54 @@ export function OrderEditor({
           {value.packages.map((p, index) => (
             <fieldset key={index} className="line-item">
               <legend>Package {index + 1}</legend>
+              {customerPackages.length > 0 && (
+                <label className="op-field">
+                  Apply saved package profile (populates L×W×H and tare)
+                  <select
+                    value={p.package_id || ""}
+                    onChange={(e) => {
+                      const pkgId = e.target.value;
+                      const found = customerPackages.find((x) => x.id === pkgId);
+                      set(
+                        "packages",
+                        value.packages.map((row, i) =>
+                          i !== index
+                            ? row
+                            : found
+                              ? {
+                                  ...row,
+                                  package_id: found.id,
+                                  box_type: found.name,
+                                  length: String(found.length_cm),
+                                  width: String(found.width_cm),
+                                  height: String(found.height_cm),
+                                  tare_kg:
+                                    found.tare_kg > 0
+                                      ? String(found.tare_kg)
+                                      : undefined,
+                                  weight_basis: "gross",
+                                }
+                              : { ...row, package_id: undefined },
+                        ),
+                      );
+                    }}
+                  >
+                    <option value="">Custom dimensions</option>
+                    {customerPackages.map((cp) => (
+                      <option key={cp.id} value={cp.id}>
+                        {cp.name}
+                        {cp.code ? ` (${cp.code})` : ""} · {cp.length_cm}×
+                        {cp.width_cm}×{cp.height_cm} cm · Tare {cp.tare_kg} kg
+                        (Max {cp.max_kg} kg)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="op-grid four">
                 {(
                   [
-                    ["weight", "Weight (kg)"],
+                    ["weight", "Gross weight (kg)"],
                     ["length", "Length (cm)"],
                     ["width", "Width (cm)"],
                     ["height", "Height (cm)"],
@@ -998,15 +1589,15 @@ export function OrderEditor({
                     onChange={(v) =>
                       set(
                         "packages",
-                        value.packages.map((p, i) =>
-                          i === index ? { ...p, [key]: v } : p,
+                        value.packages.map((row, i) =>
+                          i === index ? { ...row, [key]: v } : row,
                         ),
                       )
                     }
                   />
                 ))}
               </div>
-              <div className="op-grid">
+              <div className="op-grid three">
                 <Field
                   label="Box number"
                   value={p.box_no || ""}
@@ -1035,6 +1626,22 @@ export function OrderEditor({
                   maxLength={40}
                   required={false}
                 />
+                <Field
+                  label="Tare weight included in gross (kg, optional)"
+                  value={p.tare_kg || ""}
+                  type="number"
+                  step="0.001"
+                  min={0}
+                  required={false}
+                  onChange={(v) =>
+                    set(
+                      "packages",
+                      value.packages.map((item, i) =>
+                        i === index ? { ...item, tare_kg: v } : item,
+                      ),
+                    )
+                  }
+                />
               </div>
               {value.packages.length > 1 && (
                 <button
@@ -1062,6 +1669,14 @@ export function OrderEditor({
           >
             + Add package
           </button>
+          <p className="field-help">
+            Weight summary — Actual gross:{" "}
+            <strong>{weights.actualKg.toFixed(3)} kg</strong> · Volumetric
+            (÷5000): <strong>{weights.volumetricKg.toFixed(3)} kg</strong> ·
+            Chargeable (0.5 kg slab):{" "}
+            <strong>{weights.chargeableKg.toFixed(1)} kg</strong>. Tare is
+            tracked separately and never double-counted.
+          </p>
           <div className="op-grid">
             <label className="op-field">
               Preferred carrier
@@ -1109,12 +1724,17 @@ export function OrderEditor({
               </dd>
             </div>
             <div>
-              <dt>Customer & Pickup</dt>
+              <dt>Customer, Pickup & RTO</dt>
               <dd>
                 {selectedCustomer ? selectedCustomer.name : "Not selected"} ·{" "}
                 {selectedWarehouse
                   ? `${selectedWarehouse.name} (${selectedWarehouse.code})`
                   : "Not selected"}
+                <br />
+                RTO:{" "}
+                {selectedRto
+                  ? `${selectedRto.label} (${selectedRto.city} ${selectedRto.pincode})`
+                  : "Same as pickup location"}
               </dd>
             </div>
             <div>
@@ -1134,15 +1754,15 @@ export function OrderEditor({
               <dt>Packages & Weight</dt>
               <dd>
                 {value.packages.length} package
-                {value.packages.length === 1 ? "" : "s"} ·{" "}
-                {Number.isFinite(totalWeight) && totalWeight > 0
-                  ? `${totalWeight.toFixed(3).replace(/\.?0+$/, "")} kg total`
-                  : "Weight pending"}{" "}
-                · {value.carrier}
+                {value.packages.length === 1 ? "" : "s"} · Actual{" "}
+                {totalWeight > 0 ? `${totalWeight.toFixed(3)} kg` : "pending"} ·
+                Vol {weights.volumetricKg.toFixed(3)} kg · Chargeable{" "}
+                {weights.chargeableKg.toFixed(1)} kg · {value.carrier}
                 {value.packages.map((box, index) => (
                   <div key={index}>
                     Box {box.box_no || index + 1} · {box.weight || "—"} kg ·{" "}
-                    {box.length || "—"} × {box.width || "—"} × {box.height || "—"} cm
+                    {box.length || "—"} × {box.width || "—"} ×{" "}
+                    {box.height || "—"} cm
                   </div>
                 ))}
               </dd>
@@ -1150,9 +1770,11 @@ export function OrderEditor({
             <div>
               <dt>Payment & Value</dt>
               <dd>
-                {value.payment_mode === "cod" ? "Cash on delivery (COD)" : "Prepaid"}{" "}
-                · {value.items.length} line{value.items.length === 1 ? "" : "s"} (
-                {Number.isFinite(totalQty) ? totalQty : 0} qty) ·{" "}
+                {value.payment_mode === "cod"
+                  ? `Cash on delivery (COD${value.cod_amount ? ` · Collect ₹${value.cod_amount}` : ""})`
+                  : "Prepaid"}{" "}
+                · {value.items.length} line{value.items.length === 1 ? "" : "s"}{" "}
+                ({Number.isFinite(totalQty) ? totalQty : 0} qty) ·{" "}
                 {Number.isFinite(total)
                   ? total.toLocaleString("en-IN", {
                       style: "currency",
@@ -1165,13 +1787,19 @@ export function OrderEditor({
               </dd>
             </div>
             <div>
-              <dt>Invoice & E-Waybill</dt>
+              <dt>Invoices & E-Waybills ({invoicesList.length})</dt>
               <dd>
-                {value.invoice_number.trim() || "Not entered"} (
-                {value.invoice_date || "—"})
-                {value.ewaybill_no?.trim()
-                  ? ` · EWB ${value.ewaybill_no.trim()}`
-                  : ""}
+                {invoicesList.map((inv, idx) => (
+                  <div key={idx}>
+                    {inv.invoice_number.trim() || "Not entered"} (
+                    {inv.invoice_date || "—"}) ·{" "}
+                    {inv.currency || "INR"}{" "}
+                    {inv.amount || (totalPaise / 100).toFixed(2)}
+                    {inv.ewaybill_no?.trim()
+                      ? ` · EWB ${inv.ewaybill_no.trim()}`
+                      : ""}
+                  </div>
+                ))}
               </dd>
             </div>
           </dl>

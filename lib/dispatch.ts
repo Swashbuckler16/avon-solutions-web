@@ -12,8 +12,10 @@ import {
   changeOrder,
   validateOrder,
   money,
+  moneyTotal,
   shippingDetails,
   type OrderData,
+  type OrderInvoice,
   type Parcel,
 } from "./orders.ts";
 import { profiles } from "./rate-cards.ts";
@@ -144,16 +146,60 @@ function stripAssignedIdentifiers(d: OrderData): {
 } {
   const cleared: string[] = [];
   if (d.external_awb) cleared.push("pre-assigned AWB");
-  if (d.ewaybill_no) cleared.push("e-waybill number");
-  if (d.ewaybill_date) cleared.push("e-waybill date");
+  if (
+    d.ewaybill_no ||
+    (d.invoices && d.invoices.some((inv) => inv.ewaybill_no))
+  )
+    cleared.push("e-waybill number");
+  if (
+    d.ewaybill_date ||
+    (d.invoices && d.invoices.some((inv) => inv.ewaybill_date))
+  )
+    cleared.push("e-waybill date");
   const {
     parcel_reference: _parcelRef,
     external_awb: _externalAwb,
     ewaybill_no: _ewaybillNo,
     ewaybill_date: _ewaybillDate,
+    invoices: rawInvoices,
     ...rest
   } = d;
-  return { clean: rest, cleared };
+  const cleanInvoices = rawInvoices?.map(
+    ({ ewaybill_no: _eNo, ewaybill_date: _eDate, ...inv }) => inv,
+  );
+  return {
+    clean: {
+      ...rest,
+      ...(cleanInvoices ? { invoices: cleanInvoices } : {}),
+    },
+    cleared,
+  };
+}
+
+function normalizedSourceInvoices(order: {
+  amount_paise: number;
+  details: OrderData;
+}): OrderInvoice[] {
+  const d = order.details;
+  const fallbackCurrency = d.shipping?.currency || "INR";
+  if (d.invoices && d.invoices.length > 0) {
+    return d.invoices.map((inv) => ({
+      ...inv,
+      amount_paise: inv.amount_paise ?? money(inv.amount, "Invoice value"),
+      currency: inv.currency || fallbackCurrency,
+    }));
+  }
+  return [
+    {
+      invoice_number: d.invoice_number,
+      invoice_date: d.invoice_date,
+      amount: (order.amount_paise / 100).toFixed(2),
+      amount_paise: order.amount_paise,
+      currency: fallbackCurrency,
+      ...(d.ewaybill_no ? { ewaybill_no: d.ewaybill_no } : {}),
+      ...(d.ewaybill_date ? { ewaybill_date: d.ewaybill_date } : {}),
+    },
+  ];
 }
 
 export function duplicatedOrderIdentifiers(
@@ -221,18 +267,122 @@ export function transformOrder(db: DatabaseSync, user: User, input: unknown) {
         throw new InputError("Supply measured packages for both split orders.");
       const { clean, cleared } = stripAssignedIdentifiers(data);
       for (const label of cleared) clearedSet.add(label);
+      const srcInvoices = normalizedSourceInvoices(first);
+      const sourceInvoiceTotal = srcInvoices.reduce(
+        (sum, inv) => sum + (inv.amount_paise ?? money(inv.amount)),
+        0,
+      );
+      const itemsATotal = itemsA.reduce(
+        (sum, it) => sum + money(it.price) * it.quantity,
+        0,
+      );
+      const itemsBTotal = itemsB.reduce(
+        (sum, it) => sum + money(it.price) * it.quantity,
+        0,
+      );
+      let invoicesA: OrderInvoice[];
+      let invoicesB: OrderInvoice[];
+      if (Array.isArray(v.invoices_a) || Array.isArray(v.invoices_b)) {
+        if (!Array.isArray(v.invoices_a) || !Array.isArray(v.invoices_b) || !v.invoices_a.length || !v.invoices_b.length)
+          throw new InputError("Supply explicit invoice allocations for both split orders.");
+        const parseChildInvoices = (rawList: unknown[], label: string): OrderInvoice[] =>
+          rawList.map((rawInv, idx) => {
+            const inv = record(rawInv);
+            const paise = moneyTotal(inv.amount, `${label} invoice ${idx + 1} value`);
+            if (inv.ewaybill_no || inv.ewaybill_date) {
+              clearedSet.add("e-waybill number");
+            }
+            return {
+              invoice_number: text(inv.invoice_number, `${label} invoice ${idx + 1} number`, 60),
+              invoice_date: text(inv.invoice_date, `${label} invoice ${idx + 1} date`, 10),
+              amount: (paise / 100).toFixed(2),
+              amount_paise: paise,
+              currency: srcInvoices[0].currency || "INR",
+              ...(inv.reference_note
+                ? { reference_note: text(inv.reference_note, "Invoice reference", 120, false) }
+                : {}),
+            };
+          });
+        invoicesA = parseChildInvoices(v.invoices_a, "First split");
+        invoicesB = parseChildInvoices(v.invoices_b, "Second split");
+        const sumA = invoicesA.reduce((s, inv) => s + (inv.amount_paise ?? 0), 0);
+        const sumB = invoicesB.reduce((s, inv) => s + (inv.amount_paise ?? 0), 0);
+        if (sumA + sumB !== sourceInvoiceTotal)
+          throw new InputError(
+            "Split invoice totals must add up exactly to the original order invoice total.",
+          );
+      } else if (srcInvoices.length > 1) {
+        throw new InputError(
+          "Multi-invoice orders require explicit invoice allocation (invoices_a and invoices_b) when splitting.",
+        );
+      } else {
+        const baseInv = srcInvoices[0];
+        const basePaise =
+          baseInv.amount_paise ?? moneyTotal(baseInv.amount, "Invoice value");
+        const combinedItems = itemsATotal + itemsBTotal;
+        const allocA =
+          combinedItems > 0
+            ? Math.round((basePaise * itemsATotal) / combinedItems)
+            : Math.ceil(basePaise / 2);
+        const allocB = basePaise - allocA;
+        invoicesA = [
+          {
+            invoice_number: baseInv.invoice_number,
+            invoice_date: baseInv.invoice_date,
+            amount: (allocA / 100).toFixed(2),
+            amount_paise: allocA,
+            currency: baseInv.currency,
+          },
+        ];
+        invoicesB = [
+          {
+            invoice_number: baseInv.invoice_number,
+            invoice_date: baseInv.invoice_date,
+            amount: (allocB / 100).toFixed(2),
+            amount_paise: allocB,
+            currency: baseInv.currency,
+          },
+        ];
+      }
+      // Allocate COD override proportionally so splitting never duplicates collection amount.
+      let codA: string | undefined;
+      let codB: string | undefined;
+      if (clean.payment_mode === "cod" && clean.cod_amount) {
+        const srcCod = moneyTotal(clean.cod_amount, "COD collection amount");
+        const combinedItems = itemsATotal + itemsBTotal;
+        const partA =
+          combinedItems > 0
+            ? Math.round((srcCod * itemsATotal) / combinedItems)
+            : Math.ceil(srcCod / 2);
+        const partB = srcCod - partA;
+        if (partA <= 0 || partB <= 0)
+          throw new InputError(
+            "Split COD collection amount cannot allocate zero to a child order.",
+          );
+        codA = (partA / 100).toFixed(2);
+        codB = (partB / 100).toFixed(2);
+      }
+      const { cod_amount: _origCod, ...cleanNoCod } = clean;
       outputs.push(
         {
-          ...clean,
+          ...cleanNoCod,
+          ...(codA ? { cod_amount: codA } : {}),
           reference: text(v.reference_a, "First reference", 60),
           items: itemsA,
           packages: v.packages_a as Parcel[],
+          invoices: invoicesA,
+          invoice_number: invoicesA[0].invoice_number,
+          invoice_date: invoicesA[0].invoice_date,
         },
         {
-          ...clean,
+          ...cleanNoCod,
+          ...(codB ? { cod_amount: codB } : {}),
           reference: text(v.reference_b, "Second reference", 60),
           items: itemsB,
           packages: v.packages_b as Parcel[],
+          invoices: invoicesB,
+          invoice_number: invoicesB[0].invoice_number,
+          invoice_date: invoicesB[0].invoice_date,
         },
       );
       const sourceDeclared = data.shipping
@@ -285,10 +435,6 @@ export function transformOrder(db: DatabaseSync, user: User, input: unknown) {
         "Merge requires the same payment mode.",
       );
       sameBy(
-        (d) => JSON.stringify([d.invoice_number, d.invoice_date]),
-        "Merge requires the same invoice number and date.",
-      );
-      sameBy(
         (d) => d.shipment_type || "parcel",
         "Merge requires the same shipment type (parcel or document).",
       );
@@ -320,6 +466,40 @@ export function transformOrder(db: DatabaseSync, user: User, input: unknown) {
           }),
         "Merge requires matching shipping country, currency, customs and appointment details.",
       );
+      // Merge invoices across sources without losing any invoice or mixing currencies.
+      const mergedInvoiceMap = new Map<string, OrderInvoice>();
+      let mergedCurrency = "";
+      for (const s of sources) {
+        for (const inv of normalizedSourceInvoices(s)) {
+          if (mergedCurrency && mergedCurrency !== inv.currency)
+            throw new InputError("Merge cannot combine incompatible invoice currencies.");
+          mergedCurrency = inv.currency;
+          if (inv.ewaybill_no) clearedSet.add("e-waybill number");
+          if (inv.ewaybill_date) clearedSet.add("e-waybill date");
+          const invKey = inv.invoice_number.toLowerCase();
+          const existingInv = mergedInvoiceMap.get(invKey);
+          if (existingInv) {
+            if (existingInv.invoice_date !== inv.invoice_date)
+              throw new InputError(
+                `Merge found conflicting dates for duplicate invoice number "${inv.invoice_number}".`,
+              );
+            const combinedPaise =
+              (existingInv.amount_paise ?? money(existingInv.amount)) +
+              (inv.amount_paise ?? money(inv.amount));
+            mergedInvoiceMap.set(invKey, {
+              ...existingInv,
+              amount_paise: combinedPaise,
+              amount: (combinedPaise / 100).toFixed(2),
+            });
+          } else {
+            const { ewaybill_no: _en, ewaybill_date: _ed, ...cleanInv } = inv;
+            mergedInvoiceMap.set(invKey, cleanInv);
+          }
+        }
+      }
+      const mergedInvoices = [...mergedInvoiceMap.values()];
+      if (mergedInvoices.length > 20)
+        throw new InputError("Merged order exceeds the 20-invoice limit.");
       const notes = [
         ...new Set(sources.map((s) => s.details.notes).filter(Boolean)),
       ].join("; ");
@@ -329,12 +509,30 @@ export function transformOrder(db: DatabaseSync, user: User, input: unknown) {
         );
       const { clean, cleared } = stripAssignedIdentifiers(data);
       for (const label of cleared) clearedSet.add(label);
+      const hasCodOverride =
+        clean.payment_mode === "cod" &&
+        sources.some((s) => Boolean(s.details.cod_amount));
+      const mergedCodPaise = hasCodOverride
+        ? sources.reduce(
+            (sum, s) =>
+              sum +
+              (s.details.cod_amount
+                ? moneyTotal(s.details.cod_amount, "COD collection amount")
+                : s.amount_paise),
+            0,
+          )
+        : 0;
+      const { cod_amount: _mergedBaseCod, ...cleanMerged } = clean;
       outputs.push({
-        ...clean,
+        ...cleanMerged,
+        ...(hasCodOverride ? { cod_amount: (mergedCodPaise / 100).toFixed(2) } : {}),
         notes,
         reference: text(v.reference, "Merged reference", 60),
         items: sources.flatMap((s) => s.details.items),
         packages: sources.flatMap((s) => s.details.packages),
+        invoices: mergedInvoices,
+        invoice_number: mergedInvoices[0].invoice_number,
+        invoice_date: mergedInvoices[0].invoice_date,
       });
       if (sources.some((s) => s.details.shipping))
         outputs[0].shipping = {

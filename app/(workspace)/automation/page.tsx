@@ -4,8 +4,11 @@ import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { customers, warehouses } from "@/lib/orders";
 import { rules } from "@/lib/operations";
+import { listAllocationRules } from "@/lib/allocation";
+import { listPackages } from "@/lib/catalogs";
 import { simulatorCarriers } from "@/lib/shipping-format";
 import { PageHeading } from "@/components/ui";
+import { AllocationRulesPanel } from "@/components/allocation-rules-panel";
 import {
   OperationForm,
   RuleApplyControl,
@@ -16,6 +19,8 @@ export default async function Automation() {
     db = getDb(),
     staff = !user.customer_id && user.role !== "viewer",
     list = rules(db, user),
+    allocationList = listAllocationRules(db, user),
+    pkgList = listPackages(db, user),
     cs = customers(db, user).filter((c) => c.active),
     ws = warehouses(db, user).filter((w) => w.active);
   const orders = db
@@ -128,6 +133,15 @@ export default async function Automation() {
         Package dimensions apply to every package; actual weights and contents
         stay unchanged. Quote again after applying a rule.
       </p>
+      <AllocationRulesPanel
+        rules={allocationList}
+        customers={cs}
+        warehouses={ws}
+        packages={pkgList}
+        orders={orders}
+        staff={staff}
+        editable={user.role !== "viewer"}
+      />
       {list.map((r) => (
         <details className="card op-panel" key={String(r.id)}>
           <summary>

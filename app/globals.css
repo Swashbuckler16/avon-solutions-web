@@ -4958,6 +4958,74 @@ input[type="checkbox"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+/* Operational Phase 2: Address book, catalogs, allocation rules & multi-shipment composer */
+.phase2-section {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.phase2-catalogs {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.composer-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.composer-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--page);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.composer-card.is-selected {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 2px rgba(8, 127, 121, 0.12);
+}
+.composer-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.composer-card-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.composer-card-title input[type="checkbox"] {
+  margin-top: 4px;
+}
+.composer-quote-strip {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.composer-card-details {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.composer-edit-box {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 @media print {
   .app-shell[data-theme] {
     color-scheme: light;

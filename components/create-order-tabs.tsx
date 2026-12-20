@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { Customer, Order, Warehouse } from "@/lib/orders";
+import type { PackageProfile, SavedAddress, SkuMapping } from "@/lib/catalogs";
 import { OrderEditor } from "./operations-forms";
 import { OrderImport } from "./order-import";
 
@@ -8,6 +9,9 @@ export function CreateOrderWorkspace({
   initialMode,
   customers,
   warehouses,
+  addresses = [],
+  packageProfiles = [],
+  skuMappings = [],
   mappings,
   order,
   clone = false,
@@ -15,6 +19,9 @@ export function CreateOrderWorkspace({
   initialMode: "single" | "bulk";
   customers: Customer[];
   warehouses: Warehouse[];
+  addresses?: SavedAddress[];
+  packageProfiles?: PackageProfile[];
+  skuMappings?: SkuMapping[];
   mappings: { name: string; mapping: Record<string, string> }[];
   order?: Order;
   clone?: boolean;
@@ -28,6 +35,9 @@ export function CreateOrderWorkspace({
       <OrderEditor
         customers={customers}
         warehouses={warehouses}
+        addresses={addresses}
+        packageProfiles={packageProfiles}
+        skuMappings={skuMappings}
         order={order}
         clone={clone}
       />
@@ -83,6 +93,9 @@ export function CreateOrderWorkspace({
         <OrderEditor
           customers={customers}
           warehouses={warehouses}
+          addresses={addresses}
+          packageProfiles={packageProfiles}
+          skuMappings={skuMappings}
           order={order}
           clone={clone}
         />
