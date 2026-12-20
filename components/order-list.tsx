@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge } from "./ui";
@@ -96,17 +96,8 @@ export function OrderList({
   const storageKey = selectionStorageKey(userId, scopeCustomer);
   const [selectionMap, setSelectionMap] = useState<
     Record<string, SelectedEntry>
-  >(() => {
-    if (typeof window === "undefined") return {};
-    try {
-      const raw = window.sessionStorage.getItem(storageKey);
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch {
-      return {};
-    }
-  });
+  >({});
+  const selectionHydrated = useRef(false);
   const [hidden, setHidden] = useState<string[]>(initialHiddenColumns);
   const [columnBusy, setColumnBusy] = useState(false);
   const [columnNotice, setColumnNotice] = useState("");
@@ -123,6 +114,32 @@ export function OrderList({
   const [batchNotice, setBatchNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // Hydrate cross-page selection on the client after SSR to avoid hydration mismatch.
+  useEffect(() => {
+    selectionHydrated.current = false;
+    if (typeof window === "undefined") return;
+    try {
+      const prefix = `avon_order_sel:${userId}:`;
+      for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
+        const key = window.sessionStorage.key(i);
+        if (key && key.startsWith(prefix) && key !== storageKey) {
+          window.sessionStorage.removeItem(key);
+        }
+      }
+      const raw = window.sessionStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          setSelectionMap(parsed as Record<string, SelectedEntry>);
+        }
+      }
+    } catch {
+      // Ignore storage errors in restricted browsers.
+    } finally {
+      selectionHydrated.current = true;
+    }
+  }, [storageKey, userId]);
 
   // Synchronize fresh revisions for any selected rows visible on the current page.
   useEffect(() => {
@@ -152,16 +169,8 @@ export function OrderList({
 
   // Persist cross-page selection scoped strictly to (userId, scopeCustomer).
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || !selectionHydrated.current) return;
     try {
-      // Clear stale selection keys for other customer scopes of this user.
-      const prefix = `avon_order_sel:${userId}:`;
-      for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
-        const key = window.sessionStorage.key(i);
-        if (key && key.startsWith(prefix) && key !== storageKey) {
-          window.sessionStorage.removeItem(key);
-        }
-      }
       if (Object.keys(selectionMap).length === 0) {
         window.sessionStorage.removeItem(storageKey);
       } else {
@@ -170,7 +179,7 @@ export function OrderList({
     } catch {
       // Ignore storage quota errors in restricted browsers.
     }
-  }, [selectionMap, storageKey, userId]);
+  }, [selectionMap, storageKey]);
 
   useEffect(() => {
     setHidden(initialHiddenColumns);
