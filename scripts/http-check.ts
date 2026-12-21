@@ -32,12 +32,17 @@ server.stdout!.on("data", (data) => {
 server.stderr!.on("data", (data) => {
   logs += data;
 });
-const request = (route: string, options: RequestInit = {}) =>
-  fetch(origin + route, {
+const request = async (route: string, options: RequestInit = {}) => {
+  const response = await fetch(origin + route, {
     ...options,
     redirect: "manual",
     signal: AbortSignal.timeout(10000),
   });
+  // Finish even status-only checks before the next request and the drain test.
+  // An unread fetch body can be cancelled during garbage collection.
+  const body = response.body ? await response.arrayBuffer() : null;
+  return new Response(body, response);
+};
 const post = (
   route: string,
   body: Record<string, string>,
