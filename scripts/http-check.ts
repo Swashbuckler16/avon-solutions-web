@@ -516,6 +516,34 @@ try {
         (await (await op("tracking_replay", event)).json()).disposition,
         "duplicate",
       );
+      const issue = { id: sid, action: "issue", hours: 1, revision: 0 };
+      assert.equal((await op("shipment_updates", issue, cb)).status, 404);
+      const issued = await (await op("shipment_updates", issue, ca)).json();
+      assert.ok(issued.token);
+      const trackingView = (site = origin) =>
+        request("/api/track", {
+          method: "POST",
+          headers: { Origin: site, "X-Tracking-Link": issued.token },
+        });
+      assert.equal((await trackingView("https://foreign.example")).status, 404);
+      const shared = await trackingView();
+      assert.equal(shared.status, 200);
+      assert.equal(shared.headers.get("cache-control"), "private, no-store");
+      const timeline = await shared.json();
+      assert.equal(timeline.steps[0].step, "delivered");
+      assert.deepEqual(Object.keys(timeline.steps[0]).sort(), ["at", "step"]);
+      assert.ok(!logs.includes(issued.token));
+      assert.equal(
+        (
+          await op(
+            "shipment_updates",
+            { id: sid, action: "revoke", revision: 1 },
+            ca,
+          )
+        ).status,
+        200,
+      );
+      assert.equal((await trackingView()).status, 404);
       const proofImage = await sharp({
         create: { width: 4, height: 4, channels: 3, background: "#ffffff" },
       })
@@ -1182,6 +1210,7 @@ try {
         await op("carrier_check", { id: savedCarrier.id })
       ).json();
       assert.equal(carrierCheck.ready_for_adapter, true);
+      assert.equal(carrierCheck.connected, false);
       assert.equal(carrierCheck.mode, "local_config_only");
       const integrationsHtml = await (await get("/integrations")).text();
       assert.match(integrationsHtml, /Service Configuration/);

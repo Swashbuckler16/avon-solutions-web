@@ -125,8 +125,8 @@ export function PerformancePanels({
       </section>
       <div className="settings-grid">
         <Data
-          title="Daily shipment creation"
-          headings={["Date UTC", "Shipments"]}
+          title="Daily shipment cohort"
+          headings={["Selected date", "Shipments"]}
           rows={p.days}
         />
         <Data

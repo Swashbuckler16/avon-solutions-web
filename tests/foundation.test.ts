@@ -55,7 +55,7 @@ test("migrations and seeding are repeatable; records and profile survive reopeni
           n: number;
         }
       ).n,
-      18,
+      19,
     );
     assert.throws(() =>
       db.prepare("UPDATE users SET role='superuser' WHERE id='admin'").run(),

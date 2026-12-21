@@ -39,7 +39,7 @@ export async function copyDatabase(
       checkSchema(check);
       if (restore) {
         check.exec(
-          "BEGIN IMMEDIATE; DELETE FROM sessions; DELETE FROM access_links; UPDATE report_definitions SET interval_hours=0,next_run=0; COMMIT;",
+          "BEGIN IMMEDIATE; DELETE FROM sessions; DELETE FROM access_links; UPDATE shipment_updates SET token_hash=NULL,expires_at=0,revision=revision+1 WHERE token_hash IS NOT NULL; UPDATE report_definitions SET interval_hours=0,next_run=0; COMMIT;",
         );
       }
       check.exec(

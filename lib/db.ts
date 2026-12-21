@@ -24,6 +24,7 @@ const migrations = [
   "016-operational-phase2.sql",
   "017-operational-phase3.sql",
   "018-operational-phase4.sql",
+  "019-operational-phase5.sql",
 ];
 
 export function checkLedger(db: DatabaseSync, allowUpgrade = false) {

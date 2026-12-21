@@ -1,3 +1,16 @@
+import { overview } from "../lib/overview.ts";
+import { performance } from "../lib/performance.ts";
+import { listExceptionCases } from "../lib/operations.ts";
+import { changeUpdates, publicTimeline, shipmentUpdates, simulateUpdates } from "../lib/updates.ts";
+import { authenticate, createSession, sessionUser } from "../lib/auth-core.ts";
+import { manageAccess } from "../lib/access.ts";
+import { savePackage } from "../lib/catalogs.ts";
+import { importFields, importOrders } from "../lib/imports.ts";
+import { listOrders } from "../lib/orders.ts";
+import { composerReconcileRow } from "../lib/composer.ts";
+import { getProof, reviewProof, uploadProof } from "../lib/shipping.ts";
+import { analytics, reportRuns, saveReport, runScheduledReports, savedWorkbook } from "../lib/reports.ts";
+import sharp from "sharp";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -87,7 +100,7 @@ function customerUser(
 
 async function setupEnv(dbPath = ":memory:") {
   const db = openDatabase(dbPath);
-  await seed(db);
+  const accounts=await seed(db);
   const admin = staff("admin");
   const shopA = saveCustomer(db, admin, {
     name: "Phase3 Shop A",
@@ -147,7 +160,7 @@ async function setupEnv(dbPath = ":memory:") {
     ).run(id, `${id}@shop.test`, id, role, cid);
   }
   return {
-    db,
+    db,accounts,
     admin,
     operator: staff("operator"),
     viewer: staff("viewer"),
@@ -953,7 +966,7 @@ test("Tests 21, 22, 25: Role permissions (viewer blocked on all writes), custome
       const version = Number(
         upgraded.prepare("SELECT MAX(version) v FROM schema_migrations").get()?.v,
       );
-      assert.equal(version, 18);
+      assert.equal(version, 19);
       const legacy = upgraded.prepare("SELECT * FROM case_details WHERE id='legacy'").get();
       assert.equal(legacy?.revision, 2);
       assert.equal(legacy?.follow_up_date, "2026-12-25");
@@ -1251,6 +1264,9 @@ test("COD collections are forward-only, including returns to another warehouse",
     assert.equal(snap.order.cod_amount, undefined);
     assert.equal(snap.order.warehouse_id, whA2);
     const ret = getShipment(db, admin, reverse.id!);
+    const reverseList = listShipments(db, admin, new URLSearchParams({q:ret.awb!,payment:"prepaid"}),"reverse");
+    assert.equal(reverseList.rows[0].payment_mode,"prepaid");
+    assert.equal(listShipments(db,admin,new URLSearchParams({q:ret.awb!,payment:"cod"}),"reverse").total,0);
     replayTracking(db, admin, {
       id: ret.id,
       event_key: "qa-arrival",
@@ -1303,8 +1319,13 @@ test("pickup failure counts no delivery attempts and active pickup blocks cancel
     createPickupRequest(db,admin,{shipment_ids:[shipment.id],request_key:"guard-pickup-123",pickup_date:businessDate(),window_start:"12:00",window_end:"15:00"});
     assert.throws(()=>cancelShipment(db,admin,{id:shipment.id,revision:shipment.revision,note:"cancel"}),/active pickup/);
     replayTracking(db,admin,{id:shipment.id,status:"pickup_exception",event_key:"missed-test",occurred_at:new Date(shipment.created_at+1000).toISOString()});
+    replayTracking(db, admin, {
+      id: shipment.id, status: "exception", event_key: "missed-again",
+      occurred_at: new Date(shipment.created_at+2000).toISOString(),
+    });
     const list=listShipments(db,admin,new URLSearchParams({q:shipment.awb!}),"forward");
     assert.equal(list.rows[0].attempts,0);
+    assert.equal(list.rows[0].substatus,"pickup_exception");
   } finally { db.close(); }
 });
 
@@ -1386,6 +1407,366 @@ test("OP4 two sessions editing the same delivery case keep only the first revisi
   } finally {
     second.close();
     db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("OP5 full local shift, restart and recovery on one synthetic database", async () => {
+  const root = mkdtempSync(join(tmpdir(), "avon-shift-"));
+  const path = join(root, "shift.sqlite");
+  const { db, accounts, shopA, whA1, opA, opB } = await setupEnv(path);
+  const input = join(root, "snapshot.sqlite"),
+    restored = join(root, "restore.sqlite");
+  try {
+    const login = accounts.find((a) => a.role === "admin")!;
+    const staffUser = await authenticate(db, login.email, login.password);
+    assert.ok(staffUser);
+    const session = createSession(db, staffUser.id);
+    manageAccess(db, session, {
+      action: "switch",
+      from: null,
+      customer_id: shopA,
+      reason: "Shift",
+    });
+    const scoped = sessionUser(db, session)!;
+    assert.equal(scoped.customer_id, shopA);
+    const box = savePackage(db, scoped, {
+      customer_id: shopA,
+      name: "Shift box",
+      code: "SHIFT",
+      length_cm: "25",
+      width_cm: "20",
+      height_cm: "10",
+      tare_kg: "0.1",
+      max_kg: "5",
+    });
+    const row = {
+      recipient_name: "Test name",
+      phone: "9999999999",
+      address: "1 Test Road",
+      city: "Mumbai",
+      state: "Maharashtra",
+      pincode: "400001",
+      product: "Test item",
+      sku: "BULK",
+      hsn: "6109",
+      quantity: "1",
+      price: "10",
+      weight: "1",
+      length: "10",
+      width: "10",
+      height: "10",
+      invoice_number: "BATCH",
+      invoice_date: businessDate(),
+      payment_mode: "prepaid",
+      carrier: "Blue Dart",
+      reference: "SHIFT-IMPORT",
+    };
+    const batch = {
+      mapping: Object.fromEntries(importFields.map((k) => [k, k])),
+      customer_id: shopA,
+      warehouse_id: whA1,
+      rows: [row, { ...row, reference: "SHIFT-BAD", quantity: "-1" }],
+    };
+    const preview = importOrders(db, scoped, batch);
+    assert.deepEqual(
+      preview.map((r) => r.status),
+      ["ready", "error"],
+    );
+    const imported = importOrders(
+      db,
+      scoped,
+      { ...batch, preview_keys: preview.map((r) => r.preview_key) },
+      true,
+    );
+    assert.equal(imported[0].status, "imported");
+    const data = makeOrder(shopA, whA1, {
+      reference: "SHIFT-A",
+      packages: [
+        {
+          weight: "1",
+          length: "25",
+          width: "20",
+          height: "10",
+          package_id: box.id,
+        },
+      ],
+    });
+    const a = saveOrder(db, scoped, data),
+      b = saveOrder(
+        db,
+        scoped,
+        makeOrder(shopA, whA1, {
+          reference: "SHIFT-B",
+          payment_mode: "cod",
+          cod_amount: "500",
+        }),
+      );
+    const trip = createTrip(db, scoped, {
+      customer_id: shopA,
+      name: "Shift",
+      code: "SHIFT-TRIP",
+      order_ids: [a, b],
+    });
+    assert.equal(
+      listOrders(db, scoped, new URLSearchParams({ trip: trip.id })).total,
+      2,
+    );
+    const ids = new URLSearchParams({ ids: "SHIFT-A,SHIFT-B" });
+    assert.equal(listOrders(db, scoped, ids).total, 2);
+    assert.equal(listOrders(db, opB, ids).total, 0);
+    const stale = quoteShipment(db, scoped, { order_id: a }).quotes.find(
+      (q) => q.available,
+    )!;
+    saveOrder(db, scoped, { ...data, revision: 1, notes: "Corrected" }, a);
+    assert.throws(
+      () =>
+        bookShipment(db, scoped, {
+          quote_id: stale.id,
+          request_key: "shift-stale",
+        }),
+      /changed/,
+    );
+    const quotes = composerQuoteBatch(db, scoped, {
+      mode: "simulator",
+      quote_mode: "rules",
+      order_ids: [a, b],
+    });
+    const jobs = quotes.rows.map((r, i) => ({
+      order_id: r.order_id,
+      quote_id: r.selected_quote_id,
+      request_key: r.request_key,
+      scenario: i ? "success" : "timeout_after_booking",
+    }));
+    const booked = composerBookBatch(db, scoped, {
+      mode: "simulator",
+      rows: jobs,
+    });
+    assert.equal(booked.summary.unknown, 1);
+    const first = composerReconcileRow(db, scoped, {
+      ...jobs[0],
+      mode: "simulator",
+    }).id!;
+    const second = booked.results[1].shipment_id!;
+    assert.equal(
+      composerReconcileRow(db, scoped, { ...jobs[0], mode: "simulator" }).id,
+      first,
+    );
+    const shipments = [first, second];
+    assert.equal(
+      generatePickList(db, scoped, { shipment_ids: shipments }).total_units,
+      4,
+    );
+    recordDocumentEvent(db, scoped, {
+      shipment_ids: shipments,
+      doc_type: "batch_label",
+    });
+    const manifest = createManifest(db, scoped, {
+      shipment_ids: shipments,
+      finalize: true,
+    });
+    const req = {
+      manifest_id: manifest.id,
+      request_key: "shift-request-0001",
+      pickup_date: businessDate(),
+      window_start: "10:00",
+      window_end: "16:00",
+    };
+    const pickup = createPickupRequest(db, scoped, req);
+    assert.equal(createPickupRequest(db, scoped, req).id, pickup.id);
+    assert.equal(getManifest(db, scoped, manifest.id).shipment_count, 2);
+    amendEwaybill(db, scoped, {
+      shipment_id: first,
+      shipment_revision: getShipment(db, scoped, first).revision,
+      invoice_number: "INV-P3-1",
+      ewaybill_no: "EWB-SHIFT",
+      ewaybill_date: businessDate(),
+      reason: "Shift correction",
+    });
+    assert.equal(
+      recordDocumentEvent(db, scoped, { shipment_id: first, doc_type: "label" })
+        .records[0].action,
+      "reprint_requested",
+    );
+    const ext = enrollExternalTracking(db, scoped, {
+      carrier: "Blue Dart",
+      awb: "SHIFT-EXTERNAL",
+    });
+    manageAccess(db, session, {
+      action: "switch",
+      from: shopA,
+      customer_id: null,
+      reason: "Review",
+    });
+    const admin = sessionUser(db, session)!;
+    const t = Date.now() + 1000;
+    const event = (status: string, i: number) => ({
+      id: first,
+      status,
+      event_key: "shift-" + i,
+      occurred_at: new Date(t + i * 1000).toISOString(),
+    });
+    replayExternalTracking(db, admin, {
+      ...event("pickup_exception", 1),
+      id: ext.id,
+    });
+    const link = changeUpdates(db, opA, {
+      id: first,
+      action: "issue",
+      revision: 0,
+      hours: 24,
+    });
+    changeUpdates(db, opA, {
+      id: first,
+      action: "preferences",
+      revision: 1,
+      events: ["delivered"],
+      template: "{waybill} {status}",
+    });
+    const ack = transitionPickupRequest(db, opA, {
+      id: pickup.id,
+      revision: pickup.pickup.revision,
+      status: "simulated_accepted",
+    });
+    transitionPickupRequest(db, opA, {
+      id: pickup.id,
+      revision: ack.pickup.revision,
+      status: "collected",
+    });
+    replayTracking(db, admin, event("delivery_exception", 2));
+    const cases = exceptionCases(db, opA);
+    assert.equal(cases.length, 2);
+    const failure = cases.find((c) => c.kind === "ndr")!;
+    const act = (action: string, revision: number) =>
+      exceptionAction(db, admin, {
+        cases: [{ id: failure.id, revision }],
+        action,
+        field: "phone",
+        value: "9000000001",
+        note: "Shift verification",
+      }).results[0].status;
+    for (const [i, action] of [
+      "correction",
+      "accept",
+      "reattempt",
+      "accept",
+    ].entries())
+      assert.equal(act(action, i + 1), "saved");
+    replayTracking(db, admin, event("delivered", 4));
+    replayTracking(db, admin, event("in_transit", 3));
+    assert.equal(publicTimeline(db, link.token!)[0].step, "delivered");
+    assert.equal(shipmentUpdates(db, opA, first).history.length, 1);
+    const quote = quoteShipment(db, opA, {
+      order_id: a,
+      parent_id: first,
+    }).quotes.find((q) => q.available)!;
+    const reverse = bookShipment(db, opA, {
+      quote_id: quote.id,
+      request_key: "shift-return-001",
+    }).id!;
+    replayTracking(db, admin, { ...event("delivered", 6), id: reverse });
+    reviewReturn(db, admin, {
+      id: reverse,
+      revision: getShipment(db, opA, reverse).revision,
+      decision: "accepted",
+      note: "Received intact",
+    });
+    const image = await sharp({
+      create: { width: 5, height: 5, channels: 3, background: "#ffffff" },
+    })
+      .png()
+      .toBuffer();
+    const proof = await uploadProof(db, opA, {
+      id: reverse,
+      filename: "proof.png",
+      content: image.toString("base64"),
+    });
+    reviewProof(db, admin, {
+      id: proof.id,
+      revision: 1,
+      decision: "verified",
+      note: "Checked",
+    });
+    assert.throws(() => getProof(db, opB, proof.id), /not found/i);
+    const dash = overview(db,7,"",new Date(),shopA);
+    const window = {from:dash.start,to:dash.end};
+    const cohort = analytics(db, opA, {...window,mode:"all",direction:"forward"});
+    assert.equal(cohort.total,dash.shipments);
+    assert.equal(cohort.delivered,dash.delivered);
+    assert.equal(cohort.carriers.reduce((sum,c)=>sum+c.total,0),2);
+    assert.equal(listOrders(db,opA,new URLSearchParams(window)).total,dash.orders);
+    assert.equal(listExceptionCases(db,opA,new URLSearchParams({...window,queue:"npr"})).total,dash.nprCases);
+    assert.equal(listExceptionCases(db,opA,new URLSearchParams({...window,queue:"ndr"})).total,dash.ndrCases);
+    const grouped = performance(cohort.rows);
+    assert.deepEqual(grouped.payments,[["cod",1],["prepaid",1]]);
+    assert.deepEqual(grouped.regions,[["IN / maharashtra",2]]);
+    assert.deepEqual(grouped.weights,[["0.5–2 kg",2]]);
+    const filter = { ids: "SHIFT-A,SHIFT-B", zone: "IST", basis: "delivered" };
+    assert.equal(analytics(db, opA, filter).total, 2);
+    const report = saveReport(db, opA, {
+      filters: filter,
+      name: "Shift close",
+      format: "xlsx",
+      interval_hours: 1,
+    });
+    const due = Number(
+      db
+        .prepare("SELECT next_run FROM report_definitions WHERE id=?")
+        .get(report.id)?.next_run,
+    );
+    const totals = (d: DatabaseSync) => ({
+      orders: d
+        .prepare(
+          "SELECT id,amount_paise,details FROM orders WHERE customer_id=? ORDER BY id",
+        )
+        .all(shopA),
+      bookings: d
+        .prepare(
+          "SELECT id,order_id,price_paise,status FROM shipments WHERE mode='simulator' ORDER BY id",
+        )
+        .all(),
+      events: d
+        .prepare("SELECT id,event_key,applied FROM tracking_events ORDER BY id")
+        .all(),
+      queue: d.prepare("SELECT event_id,state FROM shipment_outbox").all(),
+      permissions: d
+        .prepare("SELECT id,role,customer_id FROM users ORDER BY id")
+        .all(),
+    });
+    const baseline = totals(db);
+    assert.equal(baseline.bookings.length, 3);
+    await copyDatabase(path, input);
+    changeUpdates(db, opA, { id: first, action: "revoke", revision: 2 });
+    assert.equal(publicTimeline(db, link.token!).length, 0);
+    db.close();
+    const restart = openDatabase(path);
+    try {
+      assert.equal(runScheduledReports(restart, due + 1).length, 1);
+      assert.equal(runScheduledReports(restart, due + 1).length, 0);
+      const run = reportRuns(restart, opA)[0];
+      assert.equal(run.status, "ready");
+      assert.equal(
+        savedWorkbook(restart, opA, String(run.id))[0].rows[1][1],
+        2,
+      );
+      assert.equal(simulateUpdates(restart), 1);
+      assert.equal(simulateUpdates(restart), 0);
+    } finally {
+      restart.close();
+    }
+    await copyDatabase(input, restored, true);
+    const recovery = openDatabase(restored);
+    try {
+      assert.deepEqual(totals(recovery), baseline);
+      assert.equal(publicTimeline(recovery, link.token!).length, 0);
+      assert.equal(runScheduledReports(recovery, due + 1).length, 0);
+      assert.equal(getProof(recovery, opA, proof.id).status, "verified");
+      assert.equal(exceptionCases(recovery, opB).length, 0);
+    } finally {
+      recovery.close();
+    }
+  } finally {
+    if (db.isOpen) db.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

@@ -59,6 +59,7 @@ export function Field({
 }: {
   label: string;
   name?: string;
+  list?: string;
   value: string | number;
   onChange: (value: string) => void;
   type?: string;
@@ -1264,6 +1265,7 @@ export function OrderEditor({
                             ? "1"
                             : undefined
                       }
+                      list={key === "sku" ? "customer-sku-list" : undefined}
                       required={!["sku", "hsn"].includes(key)}
                       onChange={(v) =>
                         set(

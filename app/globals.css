@@ -5185,3 +5185,20 @@ input[type="checkbox"] {
 .case-import summary, .case-entry summary {cursor:pointer;color:var(--link);}
 .case-entry, .case-import li {overflow-wrap:anywhere;}
 .case-import input, .case-import label {max-width:100%;}
+
+.public-tracking {
+  width: min(92%, 640px);
+  margin: 8vh auto;
+  overflow-wrap: anywhere;
+}
+.update-panel fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+.update-panel summary { cursor: pointer; font-weight: 650; }
+.update-panel details > label { display: block; margin: 12px 0; }
+.update-panel textarea, .update-panel input[readonly] { width: 100%; }

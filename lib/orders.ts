@@ -1008,7 +1008,7 @@ export function saveOrder(
     const { data, total } = validateOrder(db, user, {
       ...v,
       reference: autoRef,
-      order_source: v.order_source ?? preservedSource ?? "manual",
+      order_source: old ? preservedSource ?? "manual" : v.order_source ?? "manual",
     });
     if (
       db
@@ -1217,7 +1217,7 @@ export type OrderTabCounts = {
   cod: number;
 };
 
-const ORDER_SOURCE_SQL = `CASE
+export const ORDER_SOURCE_SQL = `CASE
   WHEN o.synthetic=1 THEN 'sample'
   WHEN COALESCE(json_extract(o.details,'$.order_source'),'')<>'' THEN json_extract(o.details,'$.order_source')
   WHEN EXISTS(SELECT 1 FROM channel_events ce WHERE ce.order_id=o.id) THEN 'channel'

@@ -706,12 +706,15 @@ export function checkCarrierReadiness(
   const liveNote =
     slug === "inhouse"
       ? "In-house fleet requires no external API."
-      : `Local configuration check only — no live network request was sent to ${spec.name}. Once your ${spec.name} API documentation & live adapter are connected, bookings will use these encrypted credentials.`;
+      : `Disconnected. Live use requires authorized ${spec.name} access, official API documentation, a tested adapter and verified carrier responses.`;
 
   return {
     id,
     carrier: spec.name,
     environment: String(row.environment),
+    connected: false,
+    scope: row.customer_id ? String(db.prepare("SELECT name FROM customers WHERE id=?").get(String(row.customer_id))?.name ?? "Customer") : "Workspace",
+    enabled: Boolean(row.active),
     ready_for_adapter: ready,
     key_mismatch: !vaultOk,
     mode: "local_config_only",

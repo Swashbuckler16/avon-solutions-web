@@ -45,7 +45,10 @@ export default async function Analytics({
     if (error instanceof InputError) filterError = error.message;
     else throw error;
   }
-  const page = Math.max(1, Math.min(1_000_000, Math.floor(Number(raw.savedPage)) || 1)),
+  const page = Math.max(
+      1,
+      Math.min(1_000_000, Math.floor(Number(raw.savedPage)) || 1),
+    ),
     definitions = reportDefinitions(db, user, page),
     runs = reportRuns(db, user),
     write = user.role !== "viewer",
@@ -65,7 +68,7 @@ export default async function Analytics({
         description={
           activeCustomer
             ? `Scoped to ${activeCustomer.name}. Live downloads, saved reports, and schedules are restricted to this customer.`
-            : "Shipment cohort by creation date (UTC). Default: simulator records only. Metrics below describe the filtered shipments, not all orders."
+            : "Choose a date basis and source to review shipments, then save or export the same selection."
         }
       >
         <Link className="button button-secondary" href="/insights">
@@ -91,6 +94,39 @@ export default async function Analytics({
         )}
       </PageHeading>
       <form className="card op-panel op-fields">
+        <label className="op-field">
+          Date basis
+          <select name="basis" defaultValue={filters.basis}>
+            <option value="created">Shipment creation</option>
+            <option value="delivered">Applied delivery</option>
+          </select>
+        </label>
+        <label className="op-field">
+          Time zone
+          <select name="zone" defaultValue={filters.zone}>
+            <option>UTC</option>
+            <option>IST</option>
+          </select>
+        </label>
+        <label className="op-field">
+          Order source
+          <select name="source" defaultValue={filters.source}>
+            <option value="">All sources</option>
+            {["manual", "import", "channel", "transform", "sample"].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </label>
+        <label className="op-field">
+          Order references, IDs or waybills
+          <textarea
+            name="ids"
+            rows={2}
+            maxLength={3000}
+            defaultValue={filters.ids}
+            placeholder="Up to 100, separated by commas or lines"
+          />
+        </label>
         <label className="op-field">
           Customer
           <select name="customer_id" defaultValue={filters.customer_id}>
@@ -165,13 +201,22 @@ export default async function Analytics({
       )}
       {data && (
         <>
+          <p className="notice">
+            {filters.basis === "delivered"
+              ? "Applied delivery day"
+              : "Shipment creation day"}{" "}
+            · {filters.zone}. Dashboard and worklists use UTC creation dates.
+            Historical records without a timestamp keep their recorded day.
+          </p>
           <section className="stage4-metrics">
             {[
               ["Shipments", data.total],
               ["Distinct orders in cohort", data.orders],
               [
                 "Currently delivered",
-                `${data.delivered} (${data.deliveryPercent ?? 0}%)`,
+                data.deliveryPercent == null
+                  ? "No shipments"
+                  : `${data.delivered} (${data.deliveryPercent}%)`,
               ],
               ["Returns", data.returns],
               ["Open cases", data.openCases],
@@ -184,7 +229,15 @@ export default async function Analytics({
               ],
               ["Feedback score (NPS)", data.nps ?? "No responses"],
               ["Feedback responses", data.feedbackCount],
-              ["Supplied freight variance", formatINR(data.variancePaise)],
+              ["Awaiting feedback", data.missingFeedback],
+              ["Invoice differences", data.differences],
+              ["Disputed / resolved", data.disputed + " / " + data.resolved],
+              [
+                "Supplied freight variance",
+                data.freightCount
+                  ? formatINR(data.variancePaise)
+                  : "No comparisons",
+              ],
             ].map(([label, value]) => (
               <article className="card op-panel" key={label}>
                 <span>{label}</span>
@@ -215,7 +268,20 @@ export default async function Analytics({
                 <tbody>
                   {data.carriers.map((c) => (
                     <tr key={c.carrier}>
-                      <td>{c.carrier}</td>
+                      <td>
+                        <Link
+                          className="text-link"
+                          href={
+                            "/analytics?" +
+                            new URLSearchParams({
+                              ...filters,
+                              carrier: c.carrier,
+                            })
+                          }
+                        >
+                          {c.carrier}
+                        </Link>
+                      </td>
                       <td>{c.total}</td>
                       <td>{c.delivered}</td>
                       <td>{c.exceptions}</td>
@@ -224,6 +290,29 @@ export default async function Analytics({
                 </tbody>
               </table>
             </div>
+            <details>
+              <summary>
+                Preview matching shipments · first {Math.min(data.total, 25)} of{" "}
+                {data.total}
+              </summary>
+              <ol>
+                {data.rows.slice(0, 25).map((row) => (
+                  <li key={String(row.id)}>
+                    <Link className="text-link" href={"/shipments/" + row.id}>
+                      {String(row.reference)} ·{" "}
+                      {String(row.awb || "No waybill")}
+                    </Link>{" "}
+                    · {String(row.cohort_date)} · {String(row.status)}
+                  </li>
+                ))}
+              </ol>
+            </details>
+            {write && (
+              <p>
+                Local email preview · To {user.email} · {data.total} shipment
+                rows. Saved reports use the owner's address. No email is sent.
+              </p>
+            )}
             {!data.total && <p>No shipments match these filters.</p>}
           </section>
           <PerformancePanels rows={data.rows} />
@@ -326,7 +415,11 @@ export default async function Analytics({
                     key={String(d.revision)}
                     action="report_save"
                     title="Edit schedule / pause"
-                    data={{ id: d.id, revision: d.revision, filters: d.filters }}
+                    data={{
+                      id: d.id,
+                      revision: d.revision,
+                      filters: d.filters,
+                    }}
                     fields={[
                       { ...formatField, value: d.format },
                       {
@@ -365,7 +458,8 @@ export default async function Analytics({
         </p>
         {!runs.length && <p className="muted">No report runs recorded yet.</p>}
         {runs.map((r) => {
-          const isScheduled = r.scheduled_for != null && Number(r.scheduled_for) > 0;
+          const isScheduled =
+            r.scheduled_for != null && Number(r.scheduled_for) > 0;
           const attempt = Number(r.attempt || 1);
           const failed = r.status === "failed";
           return (

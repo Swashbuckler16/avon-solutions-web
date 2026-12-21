@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { User } from "./auth-core.ts";
 import {
+  ORDER_SOURCE_SQL,
   InputError,
   record,
   text,
@@ -22,6 +23,10 @@ export type ReportFilters = {
   direction: string;
   customer_id: string;
   last_days: string;
+  basis: string;
+  zone: string;
+  source: string;
+  ids: string;
 };
 export function reportFilters(input: unknown): ReportFilters {
   const v = record(input),
@@ -52,19 +57,80 @@ export function reportFilters(input: unknown): ReportFilters {
   const last_days = String(integer(v.last_days || 0, "Rolling days", 0, 365));
   if (last_days !== "0" && (from || to))
     throw new InputError("Choose fixed dates or a rolling window, not both.");
-  return { from, to, carrier, status, mode, direction, customer_id, last_days };
+  const basis = text(v.basis ?? "created", "Date basis"),
+    zone = text(v.zone ?? "UTC", "Time zone"),
+    source = text(v.source ?? "", "Source", 20, false);
+  if (
+    !["created", "delivered"].includes(basis) ||
+    !["UTC", "IST"].includes(zone) ||
+    !["", "manual", "import", "channel", "transform", "sample"].includes(source)
+  )
+    throw new InputError("Invalid date basis, time zone or source.");
+  const ids = [
+    ...new Set(
+      text(
+        typeof v.ids === "string"
+          ? v.ids.replace(/[\r\n\t]+/g, ",")
+          : (v.ids ?? ""),
+        "Identifiers",
+        3000,
+        false,
+      )
+        .split(/[,;]+/)
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (ids.length > 100)
+    throw new InputError("Use up to 100 order IDs, references or waybills.");
+  if (ids.length === 0 && typeof v.ids === "string" && v.ids.trim())
+    throw new InputError("Enter at least one identifier.");
+  return {
+    from,
+    to,
+    carrier,
+    status,
+    mode,
+    direction,
+    customer_id,
+    last_days,
+    basis,
+    zone,
+    source,
+    ids: ids.join(","),
+  };
 }
 export function reportRows(
   db: DatabaseSync,
   user: User,
   input: unknown,
   search?: string,
+  now = Date.now(),
 ) {
   const f = reportFilters(input),
     where: string[] = [],
     values: SQLInputValue[] = [];
+  const offset = f.zone === "IST" ? 19800000 : 0;
+  const deliveredAt =
+    "(SELECT MIN(t.occurred_at) FROM tracking_events t WHERE t.shipment_id=s.id AND t.status='delivered' AND t.applied=1)";
+  const cohort =
+    f.basis === "delivered"
+      ? `date((${deliveredAt}+${offset})/1000,'unixepoch')`
+      : offset
+        ? "CASE WHEN s.created_at>0 THEN date((s.created_at+19800000)/1000,'unixepoch') ELSE s.created_date END"
+        : "s.created_date";
+  if (f.basis === "delivered")
+    where.push("s.status='delivered' AND " + deliveredAt + " IS NOT NULL");
+  if (f.ids) {
+    const ids = f.ids.split(",").map((x) => x.toLowerCase());
+    const slots = ids.map(() => "?").join(",");
+    where.push(
+      `(lower(s.id) IN (${slots}) OR lower(o.id) IN (${slots}) OR lower(o.reference) IN (${slots}) OR lower(s.awb) IN (${slots}))`,
+    );
+    values.push(...ids, ...ids, ...ids, ...ids);
+  }
   if (Number(f.last_days)) {
-    f.to = new Date().toISOString().slice(0, 10);
+    f.to = new Date(now + offset).toISOString().slice(0, 10);
     f.from = new Date(Date.parse(f.to) - (Number(f.last_days) - 1) * 86400000)
       .toISOString()
       .slice(0, 10);
@@ -81,8 +147,9 @@ export function reportRows(
   }
   for (const [value, column, operator] of [
     [f.customer_id, "o.customer_id", "="],
-    [f.from, "s.created_date", ">="],
-    [f.to, "s.created_date", "<="],
+    [f.source, "(" + ORDER_SOURCE_SQL + ")", "="],
+    [f.from, cohort, ">="],
+    [f.to, cohort, "<="],
     [f.carrier, "s.carrier", "="],
     [f.status, "s.status", "="],
     [f.direction, "s.direction", "="],
@@ -95,12 +162,12 @@ export function reportRows(
   const rows = db
     .prepare(
       `SELECT s.id,s.order_id,s.awb,s.status,s.carrier,s.service,s.mode,s.direction,s.created_date,s.created_at,s.price_paise,s.qa_status,s.expected_delivery_at,s.last_event_at,s.last_scan_at,s.snapshot,o.reference,o.customer,o.customer_id,
-    (SELECT MIN(occurred_at) FROM tracking_events t WHERE t.shipment_id=s.id AND t.status='delivered' AND t.applied=1) delivered_at,
+    ${deliveredAt} delivered_at, ${cohort} cohort_date, (${ORDER_SOURCE_SQL}) order_source,
     (SELECT count(*) FROM exception_cases e WHERE e.shipment_id=s.id AND e.status<>'resolved') open_cases,
     (SELECT status FROM delivery_proofs p WHERE p.shipment_id=s.id ORDER BY created_at DESC,id DESC LIMIT 1) proof_status,
     f.quoted_paise,f.invoiced_paise,f.invoice_ref,f.resolution,f.resolution_note,f.revision freight_revision,b.score,b.note feedback_note,b.revision feedback_revision
     FROM shipments s JOIN orders o ON o.id=s.order_id LEFT JOIN freight_entries f ON f.shipment_id=s.id LEFT JOIN shipment_feedback b ON b.shipment_id=s.id
-    ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY s.created_date DESC,s.created_at DESC,s.id DESC LIMIT ${search === undefined ? 5001 : 50}`,
+    ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY cohort_date DESC,s.created_at DESC,s.id DESC LIMIT ${search === undefined ? 5001 : 50}`,
     )
     .all(...values);
   if (rows.length > 5000)
@@ -109,8 +176,13 @@ export function reportRows(
     );
   return rows.map((r) => ({ ...r }));
 }
-export function analytics(db: DatabaseSync, user: User, input: unknown) {
-  const rows = reportRows(db, user, input),
+export function analytics(
+  db: DatabaseSync,
+  user: User,
+  input: unknown,
+  now = Date.now(),
+) {
+  const rows = reportRows(db, user, input, undefined, now),
     delivered = rows.filter((r) => r.status === "delivered"),
     timed = delivered.filter(
       (r) => r.delivered_at != null && Number(r.created_at) > 0,
@@ -156,6 +228,14 @@ export function analytics(db: DatabaseSync, user: User, input: unknown) {
             100,
         )
       : null,
+    missingFeedback: delivered.filter(
+      (r) =>
+        r.direction === "forward" && r.score == null && r.mode === "simulator",
+    ).length,
+    disputed: freight.filter((r) => r.resolution === "disputed").length,
+    resolved: freight.filter((r) => r.resolution === "resolved").length,
+    differences: freight.filter((r) => r.invoiced_paise !== r.quoted_paise)
+      .length,
     freightCount: freight.length,
     variancePaise: freight.reduce(
       (sum, r) => sum + Number(r.invoiced_paise) - Number(r.quoted_paise),
@@ -163,8 +243,14 @@ export function analytics(db: DatabaseSync, user: User, input: unknown) {
     ),
   };
 }
-export function reportCsv(db: DatabaseSync, user: User, filters: unknown) {
-  const rows = reportRows(db, user, filters);
+export function reportCsv(
+  db: DatabaseSync,
+  user: User,
+  filters: unknown,
+  now = Date.now(),
+) {
+  const f = reportFilters(filters);
+  const rows = reportRows(db, user, f, undefined, now);
   return csv([
     [
       "Reference",
@@ -185,6 +271,11 @@ export function reportCsv(db: DatabaseSync, user: User, filters: unknown) {
       "Variance INR",
       "Invoice reference",
       "Feedback score",
+      "Resolution",
+      "Order source",
+      "Cohort date",
+      "Date basis",
+      "Zone",
     ],
     ...rows.map((r) => [
       String(r.reference),
@@ -207,6 +298,11 @@ export function reportCsv(db: DatabaseSync, user: User, filters: unknown) {
         : (Number(r.invoiced_paise) - Number(r.quoted_paise)) / 100,
       String(r.invoice_ref ?? ""),
       r.score == null ? "" : Number(r.score),
+      String(r.resolution ?? ""),
+      String(r.order_source),
+      String(r.cohort_date),
+      f.basis,
+      f.zone,
     ]),
   ]);
 }
@@ -299,10 +395,10 @@ export function runReport(
       status = "ready",
       message = "CSV generated in local outbox. No email sent.";
     try {
-      content = reportCsv(db, user, JSON.parse(String(definition.filters)));
+      content = reportCsv(db, user, JSON.parse(String(definition.filters)),now);
       if (definition.format === "xlsx")
         workbook = JSON.stringify(
-          reportWorkbook(db, user, JSON.parse(String(definition.filters))),
+          reportWorkbook(db, user, JSON.parse(String(definition.filters)),now),
         );
     } catch (error) {
       if (!(error instanceof InputError)) throw error;
@@ -435,9 +531,11 @@ export function reportWorkbook(
   db: DatabaseSync,
   user: User,
   input: unknown,
+  now = Date.now(),
 ): Workbook {
-  const data = analytics(db, user, input),
-    p = performance(data.rows);
+  const f = reportFilters(input);
+  const data = analytics(db, user, f, now),
+    p = performance(data.rows, now);
   return [
     {
       name: "Summary",
@@ -453,10 +551,19 @@ export function reportWorkbook(
         ["Open overdue", p.overdue],
         ["Stale over 7 days", p.stale],
         ["NPS", data.nps ?? "No responses"],
-        ["Freight variance INR", data.variancePaise / 100],
+        ["Missing feedback", data.missingFeedback],
+        ["Disputed", data.disputed],
+        ["Resolved", data.resolved],
+        [
+          "Freight variance INR",
+          data.freightCount ? data.variancePaise / 100 : "No comparisons",
+        ],
         [
           "Definition",
-          "Creation-date cohort, UTC. Estimated dates are local simulation estimates, not carrier SLAs.",
+          f.basis +
+            " cohort, " +
+            f.zone +
+            ". Estimates use simulated UTC delivery days.",
         ],
       ],
     },
@@ -478,6 +585,8 @@ export function reportWorkbook(
           "Variance INR",
           "Resolution",
           "Feedback score",
+          "Order source",
+          "Cohort date",
         ],
         ...data.rows.map((r) => [
           String(r.reference),
@@ -498,14 +607,21 @@ export function reportWorkbook(
             : (Number(r.invoiced_paise) - Number(r.quoted_paise)) / 100,
           String(r.resolution || ""),
           r.score == null ? "" : Number(r.score),
+          String(r.order_source),
+          String(r.cohort_date),
         ]),
       ],
     },
     {
+      name: "Payments",
+      rows: [["Payment", "Shipments"], ...p.payments],
+    },
+    { name: "Weights", rows: [["Actual weight", "Shipments"], ...p.weights] },
+    {
       name: "Regions",
       rows: [["Destination country / state", "Shipments"], ...p.regions],
     },
-    { name: "Daily", rows: [["Created UTC", "Shipments"], ...p.days] },
+    { name: "Daily", rows: [[f.basis + " " + f.zone, "Shipments"], ...p.days] },
     {
       name: "Products",
       rows: [
@@ -522,7 +638,7 @@ export function reportWorkbook(
       rows: [
         ["Filter", "Value"],
         ...Object.entries(reportFilters(input)),
-        ["Generated UTC", new Date().toISOString()],
+        ["Generated UTC", new Date(now).toISOString()],
       ],
     },
   ];

@@ -458,7 +458,7 @@ export function ShipmentDrawer({
                   </div>
                   <div>
                     <dt>Handover manifest</dt>
-                    <dd>Unmanifested (Phase 3)</dd>
+                    <dd>{data.activeManifest ? <Link className="text-link" href={`/warehouse/manifests/${data.activeManifest.id}`}>{data.activeManifest.manifest_no} ({data.activeManifest.status})</Link> : "Unmanifested"}</dd>
                   </div>
                 </dl>
                 {data.tags.length > 0 && (

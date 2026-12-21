@@ -288,6 +288,9 @@ test("Phase 1: advanced order filters, status tabs, tags, trips & RBAC isolation
         },
       }),
     );
+    const existing = getOrder(db, userA, idReady);
+    saveOrder(db, userA, { ...existing.details, revision: existing.revision, order_source: "manual" }, idReady);
+    assert.equal(getOrder(db, userA, idReady).details.order_source, "import");
     const idHeld = saveOrder(
       db,
       userA,
@@ -796,7 +799,7 @@ test("Phase 1: disk database persistence across restart and backup/restore with 
           .prepare("SELECT MAX(version) v FROM schema_migrations")
           .get()?.v,
       );
-      assert.equal(version, 18);
+      assert.equal(version, 19);
       assert.deepEqual(tableColumnPreferences(restored, admin, "orders"), [
         "tags",
       ]);

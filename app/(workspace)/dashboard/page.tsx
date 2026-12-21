@@ -43,6 +43,7 @@ export default async function Dashboard({
         description="Your day, in perspective."
       >
         <WorkspaceGuide />
+        <Link className="button button-secondary" href={`/analytics?from=${data.start}&to=${data.end}&direction=forward&mode=all`}>Analyse shipments</Link>
         <a href="#activity" className="button">
           View activity <ArrowDown size={16} />
         </a>

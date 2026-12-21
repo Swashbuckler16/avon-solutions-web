@@ -1,3 +1,4 @@
+import { simulateUpdates } from "../lib/updates.ts";
 import { closeDb } from "../lib/db.ts";
 import { runScheduledReports } from "../lib/reports.ts";
 import { configure, log, onStop, startDatabase, startupFailure } from "./service.ts";
@@ -8,6 +9,7 @@ function start() {
   const tick = () => {
     try {
       const results = runScheduledReports(db);
+      simulateUpdates(db);
       log("scheduler", "tick", {
         maxLagMs: Math.max(0, ...results.map(r => r.lag_ms)),
         retries: results.filter(r => r.attempt > 1).length,

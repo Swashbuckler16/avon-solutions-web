@@ -297,7 +297,7 @@ export default async function Documents({
           {[
             ["FROM (EFFECTIVE PICKUP)", d.pickup, pickupCountry],
             ["TO (CONSIGNEE)", d.recipient, recipientCountry],
-            ["RETURN TO ORIGIN (RTO)", rto, "IN"],
+            ["RETURN TO ORIGIN (RTO)", rto, !d.rto || s.direction === "reverse" ? pickupCountry : "IN"],
           ].map(([label, entry, country]) => {
             const a = entry as typeof d.pickup;
             return (

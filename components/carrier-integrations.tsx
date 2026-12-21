@@ -43,6 +43,8 @@ type ReadinessResult = {
   carrier: string;
   environment: string;
   ready_for_adapter: boolean;
+  scope: string;
+  enabled: boolean;
   key_mismatch?: boolean;
   mode: string;
   checks: { label: string; ok: boolean; detail: string }[];
@@ -980,9 +982,7 @@ export function CarrierIntegrations({
                   </div>
                   <ul>
                     <li>
-                      Saving this configuration stores credentials encrypted
-                      locally in your Avon workspace database so the setup is
-                      ready for live integration.
+                      Avon encrypts secret fields in the local database. Live access is unverified.
                     </li>
                     <li>
                       Shipments remain in local simulation mode until the
@@ -1129,12 +1129,13 @@ export function CarrierIntegrations({
             <div>
               <h3>
                 {readiness.ready_for_adapter
-                  ? "Ready for live adapter"
+                  ? "Local profile complete · disconnected"
                   : readiness.key_mismatch
                     ? "Encryption key required"
                     : "Configuration incomplete"}{" "}
                 · {readiness.carrier} ({readiness.environment})
               </h3>
+              <p>{readiness.scope} · {readiness.enabled ? "Enabled locally" : "Disabled"} · No carrier connection</p>
               <p className="muted" role={readiness.key_mismatch ? "alert" : undefined}>
                 {readiness.message}
               </p>
@@ -1166,7 +1167,7 @@ export function CarrierIntegrations({
           className={`carrier-tab ${filter === "active" ? "is-active" : ""}`}
           onClick={() => setFilter("active")}
         >
-          Active Services <span className="tab-count">{activeItems.length}</span>
+          Enabled profiles <span className="tab-count">{activeItems.length}</span>
         </button>
         <button
           type="button"
@@ -1198,7 +1199,7 @@ export function CarrierIntegrations({
           </h3>
           <p className="muted">
             {items.length === 0
-              ? "Start by adding your Blue Dart sandbox or production account. Credentials are encrypted locally and ready as soon as you attach the live API adapter."
+              ? "Disconnected. Blue Dart requires an approved account, API documentation, credentials, enabled services and a tested adapter. Profile checks run locally."
               : "Switch tabs above or add a new carrier service."}
           </p>
           {canAdmin && (
@@ -1228,7 +1229,7 @@ export function CarrierIntegrations({
                     <span
                       className={`pill-state ${item.active ? "is-active" : "is-inactive"}`}
                     >
-                      {item.active ? "Active" : "Inactive"}
+                      {item.active ? "Enabled locally" : "Disabled"} · Disconnected
                     </span>
                     {canAdmin && (
                       <button

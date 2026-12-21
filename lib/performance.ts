@@ -1,3 +1,4 @@
+import { packageWeights } from "./order-format.ts";
 import type { reportRows } from "./reports.ts";
 import type { ShippingSnapshot } from "./shipping.ts";
 
@@ -29,7 +30,7 @@ export function performance(
       ? `${country} / ${s.recipient.state.trim().toLowerCase()}`
       : "Unknown destination";
     regions.set(region, (regions.get(region) || 0) + 1);
-    const day = String(r.created_date);
+    const day = String(r.cohort_date??r.created_date);
     days.set(day, (days.get(day) || 0) + 1);
     const expected = Number(r.expected_delivery_at),
       delivered = Number(r.delivered_at);
@@ -61,7 +62,7 @@ export function performance(
     }
     const mode = s.order?.payment_mode || "unknown";
     payments.set(mode, (payments.get(mode) || 0) + 1);
-    const kg = s.order?.packages?.reduce((n, p) => n + Number(p.weight), 0);
+    const kg = s.order?.packages?.length ? packageWeights(s.order.packages).actualKg : null;
     const slab =
       kg == null
         ? "Unknown"

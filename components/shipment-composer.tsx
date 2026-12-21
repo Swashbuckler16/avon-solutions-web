@@ -403,7 +403,7 @@ export function ShipmentComposer({
     setExpanded((e) => ({ ...e, [card.order_id]: true }));
     setEditDraft({
       warehouse_id: card.details.warehouse_id,
-      rto_address_id: card.details.rto_address_id || "",
+      rto_address_id: card.details.rto_address_id || (card.details.rto_address ? "keep-manual" : ""),
       recipient_name: card.details.recipient.name,
       recipient_phone: card.details.recipient.phone,
       recipient_address: card.details.recipient.address,
@@ -439,8 +439,8 @@ export function ShipmentComposer({
       await operation("order", {
         ...card.details,
         warehouse_id: editDraft.warehouse_id,
-        rto_address_id: editDraft.rto_address_id || undefined,
-        rto_address: undefined,
+        rto_address_id: editDraft.rto_address_id === "keep-manual" ? undefined : editDraft.rto_address_id || undefined,
+        rto_address: editDraft.rto_address_id === "keep-manual" ? card.details.rto_address : undefined,
         recipient: {
           ...card.details.recipient,
           name: editDraft.recipient_name,
@@ -1733,6 +1733,7 @@ export function ShipmentComposer({
                               })
                             }
                           >
+                            {card.details && !card.details.rto_address_id && card.details.rto_address && <option value="keep-manual">Keep manual RTO address</option>}
                             <option value="">Use pickup warehouse</option>
                             {addresses
                               .filter(

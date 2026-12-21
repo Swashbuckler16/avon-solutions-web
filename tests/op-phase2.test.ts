@@ -554,6 +554,12 @@ test("Tests 7 & 8: prioritized warehouse/package/carrier allocation rules, fallb
     assert.equal(prev.proposed.recommended_quote?.provenance, "manual_rate_card");
     assert.equal(getOrder(db, opA, ordId).warehouse_id, whA1); // preview did NOT mutate!
 
+    assert.throws(() => saveAllocationRule(db, admin, {
+      id: whRuleHigh.id, revision: whRuleHigh.revision, customer_id: shopA,
+      rule_type: "package", name: "Changed type", priority: 10, active: 1,
+      conditions: { sku: "SKU-LINEN-1" }, action: { package_id: pkg.id },
+    }), /Rule type cannot be changed/);
+
     // TEST 8: Modify winning rule AFTER preview -> stale preview MUST be rejected with 409!
     saveAllocationRule(db, admin, {
       id: whRuleHigh.id,
@@ -1124,7 +1130,7 @@ test("Test 16: upgrade disposable Phase 1 (v15) DB to Phase 2 (v16), backfill in
       const version = Number(
         upgraded.prepare("SELECT MAX(version) v FROM schema_migrations").get()?.v,
       );
-      assert.equal(version, 18);
+      assert.equal(version, 19);
       const backfilled = orderInvoices(upgraded, admin, "ord-v15");
       assert.equal(backfilled.length, 1);
       assert.equal(backfilled[0].invoice_number, "V15-INV-99");

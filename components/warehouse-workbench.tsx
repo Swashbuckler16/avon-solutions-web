@@ -66,8 +66,8 @@ export function WarehouseWorkbench({
   const [statusMsg, setStatusMsg] = useState("");
 
   // --- Tab 1: Pick List state ---
-  const [pickWarehouseId, setPickWarehouseId] = useState(warehouses[0]?.id || "");
-  const [pickCustomerId, setPickCustomerId] = useState(customers[0]?.id || "");
+  const [pickWarehouseId, setPickWarehouseId] = useState("");
+  const [pickCustomerId, setPickCustomerId] = useState("");
   const [pickTripId, setPickTripId] = useState("");
   const [pickFrom, setPickFrom] = useState("");
   const [pickTo, setPickTo] = useState("");

@@ -461,11 +461,14 @@ export function OrderList({
         (e) => !["new", "unprocessed"].includes(e.status),
       ).length,
     };
-    if (typeof window !== "undefined") {
+    try {
       window.sessionStorage.setItem(
         batchContractStorageKey(userId, scopeCustomer),
         JSON.stringify(contract),
       );
+    } catch {
+      setBatchNotice("Could not prepare these orders. Allow session storage or free up browser space and try again.");
+      return;
     }
     setBatchNotice(
       `Prepared selection contract for ${contract.order_ids.length} order(s). Opening Multi-Shipment Composer…`,

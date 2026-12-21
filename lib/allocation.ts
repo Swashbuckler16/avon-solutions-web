@@ -352,8 +352,9 @@ export function saveAllocationRule(
     if (v.id) {
       const old = db
         .prepare("SELECT * FROM allocation_rules WHERE id=? AND customer_id=?")
-        .get(id, customerId) as { revision: number } | undefined;
+        .get(id, customerId) as { revision: number; rule_type: string } | undefined;
       if (!old) throw new InputError("Allocation rule not found.", 404);
+      if (old.rule_type !== ruleType) throw new InputError("Rule type cannot be changed.");
       if (Number(v.revision) !== old.revision)
         throw new InputError("Allocation rule changed. Reload before saving.", 409);
       nextRevision = old.revision + 1;

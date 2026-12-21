@@ -189,6 +189,9 @@ test("Blue Dart carrier integration encrypts secrets, preserves on edit, enforce
     const check = checkCarrierReadiness(db, admin, { id: created.id });
     assert.equal(check.ready_for_adapter, true);
     assert.equal(check.mode, "local_config_only");
+    assert.equal(check.scope, "Workspace");
+    assert.equal(check.enabled, true);
+    assert.equal(check.connected, false);
 
     // Update without re-entering secrets preserves encrypted secrets & increments revision
     saveCarrierIntegration(db, admin, {
@@ -243,6 +246,13 @@ test("Blue Dart carrier integration encrypts secrets, preserves on edit, enforce
       active: true,
     });
 
+    const scopedCheck = checkCarrierReadiness(db, admin, { id: custScoped.id });
+    assert.notEqual(scopedCheck.scope, "Workspace");
+    assert.equal(scopedCheck.connected, false);
+    assert.throws(
+      () => checkCarrierReadiness(db, customerA, { id: custScoped.id }),
+      /administrators/,
+    );
     // Customer A sees workspace + own account, with secrets/POC/vendor stripped
     const listA = listCarrierIntegrations(db, customerA);
     assert.equal(listA.length, 2);

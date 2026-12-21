@@ -1,3 +1,5 @@
+import {ShipmentUpdates} from "@/components/shipment-updates";
+import {shipmentUpdates} from "@/lib/updates";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
@@ -401,6 +403,7 @@ export default async function ShipmentDetail({
               </section>
             </>
           )}
+          {editable && s.mode==="simulator" && <ShipmentUpdates key={[s.id,user.id,user.customer_id,s.revision].join(":")} id={s.id} initial={shipmentUpdates(db,user,s.id)}/>}
           <section className="card op-panel">
             <h2>Delivery proof</h2>
             {proofs.map((p) => (

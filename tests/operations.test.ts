@@ -1,3 +1,4 @@
+import { changeUpdates, publicTimeline, shipmentUpdates, simulateUpdates } from "../lib/updates.ts";
 import {enrollExternalTracking,replayExternalTracking} from "../lib/external-tracking.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -31,6 +32,7 @@ import {
 } from "../lib/operations.ts";
 import {
   reportRows,
+  reportCsv,
   analytics,
   saveReport,
   runReport,
@@ -1108,6 +1110,199 @@ test("OP4 external tracking feeds scoped queues without a booking", () => {
       }).results[0].status,
       "saved",
     );
+  } finally {
+    x.db.close();
+  }
+});
+
+test("OP5 private links expire, rotate, revoke and never disclose notes or recipient details", () => {
+  const x = setup();
+  try {
+    const id = x.book(),
+      settings = { id, revision: 0, hours: 1, action: "issue" };
+    assert.throws(() => changeUpdates(x.db, x.stranger, settings), /not found/);
+    assert.throws(() => changeUpdates(x.db, x.viewer, settings), /read-only/);
+    const first = changeUpdates(x.db, x.user, settings, x.now);
+    const token = first.token!;
+    assert.equal(publicTimeline(x.db, token, x.now + 3600000).length, 0);
+    assert.equal(publicTimeline(x.db, token, x.now).length, 1);
+    assert.ok(
+      !JSON.stringify(
+        x.db.prepare("SELECT * FROM shipment_updates").all(),
+      ).includes(token),
+    );
+    const next = changeUpdates(
+      x.db,
+      x.staff,
+      { ...settings, revision: 1 },
+      x.now,
+    );
+    assert.deepEqual(publicTimeline(x.db, token), []);
+    replayTracking(x.db, x.staff, {
+      id,
+      status: "in_transit",
+      event_key: "moving",
+      note: "Private detail",
+      occurred_at: new Date().toISOString(),
+    });
+    const rows = publicTimeline(x.db, next.token!);
+    assert.equal(rows.length, 2);
+    assert.deepEqual(Object.keys(rows[0]), ["step", "at"]);
+    assert.throws(
+      () => changeUpdates(x.db, x.user, { ...settings, action: "revoke" }),
+      /changed/,
+    );
+    changeUpdates(x.db, x.user, { id, revision: 2, action: "revoke" });
+    assert.deepEqual(publicTimeline(x.db, next.token!), []);
+  } finally {
+    x.db.close();
+  }
+});
+
+test("OP5 preview, opt-out, duplicate events and offline delivery are distinct", () => {
+  const x = setup();
+  try {
+    const id = x.book(),
+      settings = {
+        id,
+        revision: 0,
+        action: "preferences",
+        events: ["in_transit", "delivered"],
+        template: "{waybill} · {status}",
+      };
+    assert.throws(
+      () => changeUpdates(x.db, x.user, { ...settings, template: "{name}" }),
+      /status/,
+    );
+    changeUpdates(x.db, x.user, settings);
+    assert.equal(shipmentUpdates(x.db, x.user, id).history.length, 0);
+    const scan = {
+      id,
+      status: "picked_up",
+      event_key: "pickup",
+      occurred_at: new Date(x.now + 1000).toISOString(),
+    };
+    replayTracking(x.db, x.staff, scan);
+    replayTracking(x.db, x.staff, scan);
+    const p = shipmentUpdates(x.db, x.user, id);
+    assert.equal(p.history.length, 1);
+    assert.equal(p.history[0].state, "queued");
+    assert.equal(p.history[0].message, p.awb + " · in transit");
+    changeUpdates(x.db, x.user, { ...settings, revision: 1, events: [] });
+    assert.equal(simulateUpdates(x.db), 0);
+    assert.equal(
+      shipmentUpdates(x.db, x.user, id).history[0].state,
+      "cancelled",
+    );
+    changeUpdates(x.db, x.user, { ...settings, revision: 2 });
+    replayTracking(x.db, x.staff, {
+      ...scan,
+      status: "delivered",
+      event_key: "done",
+      occurred_at: new Date(x.now + 3000).toISOString(),
+    });
+    assert.equal(simulateUpdates(x.db), 1);
+    assert.equal(simulateUpdates(x.db), 0);
+    assert.equal(
+      shipmentUpdates(x.db, x.user, id).history[0].state,
+      "simulated",
+    );
+  } finally {
+    x.db.close();
+  }
+});
+
+test("OP5 IST midnight, missing feedback, disputes, filter scope and snapshot parity", () => {
+  const x = setup();
+  try {
+    const id = x.book();
+    const day = new Date(x.now + 86400000).toISOString().slice(0, 10),
+      time = Date.parse(day + "T18:30:00Z");
+    const ist = new Date(time + 19800000).toISOString().slice(0, 10);
+    const filters = {
+      basis: "delivered",
+      zone: "IST",
+      from: ist,
+      to: ist,
+      ids: "OP-1\nOP-1",
+      source: "manual",
+    };
+    assert.equal(reportRows(x.db, x.user, filters).length, 0);
+    replayTracking(
+      x.db,
+      x.staff,
+      {
+        id,
+        status: "delivered",
+        event_key: "midnight",
+        occurred_at: new Date(time).toISOString(),
+      },
+      time,
+    );
+    assert.equal(
+      reportRows(x.db, x.user, { ...filters, zone: "UTC" }).length,
+      0,
+    );
+    assert.equal(
+      reportRows(x.db, x.user, { ...filters, source: "import" }).length,
+      0,
+    );
+    assert.equal(reportRows(x.db, x.stranger, filters).length, 0);
+    assert.equal(
+      reportRows(x.db, x.user, { ...filters, ids: "unknown" }).length,
+      0,
+    );
+    assert.throws(() => reportFilters({ ...filters, basis: "other" }), /basis/);
+    assert.throws(() => reportFilters({ ...filters, ids: ",;" }), /identifier/);
+    const row = analytics(x.db, x.user, filters);
+    assert.equal(row.total, 1);
+    assert.equal(row.nps, null);
+    assert.equal(row.missingFeedback, 1);
+    assert.deepEqual(performance(row.rows).days, [[ist, 1]]);
+    saveFreight(x.db, x.staff, {
+      shipment_id: id,
+      quoted: "49.99",
+      invoiced: "51.00",
+      invoice_ref: "BILL1",
+      revision: 0,
+    });
+    resolveFreight(x.db, x.staff, {
+      shipment_id: id,
+      revision: 1,
+      resolution: "disputed",
+      note: "Check rounding",
+    });
+    const metrics = analytics(x.db, x.user, filters);
+    assert.equal(metrics.variancePaise, 101);
+    assert.equal(metrics.disputed, 1);
+    assert.equal(metrics.differences, 1);
+    const saved = saveReport(x.db, x.user, {
+      name: "Midnight",
+      filters,
+      interval_hours: 0,
+      format: "xlsx",
+    });
+    const run = runReport(x.db, x.user, saved.id);
+    assert.equal(run.status, "ready");
+    assert.equal(
+      reportDownload(x.db, x.user, run.id),
+      reportCsv(x.db, x.user, filters),
+    );
+    assert.equal(savedWorkbook(x.db, x.user, run.id)[1].rows[1].at(-1), ist);
+    assert.equal(
+      x.db.prepare("SELECT recipient FROM report_runs WHERE id=?").get(run.id)
+        ?.recipient,
+      x.user.email,
+    );
+    resolveFreight(x.db, x.staff, {
+      shipment_id: id,
+      revision: 2,
+      resolution: "resolved",
+      note: "Agreed",
+    });
+    assert.equal(analytics(x.db, x.user, filters).resolved, 1);
+    assert.match(reportDownload(x.db, x.user, run.id), /disputed/);
+    assert.match(reportCsv(x.db, x.user, filters), /resolved/);
   } finally {
     x.db.close();
   }

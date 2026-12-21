@@ -3,6 +3,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { User } from "./auth-core.ts";
 import {
   InputError,
+  ORDER_SOURCE_SQL,
   record,
   text,
   multilineText,
@@ -869,7 +870,8 @@ export function replayTracking(
     simulatorOnly(s);
     // When legacy "exception" is sent without an explicit substatus, preserve pre-pickup -> pickup_exception (NPR).
     const effectiveSubstatus =
-      !rawSubstatus && rawStatus.trim().toLowerCase() === "exception" && s.status === "info_received"
+      !rawSubstatus && rawStatus.trim().toLowerCase() === "exception" &&
+      (s.status === "info_received" || (s.status === "exception" && s.substatus === "pickup_exception"))
         ? "pickup_exception"
         : resolved.substatus;
     const old = db
@@ -1337,13 +1339,8 @@ export type AwbBulkSummary = {
   truncated: boolean;
 };
 
-const SHIPMENT_ORDER_SOURCE_SQL = `CASE
-  WHEN o.synthetic=1 THEN 'sample'
-  WHEN COALESCE(json_extract(o.details,'$.order_source'),'')<>'' THEN json_extract(o.details,'$.order_source')
-  WHEN EXISTS(SELECT 1 FROM channel_events ce WHERE ce.order_id=o.id) THEN 'channel'
-  WHEN EXISTS(SELECT 1 FROM order_links ol WHERE ol.target_id=o.id) THEN 'transform'
-  ELSE 'manual'
-END`;
+
+const SHIPMENT_PAYMENT_SQL = `coalesce(json_extract(s.snapshot,'$.order.payment_mode'),o.payment_mode)`;
 
 const SHIPMENT_ATTEMPTS_SQL = `MAX((SELECT count(*) FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 AND te.status='out_for_delivery'), CASE WHEN EXISTS(SELECT 1 FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 AND (te.status='delivered' OR te.substatus='delivery_exception')) THEN 1 ELSE 0 END)`;
 
@@ -1417,7 +1414,7 @@ export function listShipments(
     ["carrier", "s.carrier"],
     ["qa", "s.qa_status"],
     ["mode", "s.mode"],
-    ["payment", "o.payment_mode"],
+    ["payment", SHIPMENT_PAYMENT_SQL],
   ]) {
     const val = (params.get(key) || "").trim();
     if (val) {
@@ -1436,7 +1433,7 @@ export function listShipments(
   if (sourceFilter) {
     if (!["manual", "import", "channel", "transform", "sample"].includes(sourceFilter))
       throw new InputError("Invalid order source filter.");
-    baseWhere.push(`(${SHIPMENT_ORDER_SOURCE_SQL})=?`);
+    baseWhere.push(`(${ORDER_SOURCE_SQL})=?`);
     baseValues.push(sourceFilter);
   }
   const q = (params.get("q") || "").trim();
@@ -1688,10 +1685,10 @@ export function listShipments(
   const rows = db
     .prepare(
       `SELECT s.id,s.order_id,s.awb,s.status,s.carrier,s.service,s.mode,s.direction,s.created_date,s.price_paise,s.qa_status,s.expected_delivery_at,s.revision,
-              o.reference,o.parcel_reference,o.customer,o.customer_id,o.payment_mode,
+              o.reference,o.parcel_reference,o.customer,o.customer_id,${SHIPMENT_PAYMENT_SQL} payment_mode,
               (${SHIPMENT_EFF_WH_SQL}) AS effective_warehouse_id,
               (SELECT w.name FROM warehouses w WHERE w.id=(${SHIPMENT_EFF_WH_SQL})) AS effective_warehouse_name,
-              (${SHIPMENT_ORDER_SOURCE_SQL}) AS order_source,
+              (${ORDER_SOURCE_SQL}) AS order_source,
               (${SHIPMENT_ATTEMPTS_SQL}) AS attempts,
               (${SHIPMENT_SUBSTATUS_SQL}) AS substatus,
               (${SHIPMENT_LABEL_STATUS_SQL}) AS label_status,

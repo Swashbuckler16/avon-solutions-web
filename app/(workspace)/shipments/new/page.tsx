@@ -124,7 +124,7 @@ export default async function CreateShipment({
         </Link>
       </PageHeading>
       <ShipmentComposer
-        key={`${user.id}:${scopeCustomer}`}
+        key={`${user.id}:${scopeCustomer}:${params.trip || ""}:${params.batch || ""}`}
         userId={user.id}
         scopeCustomer={scopeCustomer}
         scopeLabel={scopeLabel}

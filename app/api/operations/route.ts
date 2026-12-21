@@ -1,3 +1,4 @@
+import { changeUpdates } from "@/lib/updates";
 import { demoMode } from "@/lib/runtime";
 import { randomBytes, randomUUID } from "node:crypto";
 import { currentUser, recheckUser } from "@/lib/auth";
@@ -143,6 +144,9 @@ export async function POST(request: Request) {
     await recheckUser(user);
     let result: unknown;
     switch (body.action) {
+      case "shipment_updates":
+        result = changeUpdates(db,user,data);
+        break;
       case "reconciliation_preview":
         result = reconcileFile(db, user, data);
         break;
