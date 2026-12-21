@@ -41,7 +41,10 @@ async function start() {
       else res.writeHead(500).end();
     } finally {
       activeHandlers--;
-      if (draining && !activeHandlers) idle.resolve();
+      if (draining && !activeHandlers) {
+        server.closeIdleConnections?.();
+        idle.resolve();
+      }
     }
   });
   server.listen(port, host);
@@ -67,6 +70,7 @@ async function start() {
         process.exit(1);
       }
     });
+    server.closeIdleConnections?.();
   });
 }
 
