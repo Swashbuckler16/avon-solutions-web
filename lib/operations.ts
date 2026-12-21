@@ -73,8 +73,9 @@ export function openException(db: DatabaseSync, user: User, input: unknown) {
     )
       throw new InputError("Choose an active simulated shipment.");
     if (
-      (kind === "npr" && !["info_received", "exception"].includes(s.status)) ||
-      (kind === "ndr" && s.status === "info_received")
+      (kind === "npr") !==
+      (s.status === "info_received" ||
+        ["pickup_cancelled", "pickup_exception"].includes(s.substatus || ""))
     )
       throw new InputError(
         "NPR is for pickup failures; NDR is for delivery failures.",
@@ -82,9 +83,9 @@ export function openException(db: DatabaseSync, user: User, input: unknown) {
     if (
       db
         .prepare(
-          "SELECT id FROM exception_cases WHERE shipment_id=? AND status<>'resolved'",
+          "SELECT id FROM exception_cases WHERE shipment_id=? AND kind=? AND status<>'resolved'",
         )
-        .get(id)
+        .get(id, kind)
     )
       throw new InputError("An open case already exists.", 409);
     const caseId = randomUUID();
@@ -99,17 +100,77 @@ export function openException(db: DatabaseSync, user: User, input: unknown) {
 }
 export type ExceptionCaseRow = {
   id: string;
-  shipment_id: string;
+  shipment_id: string | null;
+  external_id: string | null;
   kind: string;
   reason: string;
   status: string;
+  shipment_status: string;
   follow_up_date: string;
   revision: number;
   awb: string;
   reference: string;
   customer: string;
-  history: { action: string; note: string; created_at: number }[];
+  carrier: string;
+  request_kind: string;
+  response: string;
+  created_at: number;
+  attempts: number;
+  history: {
+    action: string;
+    note: string;
+    created_at: number;
+    proposal?: string;
+    actor: string;
+  }[];
 };
+
+const buckets = {
+  required: "e.status='open'",
+  requested: "e.status='requested'",
+  picked: "e.shipment_status IN ('in_transit','out_for_delivery')",
+  delivered: "e.shipment_status='delivered'",
+  rto: "e.shipment_status='rto'",
+  overdue:
+    "e.status<>'resolved' AND e.follow_up_date<>'' AND e.follow_up_date<date('now','+330 minutes')",
+};
+
+const attemptCount = `CASE WHEN e.kind='npr'
+  THEN count(*) FILTER (WHERE t.substatus IN ('pickup_exception','pickup_cancelled'))
+  ELSE max(count(*) FILTER (WHERE t.status='out_for_delivery'),
+           count(*) FILTER (WHERE t.substatus='delivery_exception' OR t.status='delivered')>0)
+  END`;
+
+function loadCases(
+  db: DatabaseSync,
+  user: User,
+  base: string,
+  values: (string | number | null)[],
+) {
+  const history = db.prepare(`SELECT h.action,h.note,h.created_at,u.name actor,
+    CASE WHEN ?=1 THEN h.proposal END proposal FROM exception_history h
+    JOIN users u ON u.id=h.user_id WHERE h.case_id=? ORDER BY h.id DESC`);
+  return db
+    .prepare(
+      `SELECT e.*,
+    CASE WHEN e.external_id IS NULL THEN
+      (SELECT ${attemptCount} FROM tracking_events t WHERE t.shipment_id=e.shipment_id AND applied=1)
+    ELSE
+      (SELECT ${attemptCount} FROM external_tracking_events t WHERE t.external_shipment_id=e.external_id AND applied=1)
+    END attempts
+    ${base} ORDER BY e.created_at DESC,e.id DESC LIMIT ? OFFSET ?`,
+    )
+    .all(...values)
+    .map(
+      (row) =>
+        ({
+          ...row,
+          history: history
+            .all(user.role === "viewer" ? 0 : 1, row.id)
+            .map((h) => ({ ...h })),
+        }) as ExceptionCaseRow,
+    );
+}
 export function listExceptionCases(
   db: DatabaseSync,
   user: User,
@@ -134,7 +195,7 @@ export function listExceptionCases(
   const where: string[] = [];
   const values: (string | number)[] = [];
   if (user.customer_id) {
-    where.push("o.customer_id=?");
+    where.push("e.customer_id=?");
     values.push(user.customer_id);
   }
   if (queue) {
@@ -155,54 +216,44 @@ export function listExceptionCases(
   }
   if (q) {
     where.push(
-      "(instr(lower(coalesce(s.awb,'')),lower(?))>0 OR instr(lower(o.reference),lower(?))>0 OR instr(lower(o.customer),lower(?))>0 OR instr(lower(e.reason),lower(?))>0)",
+      "(instr(lower(coalesce(e.awb,'')),lower(?))>0 OR instr(lower(e.reference),lower(?))>0 OR instr(lower(e.customer),lower(?))>0 OR instr(lower(e.reason),lower(?))>0)",
     );
     values.push(q, q, q, q);
   }
   const whereClause = where.length ? "WHERE " + where.join(" AND ") : "";
-  const base = `FROM exception_cases e JOIN shipments s ON s.id=e.shipment_id JOIN orders o ON o.id=s.order_id ${whereClause}`;
-  const total = Number(
-    db.prepare(`SELECT count(*) n ${base}`).get(...values)?.n || 0,
-  );
-  const pages = Math.max(1, Math.ceil(total / limit));
-  const safePage = Math.min(page, pages);
-  const historyStmt = db.prepare(
-    "SELECT action,note,created_at FROM exception_history WHERE case_id=? ORDER BY id DESC",
-  );
-  const rows = db
+  const base = "FROM case_details e " + whereClause;
+  const bucket = params.get("bucket") || "";
+  if (bucket && !Object.hasOwn(buckets, bucket))
+    throw new InputError("Invalid queue breakdown.");
+  const counts = db
     .prepare(
-      `SELECT e.*,s.awb,s.status shipment_status,o.reference,o.customer ${base} ORDER BY e.created_at DESC,e.id DESC LIMIT ? OFFSET ?`,
+      `SELECT count(*) total, ${Object.entries(buckets)
+        .map(([key, expr]) => `count(*) FILTER (WHERE ${expr}) AS ${key}`)
+        .join(",")} ${base}`,
     )
-    .all(...values, limit, (safePage - 1) * limit)
-    .map(
-      (row) =>
-        ({
-          ...row,
-          history: historyStmt
-            .all(row.id)
-            .map((entry) => ({ ...entry })),
-        }) as ExceptionCaseRow,
-    );
-  return { rows, total, page: safePage, pages, limit };
+    .get(...values) as Record<string, number>;
+  const total = counts[bucket || "total"];
+  const pages = Math.max(1, Math.ceil(total / limit)),
+    safePage = Math.min(page, pages);
+  const filtered = bucket
+    ? base +
+      (whereClause ? " AND " : " WHERE ") +
+      buckets[bucket as keyof typeof buckets]
+    : base;
+  const rows = loadCases(db, user, filtered, [
+    ...values,
+    limit,
+    (safePage - 1) * limit,
+  ]);
+  return { rows, total, counts: { ...counts }, page: safePage, pages, limit };
 }
 export function exceptionCases(db: DatabaseSync, user: User) {
-  return db
-    .prepare(
-      `SELECT e.*,s.awb,s.status shipment_status,o.reference,o.customer FROM exception_cases e JOIN shipments s ON s.id=e.shipment_id JOIN orders o ON o.id=s.order_id ${user.customer_id ? "WHERE o.customer_id=?" : ""} ORDER BY e.created_at DESC,e.id DESC`,
-    )
-    .all(...(user.customer_id ? [user.customer_id] : []))
-    .map(
-      (row) =>
-        ({
-          ...row,
-          history: db
-            .prepare(
-              "SELECT action,note,created_at FROM exception_history WHERE case_id=? ORDER BY id DESC",
-            )
-            .all(row.id)
-            .map((entry) => ({ ...entry })),
-        }) as ExceptionCaseRow,
-    );
+  return loadCases(
+    db,
+    user,
+    "FROM case_details e WHERE e.customer_id=? OR ? IS NULL",
+    [user.customer_id ?? null, user.customer_id ?? null, -1, 0],
+  );
 }
 export function exceptionAction(db: DatabaseSync, user: User, input: unknown) {
   writable(user);
@@ -211,14 +262,24 @@ export function exceptionAction(db: DatabaseSync, user: User, input: unknown) {
     note = multilineText(v.note, "Reason", 500),
     followUp = v.follow_up_date ? date(v.follow_up_date, "Follow-up date") : "";
   if (
-    !["reattempt", "contact", "return_request", "resolve", "reopen"].includes(
-      action,
-    )
+    ![
+      "reattempt",
+      "contact",
+      "return_request",
+      "resolve",
+      "reopen",
+      "correction",
+      "accept",
+      "refuse",
+    ].includes(action)
   )
     throw new InputError("Unknown exception action.");
-  if (["resolve", "reopen"].includes(action)) staffOnly(user);
+  if (["resolve", "reopen", "accept", "refuse"].includes(action))
+    staffOnly(user);
   if (!Array.isArray(v.cases) || !v.cases.length || v.cases.length > 100)
     throw new InputError("Select 1–100 cases.");
+  if (action === "correction" && v.cases.length !== 1)
+    throw new InputError("Correct one case at a time.");
   const results = v.cases.map((raw, index) => {
     let id = `Entry ${index + 1}`;
     try {
@@ -226,16 +287,17 @@ export function exceptionAction(db: DatabaseSync, user: User, input: unknown) {
       id = text(item.id, "Case");
       transaction(db, () => {
         const row = db
-          .prepare("SELECT * FROM exception_cases WHERE id=?")
-          .get(id);
-        if (!row) throw new InputError("Case not found.", 404);
-        const s = getShipment(db, user, String(row.shipment_id));
-        revision(row as { revision: unknown }, item.revision);
-        if (action === "reopen") {
-          if (
-            row.status !== "resolved" ||
-            ["delivered", "cancelled", "rto"].includes(s.status)
+          .prepare(
+            "SELECT * FROM case_details WHERE id=? AND (customer_id=? OR ? IS NULL)",
           )
+          .get(id, user.customer_id ?? null, user.customer_id ?? null);
+        if (!row) throw new InputError("Case not found.", 404);
+        revision(row as { revision: unknown }, item.revision);
+        const terminal = ["delivered", "cancelled", "rto"].includes(
+          String(row.shipment_status),
+        );
+        if (action === "reopen") {
+          if (row.status !== "resolved" || terminal)
             throw new InputError(
               "Only a resolved case on an active shipment can reopen.",
               409,
@@ -243,42 +305,99 @@ export function exceptionAction(db: DatabaseSync, user: User, input: unknown) {
           if (
             db
               .prepare(
-                "SELECT id FROM exception_cases WHERE shipment_id=? AND status<>'resolved'",
+                "SELECT 1 FROM exception_cases WHERE (shipment_id=? OR external_id=?) AND kind=? AND status<>'resolved'",
               )
-              .get(s.id)
+              .get(row.shipment_id, row.external_id, row.kind)
           )
             throw new InputError("Another open case exists.", 409);
         } else if (row.status === "resolved")
           throw new InputError("Case is already resolved.", 409);
-        if (
-          !["resolve", "reopen"].includes(action) &&
-          ["delivered", "cancelled", "rto"].includes(s.status)
-        )
+        if (terminal && action !== "resolve")
           throw new InputError(
             "Shipment is terminal; staff can close the case.",
             409,
           );
-        const status =
+        const answering = action === "accept" || action === "refuse";
+        const closing = action === "resolve" || action === "reopen";
+        if (answering && row.response !== "pending")
+          throw new InputError("No pending request to review.", 409);
+        if (!answering && !closing && row.response === "pending")
+          throw new InputError("A request is already pending review.", 409);
+        if (
+          !closing &&
+          row.kind === "npr" &&
+          row.shipment_status !== "info_received" &&
+          !["pickup_exception", "pickup_cancelled"].includes(
+            String(row.substatus),
+          )
+        )
+          throw new InputError(
+            "Pickup already progressed. Close the case.",
+            409,
+          );
+        if (
+          row.kind === "npr" &&
+          ["return_request", "correction"].includes(action)
+        )
+          throw new InputError(
+            "Address changes and RTO requests require a delivery case.",
+          );
+        let proposal: string | null = null;
+        if (action === "correction") {
+          const field = text(v.field, "Correction type", 20);
+          if (!["address", "phone"].includes(field))
+            throw new InputError("Choose address or phone.");
+          const value = text(
+            v.value,
+            "New value",
+            field === "phone" ? 16 : 250,
+          );
+          if (field === "phone" && !/^\+?[0-9]{7,15}$/.test(value))
+            throw new InputError("Use 7–15 digits and an optional leading +.");
+          const data = db
+            .prepare(
+              `SELECT coalesce(json_extract(s.snapshot,'$.recipient'),x.recipient_json) recipient
+            FROM exception_cases e LEFT JOIN shipments s ON s.id=e.shipment_id
+            LEFT JOIN external_shipments x ON x.id=e.external_id WHERE e.id=?`,
+            )
+            .get(id);
+          const previous =
+            JSON.parse(String(data?.recipient || "{}"))[field] || "";
+          if (previous === value)
+            throw new InputError("Enter a different value.");
+          proposal = JSON.stringify({ field, previous, value });
+        }
+        const response = closing
+          ? ""
+          : answering
+            ? action === "accept"
+              ? "accepted"
+              : "refused"
+            : "pending";
+        const next =
           action === "resolve"
             ? "resolved"
-            : action === "reopen"
+            : action === "reopen" || action === "refuse"
               ? "open"
               : "requested";
         db.prepare(
-          "UPDATE exception_cases SET status=?,follow_up_date=?,revision=revision+1 WHERE id=?",
+          "UPDATE exception_cases SET status=?,follow_up_date=?,request_kind=?,response=?,revision=revision+1 WHERE id=?",
         ).run(
-          status,
-          status === "resolved" ? "" : followUp || String(row.follow_up_date),
+          next,
+          closing ? "" : followUp || row.follow_up_date,
+          closing ? "" : answering ? row.request_kind : action,
+          response,
           id,
         );
         db.prepare(
-          "INSERT INTO exception_history(case_id,user_id,action,note,created_at) VALUES (?,?,?,?,?)",
+          "INSERT INTO exception_history(case_id,user_id,action,note,created_at,proposal) VALUES (?,?,?,?,?,?)",
         ).run(
           id,
           user.id,
           action,
           note + (followUp ? " · Requested follow-up: " + followUp : ""),
           Date.now(),
+          proposal,
         );
       });
       return {
@@ -297,6 +416,65 @@ export function exceptionAction(db: DatabaseSync, user: User, input: unknown) {
   };
 }
 
+// Preview runs the same revision and authorization checks as commit, then rolls back.
+export function caseFile(
+  db: DatabaseSync,
+  user: User,
+  input: unknown,
+  commit = false,
+) {
+  writable(user);
+  const v = record(input);
+  if (!Array.isArray(v.rows) || !v.rows.length || v.rows.length > 100)
+    throw new InputError("Upload 1–100 actions.");
+  const rows = v.rows;
+  const fingerprint = (eligible: string) =>
+    createHash("sha256")
+      .update(JSON.stringify([user.id, user.customer_id, rows, eligible]))
+      .digest("hex");
+  const approved = commit ? String(v.token || "").split(".")[0] : "";
+  if (
+    commit &&
+    (approved.length !== rows.length ||
+      v.token !== approved + "." + fingerprint(approved))
+  )
+    throw new InputError("Preview this exact file again.", 409);
+  return transaction(db, () => {
+    const seen = new Set<string>();
+    if (!commit) db.exec("SAVEPOINT case_preview");
+    const results = rows.map((raw, index) => {
+      let id = "Row " + (index + 1);
+      try {
+        const r = record(raw);
+        id = text(r.id, "Case");
+        if (commit && approved[index] !== "1")
+          throw new InputError("Skipped because this row failed preview.");
+        if (seen.has(id)) throw new InputError("Duplicate case in file.");
+        seen.add(id);
+        const action = text(r.action, "Action", 20);
+        if (!["reattempt", "contact", "return_request"].includes(action))
+          throw new InputError("Choose reattempt, contact or return_request.");
+        const result = exceptionAction(db, user, {
+          action,
+          note: r.note,
+          follow_up_date: r.follow_up_date,
+          cases: [{ id, revision: r.revision }],
+        }).results[0];
+        return !commit && result.status === "saved"
+          ? { id, status: "valid", message: "Ready for local request" }
+          : result;
+      } catch (error) {
+        if (!(error instanceof InputError)) throw error;
+        return { id, status: "error", message: error.message };
+      }
+    });
+    if (!commit) db.exec("ROLLBACK TO case_preview; RELEASE case_preview");
+    const mask = results
+      .map((r) => (r.status === "valid" ? "1" : "0"))
+      .join("");
+    return { results, token: commit ? "" : mask + "." + fingerprint(mask) };
+  });
+}
 type RuleConfig = {
   pin: string;
   payment: string;

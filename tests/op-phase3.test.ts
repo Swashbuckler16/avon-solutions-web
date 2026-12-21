@@ -24,7 +24,9 @@ import {
   getShipment,
   listShipments,
   replayTracking,
+  reviewReturn,
 } from "../lib/shipping.ts";
+import { exceptionAction, exceptionCases } from "../lib/operations.ts";
 import { trackingImport, transformOrder } from "../lib/dispatch.ts";
 import { createTrip } from "../lib/trips.ts";
 import {
@@ -934,6 +936,14 @@ test("Tests 21, 22, 25: Role permissions (viewer blocked on all writes), custome
         pre.prepare("INSERT INTO schema_migrations VALUES (?,0)").run(idx + 1);
       }
       await seed(pre);
+      pre.exec(readFileSync(resolve("migrations", "017-operational-phase3.sql"), "utf8"));
+      pre.exec(`
+        INSERT INTO schema_migrations VALUES (17,0);
+        INSERT INTO exception_cases(id,shipment_id,kind,reason,status,revision,created_at,follow_up_date)
+          SELECT 'legacy',id,'npr','Missed','requested',2,123,'2026-12-25' FROM shipments LIMIT 1;
+        INSERT INTO exception_history(id,case_id,user_id,action,note,created_at)
+          VALUES (900,'legacy','admin','reattempt','Next day',124);
+      `);
     } finally {
       pre.close();
     }
@@ -943,7 +953,13 @@ test("Tests 21, 22, 25: Role permissions (viewer blocked on all writes), custome
       const version = Number(
         upgraded.prepare("SELECT MAX(version) v FROM schema_migrations").get()?.v,
       );
-      assert.equal(version, 17);
+      assert.equal(version, 18);
+      const legacy = upgraded.prepare("SELECT * FROM case_details WHERE id='legacy'").get();
+      assert.equal(legacy?.revision, 2);
+      assert.equal(legacy?.follow_up_date, "2026-12-25");
+      assert.equal(legacy?.response, "pending");
+      assert.equal(legacy?.request_kind, "reattempt");
+      assert.equal(upgraded.prepare("SELECT note FROM exception_history WHERE id=900 AND case_id='legacy'").get()?.note, "Next day");
       assert.equal(upgraded.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
       assert.equal(upgraded.prepare("PRAGMA foreign_key_check").all().length, 0);
       // Verify effective_warehouse_id was backfilled for all existing shipments
@@ -1203,17 +1219,72 @@ test("CodeRabbit Phase 3 regression suite: milestone safety, draft manifest tota
 test("COD collections are forward-only, including returns to another warehouse", async () => {
   const { db, admin, shopA, whA1, whA2 } = await setupEnv();
   try {
-    const id = saveOrder(db, admin, makeOrder(shopA, whA1, {payment_mode:"cod", cod_amount:"812.25"}));
+    const id = saveOrder(
+      db,
+      admin,
+      makeOrder(shopA, whA1, { payment_mode: "cod", cod_amount: "812.25" }),
+    );
     const shipment = quickBook(db, admin, id);
-    replayTracking(db,admin,{id:shipment.id,status:"delivered",event_key:"cod-delivery",occurred_at:new Date(shipment.created_at+1000).toISOString()});
-    const quote = quoteShipment(db,admin,{order_id:id,parent_id:shipment.id,return_warehouse_id:whA2});
-    const reverse = bookShipment(db,admin,{quote_id:quote.quotes[0].id,request_key:"reverse-cod-test"});
-    const snap = getShipment(db,admin,reverse.id!).snapshot;
-    assert.equal(snap.order.payment_mode,"prepaid");
-    assert.equal(snap.order.cod_amount,undefined);
-    assert.equal(snap.order.warehouse_id,whA2);
-    assert.equal(getShipment(db,admin,shipment.id).snapshot.order.cod_amount,"812.25");
-  } finally { db.close(); }
+    replayTracking(db, admin, {
+      id: shipment.id,
+      status: "delivered",
+      event_key: "cod-delivery",
+      occurred_at: new Date(shipment.created_at + 1000).toISOString(),
+    });
+    const quote = quoteShipment(db, admin, {
+      order_id: id,
+      parent_id: shipment.id,
+      return_warehouse_id: whA2,
+      return_pickup: {
+        ...shipment.snapshot.recipient,
+        address: "Edited pickup street",
+      },
+    });
+    const reverse = bookShipment(db, admin, {
+      quote_id: quote.quotes[0].id,
+      request_key: "reverse-cod-test",
+    });
+    const snap = getShipment(db, admin, reverse.id!).snapshot;
+    assert.equal(snap.pickup.address, "Edited pickup street");
+    assert.notEqual(shipment.snapshot.recipient.address, snap.pickup.address);
+    assert.equal(snap.order.payment_mode, "prepaid");
+    assert.equal(snap.order.cod_amount, undefined);
+    assert.equal(snap.order.warehouse_id, whA2);
+    const ret = getShipment(db, admin, reverse.id!);
+    replayTracking(db, admin, {
+      id: ret.id,
+      event_key: "qa-arrival",
+      status: "delivered",
+      occurred_at: new Date(ret.created_at + 1000).toISOString(),
+    });
+    const review = {
+      id: ret.id,
+      revision: ret.revision + 1,
+      decision: "rejected",
+      note: "Packaging damaged",
+    };
+    assert.throws(
+      () => reviewReturn(db, admin, { ...review, note: "" }),
+      /note/i,
+    );
+    reviewReturn(db, admin, review);
+    assert.equal(
+      listShipments(
+        db,
+        admin,
+        new URLSearchParams({ qa: "rejected", q: ret.awb! }),
+        "reverse",
+      ).total,
+      1,
+    );
+    assert.throws(() => reviewReturn(db, admin, review), /awaiting review/i);
+    assert.equal(
+      getShipment(db, admin, shipment.id).snapshot.order.cod_amount,
+      "812.25",
+    );
+  } finally {
+    db.close();
+  }
 });
 
 test("a collected parcel cannot be scheduled for pickup again", async () => {
@@ -1285,5 +1356,36 @@ test("a partial pickup opens NPR only for parcels still awaiting collection", as
     );
   } finally {
     db.close();
+  }
+});
+
+test("OP4 two sessions editing the same delivery case keep only the first revision", async () => {
+  const root = mkdtempSync(join(tmpdir(), "avon-op4-race-"));
+  const path = join(root, "race.sqlite");
+  const { db, shopA, whA1, opA, admin } = await setupEnv(path);
+  const second = openDatabase(path);
+  try {
+    const shipment = quickBook(db, admin, saveOrder(db, admin, makeOrder(shopA, whA1)));
+    for (const [index, status] of ["picked_up", "delivery_exception"].entries()) {
+      replayTracking(db, admin, {
+        id: shipment.id, status, event_key: "case-" + index,
+        occurred_at: new Date(shipment.created_at + (index + 1) * 1000).toISOString(),
+      });
+    }
+    const first = exceptionCases(db, opA)[0];
+    const stale = exceptionCases(second, admin)[0];
+    assert.equal(first.attempts, 1);
+    const change = { action: "correction", field: "address", value: "10 Test Lane", note: "Unit missing" };
+    assert.equal(exceptionAction(db, opA, { ...change, cases: [first] }).results[0].status, "saved");
+    assert.equal(exceptionAction(second, admin, { ...change, value: "Other lane", cases: [stale] }).results[0].status, "error");
+    const saved = exceptionCases(second, admin)[0];
+    assert.equal(saved.revision, first.revision + 1);
+    assert.match(saved.history[0].proposal!, /10 Test Lane/);
+    assert.equal(exceptionAction(second, admin, { action: "accept", cases: [saved], note: "Verified" }).results[0].status, "saved");
+    assert.equal(getShipment(db, opA, shipment.id).status, "exception");
+  } finally {
+    second.close();
+    db.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });

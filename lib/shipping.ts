@@ -60,6 +60,8 @@ export type Shipment = {
   snapshot: ShippingSnapshot;
   created_at: number;
   last_event_at: number;
+  last_scan_at?: number;
+  expected_delivery_at?: number;
   revision: number;
   qa_status: string;
   qa_note: string;
@@ -207,7 +209,8 @@ export function quoteShipment(
     const rto = data.rto_address || pickup;
     if (parentId) {
       recipient = pickup;
-      pickup = original!.recipient;
+      pickup = v.return_pickup === undefined ? original!.recipient :
+        address(v.return_pickup, original!.recipient_country || original!.order.shipping?.country || "IN");
     }
     const snapshot: ShippingSnapshot = {
       order: {
@@ -216,7 +219,7 @@ export function quoteShipment(
       },
       pickup,
       recipient,
-      rto,
+      rto: parentId ? pickup : rto,
       pickup_country: parentId ? original!.recipient_country || original!.order.shipping?.country || "IN" : "IN",
       recipient_country: parentId ? "IN" : data.shipping?.country || "IN",
       total_paise: total,
@@ -942,9 +945,9 @@ export function replayTracking(
       status === "exception" &&
       !db
         .prepare(
-          "SELECT id FROM exception_cases WHERE shipment_id=? AND status<>'resolved'",
+          "SELECT id FROM exception_cases WHERE shipment_id=? AND kind=? AND status<>'resolved'",
         )
-        .get(id)
+        .get(id, exceptionKind)
     ) {
       const caseId = randomUUID();
       db.prepare(
@@ -1168,7 +1171,7 @@ export function shipmentDetail(db: DatabaseSync, user: User, id: string) {
     .map((r) => ({ ...r }));
   const history = db
     .prepare(
-      "SELECT action,note,created_at FROM shipment_audit WHERE shipment_id=? ORDER BY id DESC",
+      "SELECT a.action,a.note,a.created_at,u.name actor FROM shipment_audit a JOIN users u ON u.id=a.user_id WHERE a.shipment_id=? ORDER BY a.id DESC",
     )
     .all(id)
     .map((r) => ({ ...r }));
@@ -1207,6 +1210,8 @@ export function shipmentDetail(db: DatabaseSync, user: User, id: string) {
     | undefined;
   return {
     shipment,
+    weights: shipment.snapshot?.order?.packages?.length ? packageWeights(shipment.snapshot.order.packages) : null,
+    attempts: Number(db.prepare(`SELECT ${SHIPMENT_ATTEMPTS_SQL} attempts FROM shipments s WHERE s.id=?`).get(id)?.attempts ?? 0),
     events,
     proofs,
     history,

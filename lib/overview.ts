@@ -56,10 +56,7 @@ export function overview(
       `SELECT e.kind,
               count(*) AS total,
               sum(CASE WHEN e.status<>'resolved' THEN 1 ELSE 0 END) AS active
-       FROM exception_cases e
-       JOIN shipments s ON s.id=e.shipment_id
-       JOIN orders o ON o.id=s.order_id
-       WHERE (o.customer_id=? OR ? IS NULL)
+       FROM case_details e WHERE (e.customer_id=? OR ? IS NULL)
          AND date(e.created_at/1000,'unixepoch') BETWEEN ? AND ?
        GROUP BY e.kind`,
     )

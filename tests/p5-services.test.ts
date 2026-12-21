@@ -60,7 +60,7 @@ test("P5 migration is repeatable, leaves accounts empty and rejects schema drift
       assert.equal(other.prepare("SELECT count(*) n FROM sqlite_schema WHERE type='table'").get()?.n, 1);
     } finally { other.close(); }
     const first = run("migrate", path, {}, 0);
-    assert.equal(first.version, 17);
+    assert.equal(first.version, 18);
     assert.equal(run("migrate", path, {}, 0).version, first.version);
     const db = new DatabaseSync(path);
     try {

@@ -625,6 +625,16 @@ export function replayExternalTracking(
          SET status=?,substatus=?,last_event_at=?,last_scan_at=MAX(last_scan_at,?),revision=revision+1
          WHERE id=?`,
       ).run(resolved.primary, resolved.substatus, occurred, occurred, s.id);
+      if (resolved.primary === "exception") {
+        const kind = resolved.substatus.startsWith("pickup_") ? "npr" : "ndr";
+        const id = randomUUID();
+        const created = db.prepare(
+          "INSERT INTO exception_cases(id,external_id,kind,reason,created_at) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING",
+        ).run(id,s.id,kind,reason || note || resolved.def.label,now);
+        if (created.changes) db.prepare(
+          "INSERT INTO exception_history(case_id,user_id,action,note,created_at) VALUES (?,?,'opened',?,?)",
+        ).run(id,user.id,"Opened by external tracking update",now);
+      }
     } else if (disposition === "no_progress" && resolved.primary === s.status) {
       db.prepare(
         "UPDATE external_shipments SET last_scan_at=MAX(last_scan_at,?) WHERE id=?",

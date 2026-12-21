@@ -29,6 +29,7 @@ import {
 import {
   openException,
   exceptionAction,
+  caseFile,
   saveRule,
   applyRule,
   saveChannel,
@@ -177,6 +178,10 @@ export async function POST(request: Request) {
         break;
       case "exception_open":
         result = openException(db, user, data);
+        break;
+      case "case_preview":
+      case "case_commit":
+        result = caseFile(db,user,data,body.action==="case_commit");
         break;
       case "exception_action":
         result = exceptionAction(db, user, data);

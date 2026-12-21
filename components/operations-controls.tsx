@@ -128,20 +128,9 @@ export function OperationForm({
     </form>
   );
 }
-type CaseRow = {
-  id: string;
-  revision: number;
-  kind: string;
-  status: string;
-  reason: string;
-  follow_up_date: string;
-  awb: string;
-  reference: string;
-  shipment_id: string;
-  customer: string;
-  history: { action: string; note: string; created_at: number }[];
-};
+type CaseRow = import("@/lib/operations").ExceptionCaseRow;
 export function ExceptionQueue({
+  now,
   rows,
   staff,
   write,
@@ -150,6 +139,7 @@ export function ExceptionQueue({
   total,
   scopeLabel,
 }: {
+  now: number;
   rows: CaseRow[];
   staff: boolean;
   write: boolean;
@@ -165,8 +155,8 @@ export function ExceptionQueue({
     <>
       <div className="select-scope-bar">
         <span>
-          {chosen.length} of {rows.length} visible cases selected (page {page} of{" "}
-          {pages}, {totalCount} matching)
+          {chosen.length} of {rows.length} visible cases selected (page {page}{" "}
+          of {pages}, {totalCount} matching)
           {scopeLabel ? ` · Scope: ${scopeLabel}` : ""}
         </span>
         {write && rows.length > 0 && (
@@ -213,20 +203,100 @@ export function ExceptionQueue({
             {r.kind.toUpperCase()} · {r.reference} · {r.status}
           </h3>
           <p>
-            {r.customer} · <a href={"/shipments/" + r.shipment_id}>{r.awb}</a>
+            {r.customer} ·{" "}
+            {r.external_id ? (
+              <a
+                href={"/shipments?mode=external&q=" + encodeURIComponent(r.awb)}
+              >
+                {r.awb} · external
+              </a>
+            ) : (
+              <a href={"/shipments/" + r.shipment_id}>{r.awb}</a>
+            )}{" "}
+            · {r.carrier}
           </p>
           <p>{r.reason}</p>
-          {r.follow_up_date && (
-            <p>
-              Requested follow-up: {r.follow_up_date} · local reminder only
+          <p className="field-help">
+            {r.shipment_status.replaceAll("_", " ")} ·{" "}
+            {r.kind === "npr" ? "Missed pickups" : "Delivery attempts"}{" "}
+            {r.attempts} · Opened{" "}
+            {Math.max(0, Math.floor((now - r.created_at) / 3600000))}h ago ·
+            Revision {r.revision}
+          </p>
+          {r.response && (
+            <p role="status">
+              <strong>
+                {r.request_kind.replaceAll("_", " ")} ·{" "}
+                {r.response === "pending"
+                  ? "Awaiting review"
+                  : "Simulated " + r.response}
+              </strong>
             </p>
           )}
-          <details>
+          {write &&
+            r.kind === "ndr" &&
+            r.status !== "resolved" &&
+            !["delivered", "rto", "cancelled"].includes(r.shipment_status) &&
+            r.response !== "pending" && (
+              <details>
+                <summary>Propose delivery correction</summary>
+                <OperationForm
+                  key={r.revision}
+                  title="Propose a change for review"
+                  action="exception_action"
+                  data={{
+                    action: "correction",
+                    cases: [{ id: r.id, revision: r.revision }],
+                  }}
+                  fields={[
+                    {
+                      name: "field",
+                      label: "Change",
+                      options: [
+                        { value: "phone", label: "Alternate phone" },
+                        { value: "address", label: "Full delivery address" },
+                      ],
+                    },
+                    { name: "value", label: "Proposed value" },
+                    { name: "note", label: "Reason (omit contact details)" },
+                  ]}
+                  button="Submit for review"
+                />
+              </details>
+            )}
+          {staff &&
+            r.response === "pending" &&
+            !["delivered", "rto", "cancelled"].includes(r.shipment_status) && (
+              <OperationForm
+                key={r.revision}
+                title="Review pending request (simulation)"
+                action="exception_action"
+                data={{ cases: [{ id: r.id, revision: r.revision }] }}
+                fields={[
+                  {
+                    name: "action",
+                    label: "Decision",
+                    options: [
+                      { value: "", label: "Choose decision" },
+                      { value: "accept", label: "Simulate acceptance" },
+                      { value: "refuse", label: "Simulate refusal" },
+                    ],
+                  },
+                  { name: "note", label: "Decision reason" },
+                ]}
+                button="Record decision"
+              />
+            )}
+          {r.follow_up_date && (
+            <p>Requested follow-up: {r.follow_up_date} · local reminder only</p>
+          )}
+          <details open={staff && r.response === "pending"}>
             <summary>Case history ({r.history.length})</summary>
             <ol>
               {r.history.map((h, i) => (
                 <li key={i}>
-                  {h.action} · {h.note} ·{" "}
+                  {h.actor} · {h.action} · {h.note}
+                  {h.proposal && <Proposal data={h.proposal} />} ·{" "}
                   {new Date(h.created_at).toLocaleString("en-IN", {
                     timeZone: "Asia/Kolkata",
                   })}{" "}
@@ -274,6 +344,15 @@ export function ExceptionQueue({
         />
       )}
     </>
+  );
+}
+
+function Proposal({ data }: { data: string }) {
+  const { field, previous, value } = JSON.parse(data);
+  return (
+    <p>
+      Proposed {field} · Booking value {previous || "Unknown"} → {value}
+    </p>
   );
 }
 
@@ -380,7 +459,9 @@ export function RuleApplyControl({
             disabled={busy}
             onClick={() => void runApply()}
           >
-            {busy ? "Applying…" : `Apply ${preview.rule_name} (${preview.carrier})`}
+            {busy
+              ? "Applying…"
+              : `Apply ${preview.rule_name} (${preview.carrier})`}
           </button>
         )}
       </div>

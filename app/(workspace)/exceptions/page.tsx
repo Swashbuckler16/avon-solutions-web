@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { listExceptionCases } from "@/lib/operations";
 import { InputError, customers } from "@/lib/orders";
-import { reportRows } from "@/lib/reports";
+import { CaseFile } from "@/components/case-file";
 import { PageHeading } from "@/components/ui";
 import {
   ExceptionQueue,
@@ -48,10 +48,25 @@ export default async function Exceptions({
     return "/exceptions?" + next.toString();
   };
   const shipments = staff
-    ? reportRows(db, user, { mode: "simulator" }).filter(
-        (s) => !["delivered", "rto", "cancelled"].includes(String(s.status)),
-      )
+    ? db
+        .prepare(
+          `SELECT s.id, s.awb, s.status, o.reference
+    FROM shipments s JOIN orders o ON s.order_id=o.id
+    WHERE s.mode='simulator' AND s.status NOT IN ('delivered','cancelled','rto')
+    ORDER BY s.created_at DESC,s.id LIMIT 200`,
+        )
+        .all()
     : [];
+  const panels = {
+    total: "All matches",
+    required: "Action required",
+    requested: "Requested",
+    picked: "Picked up / moving",
+    delivered: "Delivered",
+    rto: "RTO",
+    overdue: "Overdue",
+  };
+
   const startIndex = data.total ? (data.page - 1) * data.limit + 1 : 0;
   const endIndex = data.total
     ? Math.min(data.page * data.limit, data.total)
@@ -121,7 +136,38 @@ export default async function Exceptions({
             Reset
           </Link>
         </form>
+        <nav className="case-panels" aria-label="Queue breakdown">
+          {Object.entries(panels).map(([key, label]) => {
+            const next = new URLSearchParams(params);
+            next.delete("page");
+            if (key === "total") next.delete("bucket");
+            else next.set("bucket", key);
+            return (
+              <Link
+                key={key}
+                href={"/exceptions?" + next.toString()}
+                aria-current={
+                  (params.get("bucket") || "total") === key ? "page" : undefined
+                }
+              >
+                {label}
+                <strong>{data.counts[key]}</strong>
+              </Link>
+            );
+          })}
+        </nav>
+        <p className="field-help">
+          Case and shipment counts can overlap. Overdue means an unresolved
+          follow-up before today in India.
+        </p>
+        {write && (
+          <CaseFile
+            key={JSON.stringify([user.id, user.customer_id, params.toString()])}
+            rows={data.rows}
+          />
+        )}
         <ExceptionQueue
+          now={Date.now()}
           key={`${user.customer_id || "workspace"}:${params.toString()}`}
           rows={data.rows}
           staff={staff}
@@ -154,7 +200,7 @@ export default async function Exceptions({
           fields={[
             {
               name: "shipment_id",
-              label: "Active shipment",
+              label: "Active shipment (latest 200)",
               options: shipments.map((s) => ({
                 value: String(s.id),
                 label: `${s.reference} · ${s.awb} · ${s.status}`,

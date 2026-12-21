@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { operation, Field } from "./operations-forms";
+import { operation, Field, AddressFields } from "./operations-forms";
 import {
   formatINR,
   simulationNotice,
@@ -123,6 +123,8 @@ export function BookingPanel({
   parentId,
   customerName = "",
   initialPending = null,
+  returnPickup,
+  returnCountry,
   returnWarehouses = [],
   originalWarehouseId = "",
 }: {
@@ -130,6 +132,8 @@ export function BookingPanel({
   parentId?: string;
   customerName?: string;
   initialPending?: PendingBookingInfo | null;
+  returnPickup?: Shipment["snapshot"]["recipient"];
+  returnCountry?: string;
   returnWarehouses?: { id: string; name: string }[];
   originalWarehouseId?: string;
 }) {
@@ -150,6 +154,7 @@ export function BookingPanel({
       scenario: string;
     } | null>(null),
     [booking, setBooking] = useState<BookingResult | null>(null);
+  const [draftPickup,setDraftPickup]=useState(returnPickup);
   const [returnWarehouse, setReturnWarehouse] = useState(
     returnWarehouses.some((w) => w.id === originalWarehouseId)
       ? originalWarehouseId
@@ -178,6 +183,7 @@ export function BookingPanel({
       const response = await operation<QuoteResult>("shipping_quote", {
         order_id: orderId,
         parent_id: parentId,
+        return_pickup: parentId ? draftPickup : undefined,
         return_warehouse_id: parentId ? returnWarehouse : undefined,
       });
       setResult(response);
@@ -214,7 +220,7 @@ export function BookingPanel({
       setBooking(response);
       setTransportUncertain(false);
       setMessage(response.message);
-      if (response.state === "booked" && response.id) {
+      if (response.state === "booked" && response.id && !parentId) {
         router.refresh();
       }
     } catch (error) {
@@ -248,7 +254,7 @@ export function BookingPanel({
       if (response.state !== "unknown") {
         setPendingReload(null);
         setTransportUncertain(false);
-        router.refresh();
+        if (!parentId || response.state !== "booked") router.refresh();
       }
     } catch (error) {
       setErrorBanner((error as Error).message);
@@ -263,7 +269,8 @@ export function BookingPanel({
       <div className="shipping-mode-bar">
         <span className="import-badge is-ready">Mode: Local Simulator</span>
         <span className="muted">
-          Live carrier booking is unavailable. No pickup or payment will be made.
+          Live carrier booking is unavailable. No pickup or payment will be
+          made.
         </span>
       </div>
       <p className="notice">{simulationNotice}</p>
@@ -286,7 +293,9 @@ export function BookingPanel({
             {booking?.booking_ref || pendingReload?.booking_ref ? (
               <>
                 Booking reference:{" "}
-                <code>{booking?.booking_ref || pendingReload?.booking_ref}</code>
+                <code>
+                  {booking?.booking_ref || pendingReload?.booking_ref}
+                </code>
                 .{" "}
               </>
             ) : null}
@@ -313,7 +322,9 @@ export function BookingPanel({
           role="status"
           aria-label="Booking confirmed"
         >
-          <span className="import-badge is-imported">Simulated Booking Confirmed</span>
+          <span className="import-badge is-imported">
+            Simulated Booking Confirmed
+          </span>
           <dl className="manual-review-grid">
             <div>
               <dt>Booking reference</dt>
@@ -350,6 +361,30 @@ export function BookingPanel({
         </section>
       )}
 
+      {parentId && draftPickup && (
+        <fieldset
+          className="op-panel"
+          disabled={busy || !!attempt || isUnknownLocked || isBooked}
+        >
+          <legend>
+            Full return · pickup address ({returnCountry || "IN"})
+          </legend>
+          <p className="field-help">
+            Edit pickup details before fetching rates. Changes clear the
+            estimate and leave the original delivery untouched. This draft lasts
+            until you leave the page.
+          </p>
+          <AddressFields
+            value={draftPickup}
+            international={!!returnCountry && returnCountry !== "IN"}
+            onChange={(value) => {
+              setDraftPickup(value);
+              setResult(null);
+              setSelected("");
+            }}
+          />
+        </fieldset>
+      )}
       {parentId && (
         <label className="op-field">
           Return warehouse
@@ -449,7 +484,9 @@ export function BookingPanel({
                   </small>
                 </span>
                 <strong>
-                  {q.available ? `${formatINR(q.price_paise)} est.` : "Unavailable"}
+                  {q.available
+                    ? `${formatINR(q.price_paise)} est.`
+                    : "Unavailable"}
                 </strong>
               </label>
             ))}

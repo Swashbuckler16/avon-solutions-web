@@ -5079,7 +5079,7 @@ input[type="checkbox"] {
   font-weight: 600;
 }
 .milestone-track .milestone-step.is-current {
-  color: var(--accent, #0f766e);
+  color: var(--link, var(--ink));
   font-weight: 700;
 }
 .row-action-menu {
@@ -5167,3 +5167,21 @@ input[type="checkbox"] {
     margin: 0;
   }
 }
+
+.case-panels {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit,minmax(min(135px,100%),1fr));
+}
+.case-panels a, .case-import {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.case-panels strong {display:block;font-size:1.4rem;}
+.case-panels a[aria-current], .case-panels a:hover {border-color:var(--link);color:var(--link);}
+.case-import summary, .case-entry summary {cursor:pointer;color:var(--link);}
+.case-entry, .case-import li {overflow-wrap:anywhere;}
+.case-import input, .case-import label {max-width:100%;}

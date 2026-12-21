@@ -796,7 +796,7 @@ test("Phase 1: disk database persistence across restart and backup/restore with 
           .prepare("SELECT MAX(version) v FROM schema_migrations")
           .get()?.v,
       );
-      assert.equal(version, 17);
+      assert.equal(version, 18);
       assert.deepEqual(tableColumnPreferences(restored, admin, "orders"), [
         "tags",
       ]);

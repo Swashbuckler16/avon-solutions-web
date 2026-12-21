@@ -1,3 +1,4 @@
+import {enrollExternalTracking,replayExternalTracking} from "../lib/external-tracking.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openDatabase } from "../lib/db.ts";
@@ -14,6 +15,8 @@ import {
   replayTracking,
 } from "../lib/shipping.ts";
 import {
+  caseFile,
+  listExceptionCases,
   openException,
   exceptionCases,
   exceptionAction,
@@ -922,5 +925,190 @@ test("channel replay rechecks both enablement flags for each event and retains e
       ]});
       assert.deepEqual(retried.results.map(r=>r.status),["duplicate","imported"]);
     } finally { x.db.close(); }
+  }
+});
+
+test("OP4 separate pickup and delivery failures, scoped corrections and simulated decisions", () => {
+  const x = setup();
+  try {
+    const id = x.book();
+    const event = (key: string, status: string, n: number) =>
+      replayTracking(
+        x.db,
+        x.staff,
+        {
+          id,
+          event_key: key,
+          status,
+          occurred_at: new Date(x.now + n * 1000).toISOString(),
+        },
+        x.now + 10000,
+      );
+    event("first-miss", "pickup_exception", 1);
+    event("collected", "picked_up", 2);
+    event("delivery", "out_for_delivery", 3);
+    event("second-miss", "delivery_exception", 4);
+    event("second-miss", "delivery_exception", 4);
+    const queue = (q: string) =>
+      listExceptionCases(x.db, x.user, new URLSearchParams(q));
+    assert.equal(queue("").total, 2);
+    assert.equal(queue("queue=npr").total, 1);
+    const ndr = queue("queue=ndr").rows[0];
+    assert.equal(ndr.attempts, 1);
+    const request = {
+      cases: [{ id: ndr.id, revision: 1 }],
+      action: "correction",
+      field: "phone",
+      value: "9876543210",
+      note: "Alternate number supplied",
+    };
+    assert.equal(
+      exceptionAction(x.db, x.stranger, request).results[0].status,
+      "error",
+    );
+    assert.equal(
+      exceptionAction(x.db, x.user, request).results[0].status,
+      "saved",
+    );
+    assert.equal(
+      exceptionAction(x.db, x.user, request).results[0].status,
+      "error",
+    );
+    assert.equal(queue("bucket=requested").total, 1);
+    assert.ok(
+      queue("queue=ndr").rows[0].history[0].proposal?.includes(request.value),
+    );
+    assert.ok(
+      !JSON.stringify(exceptionCases(x.db, x.viewer)).includes(request.value),
+    );
+    const decide = (action: string, revision: number) => ({
+      action,
+      note: "Reviewed locally",
+      cases: [{ id: ndr.id, revision }],
+    });
+    assert.throws(
+      () => exceptionAction(x.db, x.user, decide("accept", 2)),
+      /staff/,
+    );
+    assert.equal(
+      exceptionAction(x.db, x.staff, decide("refuse", 2)).results[0].status,
+      "saved",
+    );
+    assert.equal(
+      queue("queue=ndr&bucket=required").rows[0].response,
+      "refused",
+    );
+    assert.equal(
+      exceptionAction(x.db, x.user, decide("return_request", 3)).results[0]
+        .status,
+      "saved",
+    );
+    assert.equal(
+      exceptionAction(x.db, x.staff, decide("accept", 4)).results[0].status,
+      "saved",
+    );
+    assert.equal(queue("queue=ndr").rows[0].shipment_status, "exception");
+    event("return", "rto_initiated", 5);
+    assert.equal(queue("queue=ndr&bucket=rto").total, 1);
+    assert.match(
+      exceptionAction(
+        x.db,
+        x.user,
+        decide("reattempt", queue("queue=ndr").rows[0].revision),
+      ).results[0].message,
+      /terminal/i,
+    );
+  } finally {
+    x.db.close();
+  }
+});
+
+test("OP4 action upload previews roll back, bind to scope and reject duplicate/stale rows", () => {
+  const x = setup();
+  try {
+    const id = openException(x.db, x.staff, {
+      shipment_id: x.book(),
+      kind: "npr",
+      reason: "No pickup",
+    }).id;
+    const row = {
+      id,
+      action: "reattempt",
+      revision: "1",
+      note: "Try again",
+      follow_up_date: "2025-01-01",
+    };
+    const rows = [row, row, { ...row, id: "not-found" }];
+    const preview = caseFile(x.db, x.user, { rows });
+    assert.deepEqual(
+      preview.results.map((r) => r.status),
+      ["valid", "error", "error"],
+    );
+    assert.equal(exceptionCases(x.db, x.user)[0].revision, 1);
+    const future = [{ ...row, revision: "3" }];
+    const skipped = caseFile(x.db, x.user, { rows: future });
+    const payload = { rows, token: preview.token };
+    assert.throws(() => caseFile(x.db, x.stranger, payload, true), /Preview/);
+    assert.throws(() => caseFile(x.db, x.viewer, payload, true), /read-only/);
+    assert.throws(
+      () => caseFile(x.db, x.user, { ...payload, rows: [row] }, true),
+      /Preview/,
+    );
+    assert.equal(
+      caseFile(x.db, x.user, payload, true).results[0].status,
+      "saved",
+    );
+    assert.equal(
+      caseFile(x.db, x.user, payload, true).results[0].status,
+      "error",
+    );
+    assert.match(
+      caseFile(x.db, x.user, { rows: future, token: skipped.token }, true)
+        .results[0].message,
+      /failed preview/,
+    );
+    assert.equal(
+      listExceptionCases(x.db, x.user, new URLSearchParams("bucket=overdue"))
+        .total,
+      1,
+    );
+    assert.equal(exceptionCases(x.db, x.user)[0].history.length, 2);
+  } finally {
+    x.db.close();
+  }
+});
+
+test("OP4 external tracking feeds scoped queues without a booking", () => {
+  const x = setup();
+  try {
+    const ext = enrollExternalTracking(x.db, x.user, {
+      carrier: "Blue Dart",
+      awb: "EXT-PHASE4",
+      order_reference: "EXT-A",
+    });
+    const now = Date.now() + 5000;
+    const event = {
+      id: ext.id,
+      status: "pickup_exception",
+      event_key: "external-pickup-failed",
+      occurred_at: new Date(now).toISOString(),
+    };
+    replayExternalTracking(x.db, x.staff, event, now);
+    replayExternalTracking(x.db, x.staff, event, now);
+    const rows = exceptionCases(x.db, x.user);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].external_id, ext.id);
+    assert.equal(rows[0].shipment_id, null);
+    assert.equal(exceptionCases(x.db, x.stranger).length, 0);
+    assert.equal(
+      exceptionAction(x.db, x.user, {
+        cases: [{ id: rows[0].id, revision: 1 }],
+        action: "reattempt",
+        note: "Please retry",
+      }).results[0].status,
+      "saved",
+    );
+  } finally {
+    x.db.close();
   }
 });

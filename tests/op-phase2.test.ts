@@ -1124,7 +1124,7 @@ test("Test 16: upgrade disposable Phase 1 (v15) DB to Phase 2 (v16), backfill in
       const version = Number(
         upgraded.prepare("SELECT MAX(version) v FROM schema_migrations").get()?.v,
       );
-      assert.equal(version, 17);
+      assert.equal(version, 18);
       const backfilled = orderInvoices(upgraded, admin, "ord-v15");
       assert.equal(backfilled.length, 1);
       assert.equal(backfilled[0].invoice_number, "V15-INV-99");

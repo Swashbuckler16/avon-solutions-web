@@ -103,6 +103,8 @@ export default async function CreateReturn({
             parentId={shipment.id}
             customerName={shipment.customer}
             initialPending={pendingBookingForOrder(db, user, shipment.order_id)}
+            returnPickup={shipment.snapshot.recipient}
+            returnCountry={shipment.snapshot.recipient_country || shipment.snapshot.order.shipping?.country}
             originalWarehouseId={shipment.snapshot.order.warehouse_id}
             returnWarehouses={db
               .prepare(

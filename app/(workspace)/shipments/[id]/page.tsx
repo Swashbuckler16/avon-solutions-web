@@ -164,7 +164,10 @@ export default async function ShipmentDetail({
                 <dt>Handover manifest</dt>
                 <dd>
                   {activeManifest ? (
-                    <Link className="text-link" href={`/warehouse/manifests/${activeManifest.id}`}>
+                    <Link
+                      className="text-link"
+                      href={`/warehouse/manifests/${activeManifest.id}`}
+                    >
                       {activeManifest.manifest_no} ({activeManifest.status})
                     </Link>
                   ) : (
@@ -177,7 +180,8 @@ export default async function ShipmentDetail({
                 <dd>
                   {activePickup ? (
                     <Link className="text-link" href="/warehouse?tab=pickups">
-                      {activePickup.pickup_ref} ({activePickup.status.replaceAll("_", " ")})
+                      {activePickup.pickup_ref} (
+                      {activePickup.status.replaceAll("_", " ")})
                     </Link>
                   ) : (
                     <span className="muted">Not scheduled</span>
@@ -227,7 +231,8 @@ export default async function ShipmentDetail({
                     className="button button-secondary"
                     href={"/shipments/" + existingReturn.id}
                   >
-                    View existing return ({existingReturn.awb || existingReturn.status})
+                    View existing return (
+                    {existingReturn.awb || existingReturn.status})
                   </Link>
                 </div>
               )}
@@ -259,6 +264,50 @@ export default async function ShipmentDetail({
           </section>
           <section className="card op-panel">
             <h2>Tracking timeline</h2>
+            <dl className="op-details">
+              <div>
+                <dt>Expected delivery · IST</dt>
+                <dd>
+                  {s.expected_delivery_at
+                    ? new Date(s.expected_delivery_at).toLocaleDateString(
+                        "en-IN",
+                        { timeZone: "Asia/Kolkata" },
+                      )
+                    : "Unknown"}
+                </dd>
+              </div>
+              <div>
+                <dt>Actual / chargeable</dt>
+                <dd>
+                  {data.weights
+                    ? data.weights.actualKg +
+                      " / " +
+                      data.weights.chargeableKg +
+                      " kg"
+                    : "Unknown"}
+                </dd>
+              </div>
+              <div>
+                <dt>Last scan</dt>
+                <dd>
+                  {s.last_scan_at
+                    ? Math.max(
+                        0,
+                        Math.floor((Date.now() - s.last_scan_at) / 3600000),
+                      ) +
+                      "h ago · " +
+                      new Date(s.last_scan_at).toLocaleString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                      }) +
+                      " IST"
+                    : "Unknown"}
+                </dd>
+              </div>
+              <div>
+                <dt>Delivery attempts</dt>
+                <dd>{s.mode === "fixture" ? "Unknown" : data.attempts}</dd>
+              </div>
+            </dl>
             <TrackingProgress
               status={s.status}
               substatus={s.substatus}
@@ -274,7 +323,10 @@ export default async function ShipmentDetail({
                 <li key={String(e.id)}>
                   <Badge status={String(e.status)} />{" "}
                   <span className="pill-subtle">
-                    {trackingSubstatusLabel(String(e.substatus || ""), String(e.status))}
+                    {trackingSubstatusLabel(
+                      String(e.substatus || ""),
+                      String(e.status),
+                    )}
                   </span>
                   <strong> {String(e.location)}</strong>
                   <time>
@@ -310,7 +362,10 @@ export default async function ShipmentDetail({
               <EwaybillAmendmentPanel
                 shipmentId={s.id}
                 shipmentRevision={s.revision}
-                canAmend={editable && !["cancelled", "delivered", "rto"].includes(s.status)}
+                canAmend={
+                  editable &&
+                  !["cancelled", "delivered", "rto"].includes(s.status)
+                }
                 invoices={effectiveInvoices}
                 amendments={amendments}
               />
@@ -320,15 +375,20 @@ export default async function ShipmentDetail({
                 declarations={declarations}
               />
               <section className="card op-panel">
-                <h2>Document generation &amp; reprint history ({documents.length})</h2>
+                <h2>
+                  Document generation &amp; reprint history ({documents.length})
+                </h2>
                 {documents.length === 0 ? (
-                  <p className="muted">No label, invoice, or declaration events recorded yet.</p>
+                  <p className="muted">
+                    No label, invoice, or declaration events recorded yet.
+                  </p>
                 ) : (
                   <ul>
                     {documents.map((doc) => (
                       <li key={doc.id}>
                         <strong>{doc.doc_type.replaceAll("_", " ")}</strong> ·{" "}
-                        {doc.ref_code} v{doc.version} ({doc.action.replaceAll("_", " ")}) ·{" "}
+                        {doc.ref_code} v{doc.version} (
+                        {doc.action.replaceAll("_", " ")}) ·{" "}
                         {doc.created_by_name} ·{" "}
                         {new Date(doc.created_at).toLocaleString("en-IN", {
                           timeZone: "Asia/Kolkata",
@@ -463,7 +523,8 @@ export default async function ShipmentDetail({
             <ul className="event-list">
               {history.map((e, i) => (
                 <li key={i}>
-                  <strong>{String(e.action).replaceAll("_", " ")}</strong>
+                  <strong>{String(e.action).replaceAll("_", " ")}</strong> ·{" "}
+                  {String(e.actor)}
                   <time>
                     {new Date(Number(e.created_at)).toLocaleString("en-IN", {
                       timeZone: "Asia/Kolkata",
