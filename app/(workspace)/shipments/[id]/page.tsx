@@ -8,7 +8,12 @@ import {
   pendingBookingForOrder,
   shipmentDetail,
 } from "@/lib/shipping";
-import { formatINR, simulationNotice } from "@/lib/shipping-format";
+import {
+  effectiveShipmentInvoices,
+  listDocumentHistory,
+  listEwaybillAmendments,
+} from "@/lib/warehouse-docs";
+import { formatINR, simulationNotice, trackingSubstatusLabel } from "@/lib/shipping-format";
 import { PageHeading, Badge } from "@/components/ui";
 import { ShippingDetailsSummary } from "@/components/shipping-details";
 import {
@@ -17,6 +22,12 @@ import {
   ReviewForm,
   ProofUpload,
 } from "@/components/shipping-controls";
+import {
+  CloneShipmentButton,
+  DeclarationPanel,
+  EwaybillAmendmentPanel,
+} from "@/components/shipment-phase3-controls";
+import { TrackingProgress } from "@/components/tracking-progress";
 export default async function ShipmentDetail({
   params,
 }: {
@@ -31,9 +42,13 @@ export default async function ShipmentDetail({
     if (error instanceof InputError && error.status === 404) notFound();
     throw error;
   }
-  const { shipment: s, events, proofs, history, notes } = data,
+  const { shipment: s, events, proofs, history, notes, activeManifest, activePickup } = data,
     editable = user.role !== "viewer",
     isStaff = !user.customer_id && editable,
+    effectiveInvoices = effectiveShipmentInvoices(db, user, s.id),
+    amendments = listEwaybillAmendments(db, user, s.id),
+    documents = listDocumentHistory(db, user, { shipment_id: s.id, limit: 25 }),
+    declarations = documents.filter((d) => d.doc_type === "declaration"),
     existingReturn =
       s.direction === "forward" ? activeReturnForShipment(db, user, s.id) : null,
     pendingReturn =
@@ -80,6 +95,13 @@ export default async function ShipmentDetail({
             >
               Invoice summary
             </Link>
+            <Link
+              className="button button-secondary"
+              href={`/shipments/${s.id}/documents?type=declaration`}
+            >
+              Declaration
+            </Link>
+            {editable && <CloneShipmentButton shipmentId={s.id} />}
             <button
               type="button"
               className="button button-secondary"
@@ -138,6 +160,30 @@ export default async function ShipmentDetail({
                   </dd>
                 </div>
               )}
+              <div>
+                <dt>Handover manifest</dt>
+                <dd>
+                  {activeManifest ? (
+                    <Link className="text-link" href={`/warehouse/manifests/${activeManifest.id}`}>
+                      {activeManifest.manifest_no} ({activeManifest.status})
+                    </Link>
+                  ) : (
+                    <span className="muted">Unmanifested</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Pickup request</dt>
+                <dd>
+                  {activePickup ? (
+                    <Link className="text-link" href="/warehouse?tab=pickups">
+                      {activePickup.pickup_ref} ({activePickup.status.replaceAll("_", " ")})
+                    </Link>
+                  ) : (
+                    <span className="muted">Not scheduled</span>
+                  )}
+                </dd>
+              </div>
             </dl>
             {s.mode === "simulator" && (
               <>
@@ -213,6 +259,12 @@ export default async function ShipmentDetail({
           </section>
           <section className="card op-panel">
             <h2>Tracking timeline</h2>
+            <TrackingProgress
+              status={s.status}
+              substatus={s.substatus}
+              direction={s.direction}
+              events={events}
+            />
             <p className="field-help">
               Occurrence and receipt times are shown separately. Ignored events
               are retained for diagnosis.
@@ -220,7 +272,10 @@ export default async function ShipmentDetail({
             <ol className="event-list">
               {events.map((e) => (
                 <li key={String(e.id)}>
-                  <Badge status={String(e.status)} />
+                  <Badge status={String(e.status)} />{" "}
+                  <span className="pill-subtle">
+                    {trackingSubstatusLabel(String(e.substatus || ""), String(e.status))}
+                  </span>
                   <strong> {String(e.location)}</strong>
                   <time>
                     Occurred{" "}
@@ -236,15 +291,56 @@ export default async function ShipmentDetail({
                     })}{" "}
                     IST
                   </time>
-                  <p>{String(e.note)}</p>
+                  <p>
+                    {String(e.note)}
+                    {e.reason ? ` · Reason: ${String(e.reason)}` : ""}
+                  </p>
                   <small>
-                    {String(e.event_key)} · {String(e.disposition)}
+                    {String(e.event_key)} · {String(e.disposition)} · source:{" "}
+                    {String(e.source_type || "manual")}
+                    {e.source_status ? ` (${String(e.source_status)})` : ""}
                   </small>
                 </li>
               ))}
             </ol>
             {!events.length && <p>No operational tracking events.</p>}
           </section>
+          {s.mode === "simulator" && (
+            <>
+              <EwaybillAmendmentPanel
+                shipmentId={s.id}
+                shipmentRevision={s.revision}
+                canAmend={editable && !["cancelled", "delivered", "rto"].includes(s.status)}
+                invoices={effectiveInvoices}
+                amendments={amendments}
+              />
+              <DeclarationPanel
+                shipmentId={s.id}
+                editable={editable}
+                declarations={declarations}
+              />
+              <section className="card op-panel">
+                <h2>Document generation &amp; reprint history ({documents.length})</h2>
+                {documents.length === 0 ? (
+                  <p className="muted">No label, invoice, or declaration events recorded yet.</p>
+                ) : (
+                  <ul>
+                    {documents.map((doc) => (
+                      <li key={doc.id}>
+                        <strong>{doc.doc_type.replaceAll("_", " ")}</strong> ·{" "}
+                        {doc.ref_code} v{doc.version} ({doc.action.replaceAll("_", " ")}) ·{" "}
+                        {doc.created_by_name} ·{" "}
+                        {new Date(doc.created_at).toLocaleString("en-IN", {
+                          timeZone: "Asia/Kolkata",
+                        })}{" "}
+                        IST
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </>
+          )}
           <section className="card op-panel">
             <h2>Delivery proof</h2>
             {proofs.map((p) => (

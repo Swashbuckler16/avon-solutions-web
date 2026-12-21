@@ -2,6 +2,11 @@ import { currentUser, recheckUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { InputError } from "@/lib/orders";
 import { activeReturnForShipment, shipmentDetail } from "@/lib/shipping";
+import {
+  effectiveShipmentInvoices,
+  listDocumentHistory,
+  listEwaybillAmendments,
+} from "@/lib/warehouse-docs";
 
 export async function GET(
   _request: Request,
@@ -25,11 +30,20 @@ export async function GET(
       detail.shipment.direction === "forward"
         ? activeReturnForShipment(db, user, detail.shipment.id)
         : null;
+    const effectiveInvoices = effectiveShipmentInvoices(db, user, detail.shipment.id);
+    const amendments = listEwaybillAmendments(db, user, detail.shipment.id);
+    const documents = listDocumentHistory(db, user, {
+      shipment_id: detail.shipment.id,
+      limit: 20,
+    });
     return Response.json(
       {
         ...detail,
         openCases,
         existingReturn,
+        effectiveInvoices,
+        amendments,
+        documents,
       },
       { headers: { "Cache-Control": "no-store" } },
     );

@@ -6,7 +6,8 @@ import { operation, Field } from "./operations-forms";
 import {
   formatINR,
   simulationNotice,
-  trackingStatuses,
+  trackingSubstatuses,
+  TRACKING_MILESTONES,
   trackingEventTime,
 } from "@/lib/shipping-format";
 import type { Shipment, BookingResult, quoteShipment, pendingBookingForOrder } from "@/lib/shipping";
@@ -662,11 +663,15 @@ export function TrackingReplay({ shipment }: { shipment: Shipment }) {
         maxLength={80}
       />
       <label className="op-field">
-        Tracking status
+        Tracking milestone / status
         <select value={status} onChange={(e) => setStatus(e.target.value)}>
-          {trackingStatuses.map((s) => (
-            <option key={s}>{s}</option>
-          ))}
+          {trackingSubstatuses
+            .filter((s) => s !== "cancelled")
+            .map((sub) => (
+              <option key={sub} value={sub}>
+                {TRACKING_MILESTONES[sub].label} ({TRACKING_MILESTONES[sub].primary})
+              </option>
+            ))}
         </select>
       </label>
       <Field

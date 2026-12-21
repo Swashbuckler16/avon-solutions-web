@@ -5036,3 +5036,133 @@ input[type="checkbox"] {
     --line: #e5ebed;
   }
 }
+
+/* ---------- Operational Phase 3: Progress tracks, action menus & batch print ---------- */
+.tracking-progress-box {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+  margin-bottom: 0.9rem;
+  background: var(--surface-subtle, rgba(15, 23, 42, 0.03));
+}
+.tracking-progress-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+.milestone-track {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 0.5rem;
+}
+.milestone-track-rto {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--border);
+}
+.milestone-track .milestone-step {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.milestone-track .milestone-step.is-done {
+  color: var(--ink);
+  font-weight: 600;
+}
+.milestone-track .milestone-step.is-current {
+  color: var(--accent, #0f766e);
+  font-weight: 700;
+}
+.row-action-menu {
+  position: relative;
+  display: inline-block;
+}
+.row-action-menu summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.row-action-menu summary::-webkit-details-marker {
+  display: none;
+}
+.row-action-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  min-width: 220px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+  padding: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.row-action-popover a,
+.row-action-popover button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.42rem 0.6rem;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+.row-action-popover a:hover,
+.row-action-popover button:hover,
+.row-action-popover a:focus-visible,
+.row-action-popover button:focus-visible {
+  background: var(--surface-subtle, rgba(15, 23, 42, 0.06));
+}
+.row-action-popover .menu-disabled {
+  display: block;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+.print-sheet.is-size-4x6 {
+  max-width: 420px;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 0.9rem;
+}
+.batch-print-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+@media print {
+  .batch-page-break {
+    page-break-after: always;
+    break-after: page;
+  }
+  .batch-page-break:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+  .print-sheet.is-size-4x6 {
+    width: 4in;
+    min-height: 5.8in;
+    max-width: 4in;
+    margin: 0;
+  }
+}

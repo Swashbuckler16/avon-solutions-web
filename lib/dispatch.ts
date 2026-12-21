@@ -28,6 +28,7 @@ import {
   getShipment,
 } from "./shipping.ts";
 import { integer, staffOnly } from "./operations.ts";
+import { replayExternalTracking } from "./external-tracking.ts";
 
 function readyOrder(
   db: DatabaseSync,
@@ -682,15 +683,65 @@ export function trackingImport(
       let id = `Row ${index + 1}`;
       try {
         const r = record(raw),
-          awb = text(r.awb, "Waybill", 80);
+          awb = text(r.awb, "Waybill", 80),
+          carrierFilter = text(r.carrier ?? "", "Carrier", 60, false),
+          accountFilter = text(r.account_ref ?? "", "Carrier account", 60, false),
+          requestedCustomer = text(r.customer_id ?? "", "Customer ID", 80, false);
+        if (user.customer_id && requestedCustomer && requestedCustomer !== user.customer_id) {
+          throw new InputError("Customer-scoped users cannot target another customer's waybills.", 403);
+        }
+        const effectiveCustomer = user.customer_id || requestedCustomer || "";
         id = awb;
         parseTrackingTimestamp(r.occurred_at, true);
-        const shipment = db
-          .prepare("SELECT id FROM shipments WHERE awb=?")
-          .get(awb);
-        if (!shipment) throw new InputError("Waybill not found.", 404);
-        getShipment(db, user, String(shipment.id));
-        const result = replayTracking(db, user, { ...r, id: shipment.id });
+
+        const simMatches = db
+          .prepare(
+            `SELECT s.id, s.carrier FROM shipments s JOIN orders o ON o.id=s.order_id
+             WHERE lower(COALESCE(s.awb,''))=lower(?)
+             ${carrierFilter ? "AND lower(s.carrier)=lower(?)" : ""}
+             ${effectiveCustomer ? "AND o.customer_id=?" : ""}`,
+          )
+          .all(
+            awb,
+            ...(carrierFilter ? [carrierFilter] : []),
+            ...(effectiveCustomer ? [effectiveCustomer] : []),
+          ) as { id: string; carrier: string }[];
+
+        const extMatches = db
+          .prepare(
+            `SELECT id, carrier, account_ref FROM external_shipments
+             WHERE lower(awb)=lower(?)
+             ${carrierFilter ? "AND lower(carrier)=lower(?)" : ""}
+             ${accountFilter ? "AND lower(account_ref)=lower(?)" : ""}
+             ${effectiveCustomer ? "AND customer_id=?" : ""}`,
+          )
+          .all(
+            awb,
+            ...(carrierFilter ? [carrierFilter] : []),
+            ...(accountFilter ? [accountFilter] : []),
+            ...(effectiveCustomer ? [effectiveCustomer] : []),
+          ) as { id: string; carrier: string; account_ref: string }[];
+
+        const totalMatches = simMatches.length + extMatches.length;
+        if (totalMatches === 0) throw new InputError("Waybill not found.", 404);
+        if (totalMatches > 1) {
+          const hints = ["carrier"];
+          if (extMatches.length > 1) hints.push("account_ref");
+          if (!user.customer_id) hints.push("customer_id");
+          throw new InputError(
+            `Ambiguous waybill "${awb}" matched ${totalMatches} records across carriers/accounts/customers. Supply ${hints.join(", ")} to disambiguate.`,
+            409,
+          );
+        }
+
+        const result =
+          simMatches.length === 1
+            ? (() => {
+                getShipment(db, user, simMatches[0].id);
+                return replayTracking(db, user, { ...r, id: simMatches[0].id });
+              })()
+            : replayExternalTracking(db, user, { ...r, id: extMatches[0].id });
+
         return {
           id,
           status: commit ? "saved" : "valid",

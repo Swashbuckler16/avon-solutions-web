@@ -64,6 +64,27 @@ import {
   previewMergeCandidates,
 } from "@/lib/trips";
 import {
+  cloneShipmentToDraftOrder,
+  amendEwaybill,
+  recordDocumentEvent,
+  createDeclaration,
+  generatePickList,
+} from "@/lib/warehouse-docs";
+import {
+  createManifest,
+  finalizeManifest,
+  reprintManifest,
+  voidManifest,
+  replaceManifest,
+  createPickupRequest,
+  transitionPickupRequest,
+} from "@/lib/handover";
+import {
+  enrollExternalTracking,
+  bulkEnrollExternalTracking,
+  replayExternalTracking,
+} from "@/lib/external-tracking";
+import {
   saveAddress,
   savePackage,
   saveSku,
@@ -336,6 +357,54 @@ export async function POST(request: Request) {
         break;
       case "composer_requote":
         result = composerRequoteRow(db, user, data);
+        break;
+      case "shipment_clone":
+        result = cloneShipmentToDraftOrder(db, user, data);
+        break;
+      case "ewaybill_amend":
+        result = amendEwaybill(db, user, data);
+        break;
+      case "document_event":
+        result = recordDocumentEvent(db, user, data);
+        break;
+      case "declaration_create":
+        result = createDeclaration(db, user, data);
+        break;
+      case "pick_list_generate":
+        result = generatePickList(db, user, data);
+        break;
+      case "manifest_create":
+        result = createManifest(db, user, data);
+        break;
+      case "manifest_finalize":
+        result = finalizeManifest(db, user, data);
+        break;
+      case "manifest_reprint":
+        result = reprintManifest(db, user, data);
+        break;
+      case "manifest_void":
+        result = voidManifest(db, user, data);
+        break;
+      case "manifest_replace":
+        result = replaceManifest(db, user, data);
+        break;
+      case "pickup_create":
+        result = createPickupRequest(db, user, data);
+        break;
+      case "pickup_transition":
+        result = transitionPickupRequest(db, user, data);
+        break;
+      case "external_awb_enroll":
+        result = enrollExternalTracking(db, user, data);
+        break;
+      case "external_awb_bulk_preview":
+        result = bulkEnrollExternalTracking(db, user, data, false);
+        break;
+      case "external_awb_bulk_commit":
+        result = bulkEnrollExternalTracking(db, user, data, true);
+        break;
+      case "external_tracking_replay":
+        result = replayExternalTracking(db, user, data);
         break;
       case "customer":
         result = { id: saveCustomer(db, user, data) };

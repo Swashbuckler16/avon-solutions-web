@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Eye } from "lucide-react";
-import { formatINR } from "@/lib/shipping-format";
+import { useRouter } from "next/navigation";
+import { Eye, MoreHorizontal, Printer, FileText } from "lucide-react";
+import { formatINR, trackingSubstatusLabel } from "@/lib/shipping-format";
 import { Badge } from "./ui";
 import { ShipmentDrawer } from "./shipment-drawer";
+import { operation } from "./operations-forms";
 
 export type ShipmentWorklistRow = {
   id: string;
@@ -19,20 +21,29 @@ export type ShipmentWorklistRow = {
   price_paise: number;
   qa_status: string;
   expected_delivery_at: number;
+  revision?: number;
   reference: string;
   parcel_reference: string;
   customer: string;
+  customer_id?: string | null;
+  effective_warehouse_id?: string;
+  effective_warehouse_name?: string;
   payment_mode: string;
   order_source: string;
   attempts: number;
   substatus: string;
   label_status: string;
   manifest_status: string;
+  manifest_id?: string | null;
+  manifest_no?: string | null;
+  pickup_status?: string;
+  pickup_ref?: string | null;
   tags: string[];
 };
 
 const SHIPMENT_COLUMNS = [
   ["customer", "Customer"],
+  ["warehouse", "Effective pickup"],
   ["carrier", "Carrier / service"],
   ["status", "Status"],
   ["substatus", "Substatus"],
@@ -42,10 +53,26 @@ const SHIPMENT_COLUMNS = [
   ["attempts", "Attempts"],
   ["label_status", "Label"],
   ["manifest_status", "Manifest"],
+  ["pickup_status", "Pickup"],
   ["tags", "Tags"],
   ["created_date", "Created (UTC)"],
   ["charge", "Charge / QA"],
 ] as const;
+
+const LABEL_STATE_TEXT: Record<string, string> = {
+  not_generated: "Ready (not printed)",
+  generated: "Generated",
+  reprinted: "Reprinted",
+  available: "Waybill ready",
+  unavailable: "Unavailable",
+};
+
+const MANIFEST_STATE_TEXT: Record<string, string> = {
+  unmanifested: "Unmanifested",
+  draft: "Draft manifest",
+  finalized: "Manifested",
+  voided: "Voided",
+};
 
 export function ShipmentTable({
   rows,
@@ -58,21 +85,27 @@ export function ShipmentTable({
   editable: boolean;
   initialHiddenColumns?: string[];
 }) {
+  const router = useRouter();
   const [hidden, setHidden] = useState<string[]>(initialHiddenColumns);
   const [columnBusy, setColumnBusy] = useState(false);
   const [columnNotice, setColumnNotice] = useState("");
   const [columnError, setColumnError] = useState("");
   const [drawerIndex, setDrawerIndex] = useState<number | null>(null);
+  const [drawerInitialTab, setDrawerInitialTab] = useState<"details" | "tracking" | "notes">("details");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionMsg, setActionMsg] = useState("");
+  const [actionErr, setActionErr] = useState("");
 
   useEffect(() => {
     setHidden(initialHiddenColumns);
   }, [initialHiddenColumns]);
 
-  // If pagination/filter changed and drawerIndex is out of range, close cleanly.
   useEffect(() => {
     if (drawerIndex !== null && drawerIndex >= rows.length) {
       setDrawerIndex(null);
     }
+    setSelectedIds((prev) => prev.filter((id) => rows.some((r) => r.id === id)));
   }, [rows, drawerIndex]);
 
   async function toggleColumn(key: string) {
@@ -115,6 +148,49 @@ export function ShipmentTable({
     }
   }
 
+  async function cloneFromRow(shipmentId: string) {
+    setActionBusy(true);
+    setActionErr("");
+    setActionMsg("");
+    try {
+      const res = await operation<{ order_id: string; message: string }>(
+        "shipment_clone",
+        { shipment_id: shipmentId, auto_reference: true },
+      );
+      setActionMsg(res.message);
+      router.push(`/orders/${res.order_id}/edit`);
+      router.refresh();
+    } catch (err) {
+      setActionErr((err as Error).message);
+      setActionBusy(false);
+    }
+  }
+
+  async function cancelFromRow(row: ShipmentWorklistRow) {
+    setActionBusy(true);
+    setActionErr("");
+    setActionMsg("");
+    try {
+      const res = await operation<{ message: string }>("shipping_cancel", {
+        id: row.id,
+        revision: row.revision ?? 1,
+        note: "Cancelled from shipment worklist action menu",
+        mode: "simulator",
+      });
+      setActionMsg(res.message);
+      router.refresh();
+    } catch (err) {
+      setActionErr((err as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  const eligibleBatchIds = selectedIds.filter((id) => {
+    const r = rows.find((x) => x.id === id);
+    return r && r.mode === "simulator" && Boolean(r.awb);
+  });
+
   const activeShipment =
     drawerIndex !== null && rows[drawerIndex] ? rows[drawerIndex] : null;
 
@@ -154,11 +230,55 @@ export function ShipmentTable({
             </small>
           )}
         </details>
-        <span className="muted">
-          Click any AWB to open the quick inspector drawer without leaving this
-          queue.
-        </span>
+
+        {selectedIds.length > 0 ? (
+          <div className="op-actions" role="region" aria-label="Selected shipment batch actions">
+            <strong>{selectedIds.length} selected</strong>
+            {eligibleBatchIds.length > 0 && (
+              <>
+                <Link
+                  className="button button-secondary"
+                  href={`/shipments/documents/batch?ids=${encodeURIComponent(eligibleBatchIds.join(","))}&type=label`}
+                >
+                  <Printer size={14} aria-hidden="true" /> Batch labels ({eligibleBatchIds.length})
+                </Link>
+                <Link
+                  className="button button-secondary"
+                  href={`/shipments/documents/batch?ids=${encodeURIComponent(eligibleBatchIds.join(","))}&type=invoice`}
+                >
+                  <FileText size={14} aria-hidden="true" /> Batch invoices
+                </Link>
+              </>
+            )}
+            <Link className="button button-secondary" href="/warehouse?tab=manifests">
+              Warehouse handover
+            </Link>
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => setSelectedIds([])}
+            >
+              Clear
+            </button>
+          </div>
+        ) : (
+          <span className="muted">
+            Click any AWB to open the quick inspector drawer without leaving this
+            queue.
+          </span>
+        )}
       </div>
+
+      {actionErr && (
+        <p role="alert" className="export-error">
+          {actionErr}
+        </p>
+      )}
+      {actionMsg && (
+        <p role="status" className="op-message">
+          {actionMsg}
+        </p>
+      )}
 
       <div className="table-scroll">
         <table>
@@ -167,6 +287,20 @@ export function ShipmentTable({
           </caption>
           <thead>
             <tr>
+              <th>
+                <input
+                  type="checkbox"
+                  aria-label="Select all shipments on page"
+                  checked={rows.length > 0 && selectedIds.length === rows.length}
+                  onChange={() =>
+                    setSelectedIds(
+                      selectedIds.length === rows.length
+                        ? []
+                        : rows.map((r) => r.id),
+                    )
+                  }
+                />
+              </th>
               <th>Waybill / reference</th>
               {SHIPMENT_COLUMNS.filter(([key]) => !hidden.includes(key)).map(
                 ([key, label]) => (
@@ -183,108 +317,280 @@ export function ShipmentTable({
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, idx) => (
-              <tr key={r.id}>
-                <td>
-                  <button
-                    type="button"
-                    className="order-reference drawer-trigger-btn"
-                    onClick={() => setDrawerIndex(idx)}
-                  >
-                    {r.awb || r.reference}
-                  </button>
-                  <small className="sample-label">
-                    {r.reference} ·{" "}
-                    {r.mode === "fixture" ? "Historical fixture" : "Simulator"}
-                  </small>
-                </td>
-                {SHIPMENT_COLUMNS.filter(([key]) => !hidden.includes(key)).map(
-                  ([key]) => (
-                    <td key={key}>
-                      {key === "customer" ? (
-                        r.customer
-                      ) : key === "carrier" ? (
-                        <>
-                          {r.carrier}
-                          <small className="sample-label">{r.service}</small>
-                        </>
-                      ) : key === "status" ? (
-                        <Badge status={r.status} />
-                      ) : key === "substatus" ? (
-                        r.substatus ? (
-                          <span className="substatus-text">{r.substatus}</span>
-                        ) : (
-                          <span className="muted">—</span>
+            {rows.map((r, idx) => {
+              const isSim = r.mode === "simulator" && Boolean(r.awb);
+              const canAmendEwb =
+                editable && isSim && !["cancelled", "delivered", "rto"].includes(r.status);
+              const canCancel =
+                editable &&
+                isSim &&
+                r.status === "info_received" &&
+                r.manifest_status !== "finalized";
+              const canManifest =
+                editable &&
+                isSim &&
+                !["cancelled", "delivered", "rto"].includes(r.status);
+
+              return (
+                <tr key={r.id}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={`Select shipment ${r.awb || r.reference}`}
+                      checked={selectedIds.includes(r.id)}
+                      onChange={() =>
+                        setSelectedIds((prev) =>
+                          prev.includes(r.id)
+                            ? prev.filter((x) => x !== r.id)
+                            : [...prev, r.id],
                         )
-                      ) : key === "payment_mode" ? (
-                        r.payment_mode.toUpperCase()
-                      ) : key === "source" ? (
-                        <span className="pill-subtle">{r.order_source}</span>
-                      ) : key === "expected_delivery" ? (
-                        r.expected_delivery_at ? (
-                          new Date(r.expected_delivery_at).toLocaleDateString(
-                            "en-IN",
-                            {
-                              day: "2-digit",
-                              month: "short",
-                              timeZone: "UTC",
-                            },
-                          )
-                        ) : (
-                          <span className="muted">—</span>
-                        )
-                      ) : key === "attempts" ? (
-                        r.attempts
-                      ) : key === "label_status" ? (
-                        <span className="pill-subtle">
-                          {r.label_status === "available"
-                            ? "Waybill ready"
-                            : "Unavailable"}
-                        </span>
-                      ) : key === "manifest_status" ? (
-                        <span className="muted">Unmanifested (Phase 3)</span>
-                      ) : key === "tags" ? (
-                        r.tags.length > 0 ? (
-                          <div className="tag-list">
-                            {r.tags.map((t) => (
-                              <span key={t} className="pill-subtle">
-                                {t}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="muted">—</span>
-                        )
-                      ) : key === "created_date" ? (
-                        r.created_date
-                      ) : direction === "reverse" ? (
-                        r.qa_status
-                      ) : (
-                        formatINR(Number(r.price_paise))
-                      )}
-                    </td>
-                  ),
-                )}
-                <td>
-                  <div className="row-inline-actions">
+                      }
+                    />
+                  </td>
+                  <td>
                     <button
                       type="button"
-                      className="text-link"
-                      aria-label={`Inspect ${r.awb || r.reference} in drawer`}
+                      className="order-reference drawer-trigger-btn"
                       onClick={() => setDrawerIndex(idx)}
                     >
-                      <Eye size={14} aria-hidden="true" /> Inspect
+                      {r.awb || r.reference}
                     </button>
-                    <Link className="text-link" href={`/shipments/${r.id}`}>
-                      Full page
-                    </Link>
-                  </div>
-                </td>
-              </tr>
-            ))}
+                    <small className="sample-label">
+                      {r.reference} ·{" "}
+                      {r.mode === "fixture" ? "Historical fixture" : "Simulator"}
+                    </small>
+                  </td>
+                  {SHIPMENT_COLUMNS.filter(([key]) => !hidden.includes(key)).map(
+                    ([key]) => (
+                      <td key={key}>
+                        {key === "customer" ? (
+                          r.customer
+                        ) : key === "warehouse" ? (
+                          r.effective_warehouse_name || (
+                            <span className="muted">Unknown</span>
+                          )
+                        ) : key === "carrier" ? (
+                          <>
+                            {r.carrier}
+                            <small className="sample-label">{r.service}</small>
+                          </>
+                        ) : key === "status" ? (
+                          <Badge status={r.status} />
+                        ) : key === "substatus" ? (
+                          r.substatus ? (
+                            <span className="substatus-text">
+                              {trackingSubstatusLabel(r.substatus, r.status)}
+                            </span>
+                          ) : (
+                            <span className="muted">—</span>
+                          )
+                        ) : key === "payment_mode" ? (
+                          r.payment_mode.toUpperCase()
+                        ) : key === "source" ? (
+                          <span className="pill-subtle">{r.order_source}</span>
+                        ) : key === "expected_delivery" ? (
+                          r.expected_delivery_at ? (
+                            new Date(r.expected_delivery_at).toLocaleDateString(
+                              "en-IN",
+                              {
+                                day: "2-digit",
+                                month: "short",
+                                timeZone: "UTC",
+                              },
+                            )
+                          ) : (
+                            <span className="muted">Unknown</span>
+                          )
+                        ) : key === "attempts" ? (
+                          r.attempts
+                        ) : key === "label_status" ? (
+                          <span className="pill-subtle">
+                            {LABEL_STATE_TEXT[r.label_status] || r.label_status}
+                          </span>
+                        ) : key === "manifest_status" ? (
+                          r.manifest_id && r.manifest_no ? (
+                            <Link
+                              className="text-link"
+                              href={`/warehouse/manifests/${r.manifest_id}`}
+                            >
+                              {r.manifest_no} ({r.manifest_status})
+                            </Link>
+                          ) : (
+                            <span className="pill-subtle">
+                              {MANIFEST_STATE_TEXT[r.manifest_status] ||
+                                r.manifest_status}
+                            </span>
+                          )
+                        ) : key === "pickup_status" ? (
+                          r.pickup_status && r.pickup_status !== "none" ? (
+                            <span className="pill-subtle">
+                              {r.pickup_status.replaceAll("_", " ")}
+                              {r.pickup_ref ? ` · ${r.pickup_ref}` : ""}
+                            </span>
+                          ) : (
+                            <span className="muted">Not scheduled</span>
+                          )
+                        ) : key === "tags" ? (
+                          r.tags.length > 0 ? (
+                            <div className="tag-list">
+                              {r.tags.map((t) => (
+                                <span key={t} className="pill-subtle">
+                                  {t}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="muted">—</span>
+                          )
+                        ) : key === "created_date" ? (
+                          r.created_date
+                        ) : direction === "reverse" ? (
+                          r.qa_status
+                        ) : (
+                          formatINR(Number(r.price_paise))
+                        )}
+                      </td>
+                    ),
+                  )}
+                  <td>
+                    <div className="row-inline-actions">
+                      <button
+                        type="button"
+                        className="text-link"
+                        aria-label={`Inspect ${r.awb || r.reference} in drawer`}
+                        onClick={() => {
+                          setDrawerInitialTab("details");
+                          setDrawerIndex(idx);
+                        }}
+                      >
+                        <Eye size={14} aria-hidden="true" /> Inspect
+                      </button>
+                      <details className="row-action-menu">
+                        <summary
+                          className="text-link"
+                          aria-label={`More actions for ${r.awb || r.reference}`}
+                        >
+                          <MoreHorizontal size={15} aria-hidden="true" /> Actions
+                        </summary>
+                        <div className="row-action-popover" role="menu">
+                          <Link role="menuitem" href={`/shipments/${r.id}`}>
+                            1. View shipment
+                          </Link>
+                          {editable && isSim ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={actionBusy}
+                              onClick={() => void cloneFromRow(r.id)}
+                            >
+                              2. Clone shipment to draft
+                            </button>
+                          ) : (
+                            <span className="menu-disabled" title="Requires operator permission on a simulator shipment">
+                              2. Clone shipment (unavailable)
+                            </span>
+                          )}
+                          {isSim ? (
+                            <>
+                              <Link
+                                role="menuitem"
+                                href={`/shipments/${r.id}/documents?type=waybill`}
+                              >
+                                3. Generate / print label
+                              </Link>
+                              <Link
+                                role="menuitem"
+                                href={`/shipments/${r.id}/documents?type=invoice`}
+                              >
+                                4. Invoice summary
+                              </Link>
+                              <Link
+                                role="menuitem"
+                                href={`/shipments/${r.id}/documents?type=declaration`}
+                              >
+                                5. Prepare declaration
+                              </Link>
+                            </>
+                          ) : (
+                            <span className="menu-disabled" title="Simulated documents unavailable for fixtures">
+                              3–5. Documents (unavailable)
+                            </span>
+                          )}
+                          {r.manifest_id ? (
+                            <Link
+                              role="menuitem"
+                              href={`/warehouse/manifests/${r.manifest_id}`}
+                            >
+                              6. View manifest ({r.manifest_no})
+                            </Link>
+                          ) : canManifest ? (
+                            <Link role="menuitem" href="/warehouse?tab=manifests">
+                              6. Create manifest
+                            </Link>
+                          ) : (
+                            <span className="menu-disabled" title="Shipment not eligible for active manifest">
+                              6. Manifest (ineligible)
+                            </span>
+                          )}
+                          {canAmendEwb ? (
+                            <Link role="menuitem" href={`/shipments/${r.id}#ewaybill`}>
+                              7. Update e-waybill
+                            </Link>
+                          ) : (
+                            <span className="menu-disabled" title="E-waybill amendments require an active operational shipment">
+                              7. Update e-waybill (unavailable)
+                            </span>
+                          )}
+                          {canManifest ? (
+                            <Link role="menuitem" href="/warehouse?tab=pickups">
+                              8. Schedule pickup
+                            </Link>
+                          ) : (
+                            <span className="menu-disabled" title="Pickup scheduling requires an active pre-delivery shipment">
+                              8. Schedule pickup (unavailable)
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setDrawerInitialTab("tracking");
+                              setDrawerIndex(idx);
+                            }}
+                          >
+                            9. View tracking history
+                          </button>
+                          {canCancel ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={actionBusy}
+                              onClick={() => void cancelFromRow(r)}
+                            >
+                              10. Cancel shipment
+                            </button>
+                          ) : (
+                            <span
+                              className="menu-disabled"
+                              title={
+                                r.manifest_status === "finalized"
+                                  ? "Void or replace finalized manifest before cancelling"
+                                  : "Cancellation allowed only before pickup for simulator shipments"
+                              }
+                            >
+                              10. Cancel (ineligible)
+                            </span>
+                          )}
+                        </div>
+                      </details>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
             {!rows.length && (
               <tr>
-                <td colSpan={SHIPMENT_COLUMNS.length + 2}>
+                <td colSpan={SHIPMENT_COLUMNS.length + 3}>
                   <div className="empty-state">
                     <h3>No shipments match</h3>
                     <p>
@@ -305,6 +611,7 @@ export function ShipmentTable({
           index={drawerIndex}
           total={rows.length}
           editable={editable}
+          initialTab={drawerInitialTab}
           onClose={() => setDrawerIndex(null)}
           onPrev={
             drawerIndex > 0

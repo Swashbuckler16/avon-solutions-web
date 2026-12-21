@@ -2036,6 +2036,46 @@ export function ShipmentComposer({
               </div>
             </div>
           )}
+
+          {Object.values(bookResults).some((r) => r.status === "booked" && r.shipment_id) && (
+            <div className="op-message" role="region" aria-label="Post-booking warehouse handover">
+              <h3>Next: Warehouse handover for confirmed shipments</h3>
+              <p className="muted">
+                Proceed directly to batch labels, invoice summaries, pick lists, or
+                handover manifests for the shipments booked in this pass.
+              </p>
+              <div className="op-actions">
+                <Link
+                  className="button"
+                  href={`/shipments/documents/batch?ids=${encodeURIComponent(
+                    Object.values(bookResults)
+                      .filter((r) => r.status === "booked" && r.shipment_id)
+                      .map((r) => r.shipment_id!)
+                      .join(","),
+                  )}&type=label`}
+                >
+                  Print batch labels
+                </Link>
+                <Link
+                  className="button button-secondary"
+                  href={`/shipments/documents/batch?ids=${encodeURIComponent(
+                    Object.values(bookResults)
+                      .filter((r) => r.status === "booked" && r.shipment_id)
+                      .map((r) => r.shipment_id!)
+                      .join(","),
+                  )}&type=invoice`}
+                >
+                  Batch invoice summaries
+                </Link>
+                <Link className="button button-secondary" href="/warehouse?tab=picklists">
+                  Generate pick list
+                </Link>
+                <Link className="button button-secondary" href="/warehouse?tab=manifests">
+                  Create handover manifest
+                </Link>
+              </div>
+            </div>
+          )}
         </section>
       )}
     </div>

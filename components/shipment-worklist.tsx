@@ -2,15 +2,21 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { listShipments } from "@/lib/shipping";
+import { listExternalShipments } from "@/lib/external-tracking";
+import { customers, warehouses, InputError } from "@/lib/orders";
 import { tableColumnPreferences } from "@/lib/workspace";
-import { InputError } from "@/lib/orders";
-import { PageHeading } from "./ui";
+import { PageHeading, Badge } from "./ui";
 import { ShipmentTable } from "./shipment-table";
-import { simulationNotice, simulatorCarriers } from "@/lib/shipping-format";
+import { simulationNotice, simulatorCarriers, PICKUP_STATUSES } from "@/lib/shipping-format";
+import { customerLabel } from "@/lib/order-format";
 
 const SHIPMENT_ADV_KEYS = [
   "payment",
   "source",
+  "warehouse",
+  "customer",
+  "service",
+  "trip",
   "eta_from",
   "eta_to",
   "substatus",
@@ -18,6 +24,7 @@ const SHIPMENT_ADV_KEYS = [
   "tag",
   "label_status",
   "manifest_status",
+  "pickup_status",
 ] as const;
 
 export async function ShipmentWorklist({
@@ -53,6 +60,26 @@ export async function ShipmentWorklist({
   const hiddenColumns = tableColumnPreferences(db, user, "shipments");
   const editable = user.role !== "viewer";
   const currentStatus = query.get("status") || "";
+  const allCustomers = !user.customer_id ? customers(db, user) : [];
+  const allWarehouses = warehouses(db, user);
+  const externalMode = direction === "forward" && query.get("mode") === "external";
+  const rawExternalAwbs = (query.get("awbs") || "")
+    .split(/[\s,;]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const externalList =
+    direction === "forward"
+      ? listExternalShipments(db, user, {
+          q: query.get("q") || undefined,
+          carrier: query.get("carrier") || undefined,
+          status: currentStatus || undefined,
+          substatus: query.get("substatus") || undefined,
+          customer_id: query.get("customer") || undefined,
+          from: query.get("from") || undefined,
+          to: query.get("to") || undefined,
+          awbs: rawExternalAwbs.length > 0 ? rawExternalAwbs : undefined,
+        })
+      : [];
 
   const withOverrides = (
     changes: Record<string, string | null>,
@@ -107,6 +134,10 @@ export async function ShipmentWorklist({
     q: "Search",
     status: "Status",
     carrier: "Carrier",
+    service: "Service",
+    warehouse: "Warehouse",
+    customer: "Customer",
+    trip: "Trip",
     mode: "Data type",
     payment: "Payment",
     source: "Source",
@@ -119,6 +150,7 @@ export async function ShipmentWorklist({
     tag: "Tag",
     label_status: "Label",
     manifest_status: "Manifest",
+    pickup_status: "Pickup",
     qa: "QA",
     awbs: "AWB list",
   };
@@ -158,6 +190,12 @@ export async function ShipmentWorklist({
             : "Filter lifecycle queues, inspect AWBs in the quick drawer, and track delivery milestones."
         }
       >
+        <Link className="button button-secondary" href="/warehouse">
+          Warehouse handover
+        </Link>
+        <Link className="button button-secondary" href="/tracking">
+          External tracking ({externalList.length})
+        </Link>
         <Link className="button button-secondary" href="/pod">
           Delivery proofs
         </Link>
@@ -172,36 +210,40 @@ export async function ShipmentWorklist({
       </PageHeading>
       <p className="notice">{simulationNotice}</p>
       <section className="card">
-        <nav className="status-tabs" aria-label="Shipment lifecycle queues">
-          {primaryTabs.map((tab) => (
-            <Link
-              key={tab.key || "all"}
-              href={withOverrides({ status: tab.key || null })}
-              aria-current={currentStatus === tab.key ? "page" : undefined}
-              className={currentStatus === tab.key ? "is-active" : ""}
-            >
-              <span>{tab.label}</span>
-              <span className="tab-count">{tab.count}</span>
-            </Link>
-          ))}
-        </nav>
+        {!externalMode && (
+          <>
+            <nav className="status-tabs" aria-label="Shipment lifecycle queues">
+              {primaryTabs.map((tab) => (
+                <Link
+                  key={tab.key || "all"}
+                  href={withOverrides({ status: tab.key || null })}
+                  aria-current={currentStatus === tab.key ? "page" : undefined}
+                  className={currentStatus === tab.key ? "is-active" : ""}
+                >
+                  <span>{tab.label}</span>
+                  <span className="tab-count">{tab.count}</span>
+                </Link>
+              ))}
+            </nav>
 
-        <nav
-          className="substatus-tabs"
-          aria-label="Detailed tracking status queues"
-        >
-          <span className="muted">Tracking milestones:</span>
-          {detailedTabs.map((tab) => (
-            <Link
-              key={tab.key}
-              href={withOverrides({ status: tab.key })}
-              aria-current={currentStatus === tab.key ? "page" : undefined}
-              className={`substatus-pill ${currentStatus === tab.key ? "is-active" : ""}`}
+            <nav
+              className="substatus-tabs"
+              aria-label="Detailed tracking status queues"
             >
-              {tab.label} ({tab.count})
-            </Link>
-          ))}
-        </nav>
+              <span className="muted">Tracking milestones:</span>
+              {detailedTabs.map((tab) => (
+                <Link
+                  key={tab.key}
+                  href={withOverrides({ status: tab.key })}
+                  aria-current={currentStatus === tab.key ? "page" : undefined}
+                  className={`substatus-pill ${currentStatus === tab.key ? "is-active" : ""}`}
+                >
+                  {tab.label} ({tab.count})
+                </Link>
+              ))}
+            </nav>
+          </>
+        )}
 
         <form
           key={query.toString()}
@@ -236,9 +278,12 @@ export async function ShipmentWorklist({
             <label>
               Data type
               <select name="mode" defaultValue={query.get("mode") || ""}>
-                <option value="">All</option>
+                <option value="">All Avon shipments</option>
                 <option value="simulator">Simulator bookings</option>
                 <option value="fixture">Historical fixtures</option>
+                {direction === "forward" && (
+                  <option value="external">External tracking-only ({externalList.length})</option>
+                )}
               </select>
             </label>
             <label>
@@ -352,6 +397,54 @@ export async function ShipmentWorklist({
                     defaultValue={query.get("tag") || ""}
                   />
                 </label>
+                {allCustomers.length > 0 && (
+                  <label>
+                    Customer
+                    <select
+                      name="customer"
+                      defaultValue={query.get("customer") || ""}
+                    >
+                      <option value="">All customers</option>
+                      {allCustomers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {customerLabel(c)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <label>
+                  Effective pickup warehouse
+                  <select
+                    name="warehouse"
+                    defaultValue={query.get("warehouse") || ""}
+                  >
+                    <option value="">All warehouses</option>
+                    {allWarehouses.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name} · {w.code}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Service
+                  <input
+                    name="service"
+                    maxLength={80}
+                    placeholder="e.g. Express, Surface"
+                    defaultValue={query.get("service") || ""}
+                  />
+                </label>
+                <label>
+                  Trip reference
+                  <input
+                    name="trip"
+                    maxLength={60}
+                    placeholder="e.g. TRP-MUM-01"
+                    defaultValue={query.get("trip") || ""}
+                  />
+                </label>
                 <label>
                   Label status
                   <select
@@ -359,23 +452,40 @@ export async function ShipmentWorklist({
                     defaultValue={query.get("label_status") || ""}
                   >
                     <option value="">All</option>
-                    <option value="available">Simulated waybill ready</option>
+                    <option value="not_generated">Ready (not printed)</option>
+                    <option value="generated">Generated</option>
+                    <option value="reprinted">Reprinted</option>
+                    <option value="available">Any simulator waybill</option>
                     <option value="unavailable">Unavailable (fixture)</option>
                   </select>
                 </label>
                 <label>
-                  Manifest status (Phase 3)
+                  Manifest status
                   <select
                     name="manifest_status"
                     defaultValue={query.get("manifest_status") || ""}
                   >
                     <option value="">All</option>
-                    <option value="unmanifested">
-                      Unmanifested (pending Phase 3)
-                    </option>
-                    <option value="manifested">
-                      Manifested (0 — arrives in Phase 3)
-                    </option>
+                    <option value="unmanifested">Unmanifested</option>
+                    <option value="draft">Draft manifest</option>
+                    <option value="finalized">Finalized (manifested)</option>
+                    <option value="manifested">Any active manifest</option>
+                    <option value="voided">Voided</option>
+                  </select>
+                </label>
+                <label>
+                  Pickup status
+                  <select
+                    name="pickup_status"
+                    defaultValue={query.get("pickup_status") || ""}
+                  >
+                    <option value="">All</option>
+                    <option value="none">Not scheduled</option>
+                    {PICKUP_STATUSES.map((ps) => (
+                      <option key={ps} value={ps}>
+                        {ps.replaceAll("_", " ")}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>
@@ -493,34 +603,90 @@ export async function ShipmentWorklist({
           </div>
         )}
 
-        <ShipmentTable
-          rows={data.rows}
-          direction={direction}
-          editable={editable}
-          initialHiddenColumns={hiddenColumns}
-        />
+        {externalMode ? (
+          <div className="table-scroll">
+            <table>
+              <caption>External tracking-only shipments ({externalList.length})</caption>
+              <thead>
+                <tr>
+                  <th>External AWB</th>
+                  <th>Carrier / Account</th>
+                  <th>Customer</th>
+                  <th>Order ref</th>
+                  <th>Status / Substatus</th>
+                  <th>Shipment date</th>
+                  <th>Origin</th>
+                </tr>
+              </thead>
+              <tbody>
+                {externalList.map((e) => (
+                  <tr key={e.id}>
+                    <td><strong>{e.awb}</strong></td>
+                    <td>{e.carrier}{e.account_ref ? ` · ${e.account_ref}` : ""}</td>
+                    <td>{e.customer_name}</td>
+                    <td>{e.order_reference || "—"}</td>
+                    <td>
+                      <Badge status={e.status} />{" "}
+                      <span className="pill-subtle">{e.substatus.replaceAll("_", " ")}</span>
+                    </td>
+                    <td>{e.shipment_date}</td>
+                    <td><span className="pill-subtle">External tracking-only</span></td>
+                  </tr>
+                ))}
+                {externalList.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="muted">
+                      No external tracking-only records match.{" "}
+                      <Link className="text-link" href="/tracking?tab=upload">
+                        Enroll external AWBs →
+                      </Link>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <ShipmentTable
+            rows={data.rows}
+            direction={direction}
+            editable={editable}
+            initialHiddenColumns={hiddenColumns}
+          />
+        )}
 
         <div className="table-footer">
-          <span className="queue-range">
-            {data.total
-              ? `Showing ${startIndex}–${endIndex} of ${data.total} results · Page ${data.page} of ${data.pages} · 20 per page`
-              : `0 matching results · Page 1 of 1`}
-          </span>
-          <nav
-            className="pagination"
-            aria-label={
-              direction === "reverse"
-                ? "Returns pagination"
-                : "Shipments pagination"
-            }
-          >
-            {data.page > 1 && (
-              <Link href={pageLink(data.page - 1)}>← Previous</Link>
-            )}
-            {data.page < data.pages && (
-              <Link href={pageLink(data.page + 1)}>Next →</Link>
-            )}
-          </nav>
+          {externalMode ? (
+            <span className="queue-range">
+              Showing {externalList.length} external tracking-only record(s) (up to 200 shown) ·{" "}
+              <Link className="text-link" href="/tracking">
+                Manage external tracking →
+              </Link>
+            </span>
+          ) : (
+            <>
+              <span className="queue-range">
+                {data.total
+                  ? `Showing ${startIndex}–${endIndex} of ${data.total} results · Page ${data.page} of ${data.pages} · 20 per page`
+                  : `0 matching results · Page 1 of 1`}
+              </span>
+              <nav
+                className="pagination"
+                aria-label={
+                  direction === "reverse"
+                    ? "Returns pagination"
+                    : "Shipments pagination"
+                }
+              >
+                {data.page > 1 && (
+                  <Link href={pageLink(data.page - 1)}>← Previous</Link>
+                )}
+                {data.page < data.pages && (
+                  <Link href={pageLink(data.page + 1)}>Next →</Link>
+                )}
+              </nav>
+            </>
+          )}
         </div>
       </section>
     </>

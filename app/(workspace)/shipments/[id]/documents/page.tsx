@@ -1,12 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { can } from "@/lib/auth-core";
 import { getDb } from "@/lib/db";
 import { InputError, money } from "@/lib/orders";
 import { getShipment } from "@/lib/shipping";
-import { formatINR } from "@/lib/shipping-format";
+import {
+  effectiveShipmentInvoices,
+  listDocumentHistory,
+} from "@/lib/warehouse-docs";
+import { formatINR, simulatedLabelWarning } from "@/lib/shipping-format";
 import { encodeCode128B } from "@/lib/barcode";
 import { PrintDocument } from "@/components/shipping-controls";
+import { RecordPrintButton } from "@/components/shipment-phase3-controls";
 import { ShippingDetailsSummary } from "@/components/shipping-details";
 
 function BarcodeSvg({
@@ -49,25 +55,43 @@ export default async function Documents({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ type?: string }>;
+  searchParams: Promise<{ type?: string; size?: string }>;
 }) {
   const user = await requireUser();
+  const db = getDb();
   let s;
   try {
-    s = getShipment(getDb(), user, (await params).id);
+    s = getShipment(db, user, (await params).id);
   } catch (error) {
     if (error instanceof InputError && error.status === 404) notFound();
     throw error;
   }
   if (s.mode !== "simulator")
     return <p>Documents are unavailable for historical fixtures.</p>;
-  const rawType = (await searchParams).type;
-  const kind = rawType === "invoice" ? "invoice" : "waybill",
-    d = s.snapshot;
+  const sp = await searchParams;
+  const rawType = sp.type;
+  const kind =
+    rawType === "invoice"
+      ? "invoice"
+      : rawType === "declaration"
+        ? "declaration"
+        : "waybill";
+  const size = sp.size === "4x6" ? "4x6" : "a4";
+  const d = s.snapshot;
+  const rto = d.rto || d.pickup;
+  const editable = can(user.role, "operate");
+  const effectiveInvoices = effectiveShipmentInvoices(db, user, s.id);
+  const declarations = listDocumentHistory(db, user, {
+    shipment_id: s.id,
+    doc_type: "declaration",
+    limit: 1,
+  });
+  const latestDeclaration = declarations[0] || null;
   const totalWeightKg = d.order.packages.reduce(
     (sum, p) => sum + Number(p.weight || 0),
     0,
   );
+  const totalQty = d.order.items.reduce((sum, it) => sum + it.quantity, 0);
   const parcelRef = d.parcel_reference || "";
   const pickupCountry =
     d.pickup_country ||
@@ -75,6 +99,12 @@ export default async function Documents({
   const recipientCountry =
     d.recipient_country ||
     (s.direction === "forward" ? d.order.shipping?.country || "IN" : "IN");
+  const codPaise =
+    d.order.payment_mode === "cod"
+      ? d.order.cod_amount
+        ? Math.round(Number(d.order.cod_amount) * 100)
+        : d.total_paise
+      : 0;
 
   return (
     <>
@@ -87,11 +117,39 @@ export default async function Documents({
         </Link>
         <Link
           className="button button-secondary"
-          href={`/shipments/${s.id}/documents?type=${kind === "invoice" ? "waybill" : "invoice"}`}
+          href={`/shipments/${s.id}/documents?type=waybill&size=${size}`}
         >
-          {kind === "invoice" ? "Switch to Waybill" : "Switch to Invoice summary"}
+          Waybill / Label
         </Link>
-        <PrintDocument />
+        <Link
+          className="button button-secondary"
+          href={`/shipments/${s.id}/documents?type=invoice`}
+        >
+          Invoice summary ({effectiveInvoices.length})
+        </Link>
+        <Link
+          className="button button-secondary"
+          href={`/shipments/${s.id}/documents?type=declaration`}
+        >
+          Declaration draft
+        </Link>
+        {kind === "waybill" && (
+          <Link
+            className="button button-secondary"
+            href={`/shipments/${s.id}/documents?type=waybill&size=${size === "a4" ? "4x6" : "a4"}`}
+          >
+            Size: {size === "a4" ? "Switch to 4×6" : "Switch to A4"}
+          </Link>
+        )}
+        {editable && kind !== "declaration" ? (
+          <RecordPrintButton
+            shipmentId={s.id}
+            docType={kind === "invoice" ? "invoice_summary" : "label"}
+            labelSize={size}
+          />
+        ) : (
+          <PrintDocument />
+        )}
         <button
           type="button"
           className="button button-secondary"
@@ -101,20 +159,23 @@ export default async function Documents({
           ZPL Thermal (Unavailable)
         </button>
       </div>
-      <article className="print-sheet">
+      <article className={`print-sheet is-size-${size}`}>
         {s.direction === "forward" && (
           <ShippingDetailsSummary value={d.order.shipping} />
         )}
         <div className="print-warning">
-          SIMULATION ONLY · {s.status === "cancelled" ? "CANCELLED · " : ""}NOT
-          VALID FOR CARRIER HANDOVER
+          {simulatedLabelWarning} · SIMULATION ONLY ·{" "}
+          {s.status === "cancelled" ? "CANCELLED · " : ""}NOT VALID FOR CARRIER
+          HANDOVER
         </div>
         <header>
           <strong className="print-brand">avon.</strong>
           <span>
             {kind === "waybill"
-              ? "Shipping Waybill & Dispatch Label"
-              : "Order invoice summary"}
+              ? `Shipping Waybill & Dispatch Label (${size.toUpperCase()})`
+              : kind === "declaration"
+                ? `Local Shipment Declaration Draft${latestDeclaration ? ` (${latestDeclaration.ref_code} v${latestDeclaration.version})` : ""}`
+                : "Order Invoice Summary (Not a Legal Tax Invoice)"}
           </span>
         </header>
 
@@ -165,14 +226,25 @@ export default async function Documents({
                 <strong>{parcelRef || "—"}</strong>
               </div>
               <div>
-                <small>INVOICE NO & DATE</small>
+                <small>INVOICES ({effectiveInvoices.length})</small>
                 <strong>
-                  {d.order.invoice_number} · {d.order.invoice_date}
+                  {effectiveInvoices
+                    .map((i) => `${i.invoice_number} (${i.invoice_date})`)
+                    .join(", ")}
                 </strong>
               </div>
               <div>
-                <small>E-WAYBILL NO</small>
-                <strong>{d.order.ewaybill_no || "Not applicable"}</strong>
+                <small>EFFECTIVE E-WAYBILL</small>
+                <strong>
+                  {effectiveInvoices
+                    .map((i) =>
+                      i.ewaybill_no
+                        ? `${i.ewaybill_no}${i.amended ? ` [v${i.amendment_version}]` : ""}`
+                        : null,
+                    )
+                    .filter(Boolean)
+                    .join(", ") || "Not applicable"}
+                </strong>
               </div>
               <div>
                 <small>
@@ -180,10 +252,14 @@ export default async function Documents({
                     ? "COD COLLECTION (TEST)"
                     : "DECLARED VALUE"}
                 </small>
-                <strong>{formatINR(d.total_paise)}</strong>
+                <strong>
+                  {d.order.payment_mode === "cod"
+                    ? formatINR(codPaise)
+                    : formatINR(d.total_paise)}
+                </strong>
               </div>
               <div>
-                <small>PIECES & WEIGHT</small>
+                <small>PIECES &amp; WEIGHT</small>
                 <strong>
                   {d.order.packages.length} box(es) ·{" "}
                   {totalWeightKg.toFixed(3).replace(/\.?0+$/, "")} kg
@@ -219,8 +295,9 @@ export default async function Documents({
 
         <div className="shipping-addresses">
           {[
-            ["FROM (SHIPPER)", d.pickup, pickupCountry],
+            ["FROM (EFFECTIVE PICKUP)", d.pickup, pickupCountry],
             ["TO (CONSIGNEE)", d.recipient, recipientCountry],
+            ["RETURN TO ORIGIN (RTO)", rto, "IN"],
           ].map(([label, entry, country]) => {
             const a = entry as typeof d.pickup;
             return (
@@ -259,9 +336,9 @@ export default async function Documents({
           })}
         </div>
 
-        {kind === "waybill" ? (
+        {kind === "waybill" && (
           <>
-            <h2>Package & contents summary</h2>
+            <h2>Package &amp; contents summary</h2>
             <table>
               <thead>
                 <tr>
@@ -286,30 +363,59 @@ export default async function Documents({
             </table>
             <div className="waybill-handover">
               <div>
-                <small>SHIPPER HANDOVER SIGN & DATE</small>
+                <small>SHIPPER HANDOVER SIGN &amp; DATE</small>
                 <div className="sign-line" />
               </div>
               <div>
-                <small>COURIER PICKUP SIGN & TIMESTAMP</small>
+                <small>COURIER PICKUP SIGN &amp; TIMESTAMP</small>
                 <div className="sign-line" />
               </div>
             </div>
             <p className="print-warning">
-              Local test waybill only. No real carrier AWB, pickup request or
+              {simulatedLabelWarning}. No real carrier AWB, pickup request or
               official courier label has been issued.
             </p>
           </>
-        ) : (
+        )}
+
+        {kind === "invoice" && (
           <>
-            <h2>Invoice reference: {d.order.invoice_number}</h2>
+            <h2>Associated Invoices ({effectiveInvoices.length})</h2>
             <p>
-              Date: {d.order.invoice_date}
-              {d.order.ewaybill_no
-                ? ` · E-Waybill: ${d.order.ewaybill_no}`
-                : ""}
-              . Summary of the customer-supplied invoice record, not a tax
-              invoice or credit note issued by Avon.
+              Operational summary of customer-supplied invoice records — not a
+              legally issued or GST-validated tax invoice.
             </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Invoice #</th>
+                  <th>Date</th>
+                  <th>Value</th>
+                  <th>Effective E-Waybill</th>
+                  <th>Record basis</th>
+                </tr>
+              </thead>
+              <tbody>
+                {effectiveInvoices.map((inv, idx) => (
+                  <tr key={idx}>
+                    <td><strong>{inv.invoice_number}</strong></td>
+                    <td>{inv.invoice_date}</td>
+                    <td>{inv.currency} {inv.amount}</td>
+                    <td>
+                      {inv.ewaybill_no
+                        ? `${inv.ewaybill_no} (${inv.ewaybill_date || "—"})`
+                        : "Not applicable"}
+                    </td>
+                    <td>
+                      {inv.amended
+                        ? `Local amendment v${inv.amendment_version}`
+                        : "Original snapshot"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <h3>Line items</h3>
             <table>
               <thead>
                 <tr>
@@ -335,14 +441,103 @@ export default async function Documents({
               </tbody>
             </table>
             <p className="order-total">
-              Order total: {formatINR(d.total_paise)}
-            </p>
-            <p>
-              Final unit prices include any customer-supplied tax. No tax split
-              is calculated.
+              Order accounting total: {formatINR(d.total_paise)}
             </p>
           </>
         )}
+
+        {kind === "declaration" && (
+          <>
+            <h2>Shipment Declaration Summary (Local Draft)</h2>
+            <p className="print-warning">
+              LOCAL DRAFT DECLARATION ONLY — NOT APPROVED BY CUSTOMS, GOVERNMENT, OR ANY CARRIER.
+            </p>
+            <div className="waybill-meta-grid">
+              <div>
+                <small>DECLARATION PURPOSE</small>
+                <strong>
+                  {String(
+                    latestDeclaration?.payload?.purpose ||
+                      d.order.shipping?.purpose ||
+                      "sale",
+                  ).toUpperCase()}
+                </strong>
+              </div>
+              <div>
+                <small>TOTAL QUANTITY</small>
+                <strong>{totalQty} unit(s)</strong>
+              </div>
+              <div>
+                <small>DECLARED VALUE</small>
+                <strong>
+                  {(() => {
+                    if (latestDeclaration?.payload?.declared_value) {
+                      return `${String(
+                        latestDeclaration.payload.currency ||
+                          effectiveInvoices[0]?.currency ||
+                          "INR",
+                      )} ${String(latestDeclaration.payload.declared_value)}`;
+                    }
+                    if (d.order.shipping?.declared_value) {
+                      return `${String(
+                        d.order.shipping.currency ||
+                          effectiveInvoices[0]?.currency ||
+                          "INR",
+                      )} ${String(d.order.shipping.declared_value)}`;
+                    }
+                    const invoiceCurrencies = [
+                      ...new Set(effectiveInvoices.map((i) => i.currency || "INR")),
+                    ];
+                    if (effectiveInvoices.length > 0 && invoiceCurrencies.length === 1) {
+                      const invSum = effectiveInvoices.reduce(
+                        (acc, i) => acc + (Number(i.amount) || 0),
+                        0,
+                      );
+                      return `${invoiceCurrencies[0]} ${invSum.toFixed(2)}`;
+                    }
+                    return `INR ${(d.total_paise / 100).toFixed(2)}`;
+                  })()}
+                </strong>
+              </div>
+              <div>
+                <small>PACKAGES &amp; WEIGHT</small>
+                <strong>
+                  {d.order.packages.length} box(es) · {totalWeightKg.toFixed(3)} kg
+                </strong>
+              </div>
+            </div>
+            <p>
+              <strong>Product description:</strong>{" "}
+              {String(
+                latestDeclaration?.payload?.product_description ||
+                  d.order.shipping?.description ||
+                  d.order.items.map((i) => `${i.name} (x${i.quantity})`).join(", "),
+              )}
+            </p>
+            <p>
+              <strong>Invoice references:</strong>{" "}
+              {effectiveInvoices
+                .map((i) => `${i.invoice_number} (${i.currency} ${i.amount})`)
+                .join(", ")}
+            </p>
+            {Boolean(latestDeclaration?.payload?.notes) && (
+              <p>
+                <strong>Notes:</strong> {String(latestDeclaration?.payload?.notes)}
+              </p>
+            )}
+            <div className="waybill-handover">
+              <div>
+                <small>SHIPPER AUTHORIZED SIGNATORY (UNSIGNED DRAFT)</small>
+                <div className="sign-line" />
+              </div>
+              <div>
+                <small>DATE &amp; PLACE</small>
+                <div className="sign-line" />
+              </div>
+            </div>
+          </>
+        )}
+
         <footer>
           Original Avon local test document · Created{" "}
           {new Date(s.created_at).toLocaleString("en-IN", {

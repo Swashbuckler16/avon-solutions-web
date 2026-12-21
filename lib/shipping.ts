@@ -13,13 +13,20 @@ import {
   validateOrder,
   address,
   date,
+  moneyTotal,
   type OrderData,
   type Address,
 } from "./orders.ts";
+import { packageWeights } from "./order-format.ts";
 import type { Decision, Dispatch, OfflineProvider } from "./carrier-provider.ts";
 import { simulatedServices, simulatorProvider } from "./carrier-simulator.ts";
 import { manualServices } from "./rate-cards.ts";
-import { trackingStatuses, type TrackingStatus } from "./shipping-format.ts";
+import {
+  evaluateTrackingTransition,
+  resolveTrackingMilestone,
+  trackingStatuses,
+  type TrackingStatus,
+} from "./shipping-format.ts";
 import { parseIdentifierList } from "./trips.ts";
 
 export type ShippingSnapshot = {
@@ -40,6 +47,8 @@ export type Shipment = {
   id: string;
   order_id: string;
   status: string;
+  substatus?: string;
+  effective_warehouse_id?: string | null;
   carrier: string;
   created_date: string;
   mode: "fixture" | "simulator";
@@ -336,10 +345,11 @@ function settle(db: DatabaseSync, user: User, attempt: Attempt, result: Decision
     const quote = loadQuote(db, attempt.quote_id);
     const now = attempt.created_at, id = randomUUID(), awb = result.awb;
     db.prepare(
-      "INSERT INTO shipments(id,order_id,status,carrier,created_date,synthetic,mode,direction,parent_id,awb,service,price_paise,snapshot,created_at,last_event_at) VALUES (?,?,'info_received',?,?,1,'simulator',?,?,?,?,?,?,?,?)",
+      "INSERT INTO shipments(id,order_id,status,substatus,effective_warehouse_id,carrier,created_date,synthetic,mode,direction,parent_id,awb,service,price_paise,snapshot,created_at,last_event_at) VALUES (?,?,'info_received','info_received',?,?,?,1,'simulator',?,?,?,?,?,?,?,?)",
     ).run(
       id,
       quote.order_id,
+      quote.snapshot.order.warehouse_id || null,
       quote.carrier,
       new Date(now).toISOString().slice(0, 10),
       quote.snapshot.direction,
@@ -357,13 +367,13 @@ function settle(db: DatabaseSync, user: User, attempt: Attempt, result: Decision
       id,
     );
     db.prepare(
-      "INSERT INTO tracking_events(shipment_id,event_key,status,location,note,occurred_at,received_at,applied,disposition,raw) VALUES (?,'booking','info_received',?,'Simulated booking accepted',?,?,1,'applied',?)",
+      "INSERT INTO tracking_events(shipment_id,event_key,status,substatus,source_status,location,reason,note,source_type,occurred_at,received_at,applied,disposition,raw) VALUES (?,'booking','info_received','info_received','BOOKING_ACCEPTED',?,'','Simulated booking accepted','simulator',?,?,1,'applied',?)",
     ).run(
       id,
       quote.snapshot.pickup.city,
       now,
       now,
-      JSON.stringify({ source: "simulator", status: "info_received" }),
+      JSON.stringify({ source: "simulator", status: "info_received", substatus: "info_received" }),
     );
     if (!quote.parent_id) {
       db.prepare(
@@ -637,14 +647,68 @@ export function cancelShipment(db: DatabaseSync, user: User, input: unknown) {
         "Simulator cancellation is supported only before pickup.",
         409,
       );
+    const activeManifest = db
+      .prepare(
+        `SELECT m.id, m.manifest_no, m.status FROM manifest_shipments ms
+         JOIN manifests m ON m.id=ms.manifest_id
+         WHERE ms.shipment_id=? AND ms.active=1 LIMIT 1`,
+      )
+      .get(id) as { id: string; manifest_no: string; status: string } | undefined;
+    if (activeManifest && activeManifest.status === "finalized") {
+      throw new InputError(
+        `Shipment belongs to finalized manifest ${activeManifest.manifest_no}. Void or replace the manifest before cancelling this shipment.`,
+        409,
+      );
+    }
     const now = Date.now();
+    if (activeManifest && activeManifest.status === "draft") {
+      db.prepare(
+        "UPDATE manifest_shipments SET active=0,removed_at=? WHERE manifest_id=? AND shipment_id=? AND active=1",
+      ).run(now, activeManifest.id, id);
+      const remaining = db
+        .prepare(
+          `SELECT sh.snapshot
+           FROM manifest_shipments ms
+           JOIN shipments sh ON sh.id=ms.shipment_id
+           WHERE ms.manifest_id=? AND ms.active=1`,
+        )
+        .all(activeManifest.id) as { snapshot: string }[];
+      let parcelCount = 0;
+      let totalWeightKg = 0;
+      let codPaise = 0;
+      for (const row of remaining) {
+        const snap = JSON.parse(row.snapshot) as ShippingSnapshot;
+        const pkgs = snap?.order?.packages || [];
+        const weights = packageWeights(pkgs);
+        parcelCount += Math.max(1, pkgs.length);
+        totalWeightKg += weights.actualKg;
+        if (snap?.order?.payment_mode === "cod") {
+          codPaise += snap.order.cod_amount
+            ? moneyTotal(snap.order.cod_amount, "COD amount")
+            : Number(snap.total_paise || 0);
+        }
+      }
+      db.prepare(
+        `UPDATE manifests
+         SET shipment_count=?,parcel_count=?,total_weight_kg=?,cod_paise=?,revision=revision+1,updated_at=?
+         WHERE id=?`,
+      ).run(
+        remaining.length,
+        parcelCount,
+        Number(totalWeightKg.toFixed(3)),
+        codPaise,
+        now,
+        activeManifest.id,
+      );
+    }
     db.prepare(
-      "UPDATE shipments SET status='cancelled',revision=revision+1,last_event_at=? WHERE id=?",
+      "UPDATE shipments SET status='cancelled',substatus='cancelled',revision=revision+1,last_event_at=? WHERE id=?",
     ).run(now, id);
     db.prepare(
-      "INSERT INTO tracking_events(shipment_id,event_key,status,location,note,occurred_at,received_at,applied,disposition,raw) VALUES (?,'cancellation','cancelled','',?,?,?,1,'applied',?)",
+      "INSERT INTO tracking_events(shipment_id,event_key,status,substatus,source_status,location,reason,note,source_type,occurred_at,received_at,applied,disposition,raw) VALUES (?,'cancellation','cancelled','cancelled','CANCELLED','',?,?,'local_cancellation',?,?,1,'applied',?)",
     ).run(
       id,
+      note,
       note,
       now,
       now,
@@ -768,11 +832,16 @@ export function replayTracking(
   const v = record(input),
     id = text(v.id, "Shipment ID"),
     eventKey = text(v.event_key, "Event ID", 80),
-    status = text(v.status, "Status", 30) as TrackingStatus,
+    rawStatus = text(v.status ?? v.substatus ?? "", "Status", 40),
+    rawSubstatus = text(v.substatus ?? "", "Substatus", 40, false),
+    sourceStatus = text(v.source_status ?? "", "Source status", 80, false),
     location = text(v.location ?? "", "Location", 100, false),
-    note = multilineText(v.note ?? "", "Note", 250, false);
-  if (!(trackingStatuses as readonly string[]).includes(status))
-    throw new InputError("Unknown tracking status.");
+    reason = text(v.reason ?? "", "Reason", 160, false),
+    note = multilineText(v.note ?? "", "Note", 250, false),
+    sourceType = text(v.source_type ?? "manual", "Source type", 30, false) || "manual";
+  const resolved = resolveTrackingMilestone(rawStatus, rawSubstatus);
+  if (!resolved) throw new InputError("Unknown tracking status.");
+  const status: TrackingStatus = resolved.primary;
   const occurred = parseTrackingTimestamp(v.occurred_at, false);
   if (!Number.isFinite(occurred) || occurred > now + 300000)
     throw new InputError(
@@ -780,13 +849,21 @@ export function replayTracking(
     );
   const raw = JSON.stringify({
     status,
+    substatus: resolved.substatus,
+    source_status: sourceStatus || undefined,
     location,
+    reason: reason || undefined,
     note,
     occurred_at: new Date(occurred).toISOString(),
   });
   return transaction(db, () => {
     const s = getShipment(db, user, id);
     simulatorOnly(s);
+    // When legacy "exception" is sent without an explicit substatus, preserve pre-pickup -> pickup_exception (NPR).
+    const effectiveSubstatus =
+      !rawSubstatus && rawStatus.trim().toLowerCase() === "exception" && s.status === "info_received"
+        ? "pickup_exception"
+        : resolved.substatus;
     const old = db
       .prepare(
         "SELECT raw,disposition FROM tracking_events WHERE shipment_id=? AND event_key=?",
@@ -803,38 +880,37 @@ export function replayTracking(
     }
     if (occurred < s.created_at)
       throw new InputError("Event cannot precede booking.");
-    let disposition = "applied";
-    const rank: Record<string, number> = {
-      info_received: 0,
-      in_transit: 1,
-      out_for_delivery: 2,
-      delivered: 3,
-      rto: 3,
-    };
-    // Exceptions do not erase the last reached milestone. Lower recovery scans
-    // remain in the timeline without moving the operational status backwards.
-    const milestone = s.status === "exception"
-      ? String(db.prepare(
-          "SELECT status FROM tracking_events WHERE shipment_id=? AND applied=1 AND status<>'exception' ORDER BY occurred_at DESC,id DESC LIMIT 1",
-        ).get(id)?.status || "info_received")
-      : s.status;
-    if (["delivered", "rto", "cancelled"].includes(s.status))
-      disposition = "terminal_state";
-    else if (occurred <= s.last_event_at) disposition = "out_of_order";
-    else if (
-      status === s.status ||
-      (status !== "exception" && rank[status] < rank[milestone])
-    )
-      disposition = "no_progress";
+    const lastMilestoneRow = db
+      .prepare(
+        "SELECT substatus, status FROM tracking_events WHERE shipment_id=? AND applied=1 AND status<>'exception' ORDER BY occurred_at DESC,id DESC LIMIT 1",
+      )
+      .get(id) as { substatus?: string; status?: string } | undefined;
+    const milestoneSub =
+      s.status === "exception"
+        ? String(lastMilestoneRow?.substatus || lastMilestoneRow?.status || "info_received")
+        : String(s.substatus || s.status);
+    const disposition = evaluateTrackingTransition({
+      currentStatus: s.status,
+      currentSubstatus: String(s.substatus || s.status),
+      lastAppliedMilestoneSubstatus: milestoneSub,
+      lastEventAt: s.last_event_at,
+      occurredAt: occurred,
+      nextPrimary: status,
+      nextSubstatus: effectiveSubstatus,
+    });
     const applied = disposition === "applied";
     db.prepare(
-      "INSERT INTO tracking_events(shipment_id,event_key,status,location,note,occurred_at,received_at,applied,disposition,raw) VALUES (?,?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO tracking_events(shipment_id,event_key,status,substatus,source_status,location,reason,note,source_type,occurred_at,received_at,applied,disposition,raw) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     ).run(
       id,
       eventKey,
       status,
+      effectiveSubstatus,
+      sourceStatus,
       location,
+      reason,
       note,
+      sourceType,
       occurred,
       now,
       applied ? 1 : 0,
@@ -843,11 +919,19 @@ export function replayTracking(
     );
     if (applied)
       db.prepare(
-        "UPDATE shipments SET status=?,last_event_at=?,revision=revision+1,qa_status=CASE WHEN direction='reverse' AND ?='delivered' THEN 'pending' ELSE qa_status END WHERE id=?",
-      ).run(status, occurred, status, id);
+        "UPDATE shipments SET status=?,substatus=?,last_event_at=?,revision=revision+1,qa_status=CASE WHEN direction='reverse' AND ?='delivered' THEN 'pending' ELSE qa_status END WHERE id=?",
+      ).run(status, effectiveSubstatus, occurred, status, id);
     if (applied || (disposition === "no_progress" && status === s.status))
       db.prepare("UPDATE shipments SET last_scan_at=MAX(last_scan_at,?) WHERE id=?").run(occurred, id);
-    audit(db, user, id, "tracking_replayed", eventKey + ": " + disposition);
+    audit(db, user, id, "tracking_replayed", `${eventKey} (${effectiveSubstatus}): ${disposition}`);
+    const exceptionKind =
+      effectiveSubstatus === "pickup_exception" || effectiveSubstatus === "pickup_cancelled"
+        ? "npr"
+        : effectiveSubstatus === "delivery_exception" || effectiveSubstatus === "lost_or_damaged"
+          ? "ndr"
+          : s.status === "info_received"
+            ? "npr"
+            : "ndr";
     if (
       applied &&
       status === "exception" &&
@@ -863,8 +947,8 @@ export function replayTracking(
       ).run(
         caseId,
         id,
-        s.status === "info_received" ? "npr" : "ndr",
-        note || "Simulated tracking exception",
+        exceptionKind,
+        reason || note || "Simulated tracking exception",
         now,
       );
       db.prepare(
@@ -879,6 +963,7 @@ export function replayTracking(
     return {
       applied,
       disposition,
+      substatus: effectiveSubstatus,
       message: applied
         ? "Tracking updated."
         : "Event retained without changing current status: " + disposition,
@@ -1066,7 +1151,7 @@ export function shipmentDetail(db: DatabaseSync, user: User, id: string) {
   const shipment = getShipment(db, user, id);
   const events = db
     .prepare(
-      "SELECT id,event_key,status,location,note,occurred_at,received_at,applied,disposition FROM tracking_events WHERE shipment_id=? ORDER BY occurred_at DESC,id DESC",
+      "SELECT id,event_key,status,substatus,source_status,location,reason,note,source_type,occurred_at,received_at,applied,disposition FROM tracking_events WHERE shipment_id=? ORDER BY occurred_at DESC,id DESC",
     )
     .all(id)
     .map((r) => ({ ...r }));
@@ -1089,7 +1174,42 @@ export function shipmentDetail(db: DatabaseSync, user: User, id: string) {
     )
     .all(shipment.order_id)
     .map((r) => String(r.tag));
-  return { shipment, events, proofs, history, notes, tags };
+  const activeManifest = db
+    .prepare(
+      `SELECT m.id, m.manifest_no, m.status, m.pickup_date, m.revision
+       FROM manifest_shipments ms JOIN manifests m ON m.id=ms.manifest_id
+       WHERE ms.shipment_id=? AND ms.active=1 LIMIT 1`,
+    )
+    .get(id) as
+    | { id: string; manifest_no: string; status: string; pickup_date: string; revision: number }
+    | undefined;
+  const activePickup = db
+    .prepare(
+      `SELECT p.id, p.pickup_ref, p.status, p.pickup_date, p.window_start, p.window_end
+       FROM pickup_requests p
+       WHERE EXISTS(SELECT 1 FROM json_each(p.shipment_ids_json) WHERE value=?)
+       ORDER BY p.created_at DESC LIMIT 1`,
+    )
+    .get(id) as
+    | {
+        id: string;
+        pickup_ref: string;
+        status: string;
+        pickup_date: string;
+        window_start: string;
+        window_end: string;
+      }
+    | undefined;
+  return {
+    shipment,
+    events,
+    proofs,
+    history,
+    notes,
+    tags,
+    activeManifest: activeManifest || null,
+    activePickup: activePickup || null,
+  };
 }
 export function expiredUnusedQuotesReport(
   db: DatabaseSync,
@@ -1217,7 +1337,28 @@ END`;
 
 const SHIPMENT_ATTEMPTS_SQL = `MAX((SELECT count(*) FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 AND te.status='out_for_delivery'), CASE WHEN EXISTS(SELECT 1 FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 AND te.status IN ('delivered','exception')) THEN 1 ELSE 0 END)`;
 
-const SHIPMENT_SUBSTATUS_SQL = `COALESCE((SELECT te.note FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 ORDER BY te.occurred_at DESC, te.id DESC LIMIT 1), '')`;
+const SHIPMENT_SUBSTATUS_SQL = `COALESCE(NULLIF(s.substatus,''), (SELECT COALESCE(NULLIF(te.substatus,''), te.note) FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 ORDER BY te.occurred_at DESC, te.id DESC LIMIT 1), '')`;
+
+const SHIPMENT_LAST_NOTE_SQL = `COALESCE((SELECT te.note FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 ORDER BY te.occurred_at DESC, te.id DESC LIMIT 1), '')`;
+
+const SHIPMENT_MANIFEST_STATUS_SQL = `COALESCE(
+  (SELECT m.status FROM manifest_shipments ms JOIN manifests m ON m.id=ms.manifest_id WHERE ms.shipment_id=s.id AND ms.active=1 LIMIT 1),
+  (SELECT CASE WHEN EXISTS(SELECT 1 FROM manifest_shipments ms2 JOIN manifests m2 ON m2.id=ms2.manifest_id WHERE ms2.shipment_id=s.id AND m2.status='voided') THEN 'voided' ELSE 'unmanifested' END)
+)`;
+
+const SHIPMENT_LABEL_STATUS_SQL = `CASE
+  WHEN s.mode<>'simulator' OR COALESCE(s.awb,'')='' THEN 'unavailable'
+  WHEN (SELECT count(*) FROM shipment_documents d WHERE d.shipment_id=s.id AND d.doc_type='label') > 1 THEN 'reprinted'
+  WHEN EXISTS(SELECT 1 FROM shipment_documents d WHERE d.shipment_id=s.id AND d.doc_type='label') THEN 'generated'
+  ELSE 'not_generated'
+END`;
+
+const SHIPMENT_PICKUP_STATUS_SQL = `COALESCE(
+  (SELECT p.status FROM pickup_requests p WHERE EXISTS(SELECT 1 FROM json_each(p.shipment_ids_json) WHERE value=s.id) ORDER BY p.created_at DESC LIMIT 1),
+  'none'
+)`;
+
+const SHIPMENT_EFF_WH_SQL = `COALESCE(NULLIF(s.effective_warehouse_id,''), o.warehouse_id)`;
 
 export function listShipments(
   db: DatabaseSync,
@@ -1236,6 +1377,31 @@ export function listShipments(
   if (user.customer_id) {
     baseWhere.push("o.customer_id=?");
     baseValues.push(user.customer_id);
+  } else {
+    const customerFilter = (params.get("customer") || "").trim();
+    if (customerFilter) {
+      baseWhere.push("o.customer_id=?");
+      baseValues.push(customerFilter);
+    }
+  }
+  const warehouseFilter = (params.get("warehouse") || "").trim();
+  if (warehouseFilter) {
+    baseWhere.push(`(${SHIPMENT_EFF_WH_SQL})=?`);
+    baseValues.push(warehouseFilter);
+  }
+  const serviceFilter = (params.get("service") || "").trim();
+  if (serviceFilter) {
+    baseWhere.push("s.service LIKE ? ESCAPE '\\'");
+    baseValues.push(
+      "%" + serviceFilter.slice(0, 80).replace(/[\\%_]/g, (c) => "\\" + c) + "%",
+    );
+  }
+  const tripFilter = (params.get("trip") || "").trim();
+  if (tripFilter) {
+    baseWhere.push(
+      "EXISTS(SELECT 1 FROM trip_orders to2 JOIN trips tr ON tr.id=to2.trip_id WHERE to2.order_id=o.id AND (tr.id=? OR lower(tr.code)=lower(?)))",
+    );
+    baseValues.push(tripFilter, tripFilter);
   }
   for (const [key, column] of [
     ["carrier", "s.carrier"],
@@ -1247,6 +1413,11 @@ export function listShipments(
     if (val) {
       if (key === "payment" && !["prepaid", "cod"].includes(val))
         throw new InputError("Invalid payment mode filter.");
+      if (key === "mode" && val === "external") {
+        // Handled separately via external shipments list below; simulator/fixture table returns 0.
+        baseWhere.push("1=0");
+        continue;
+      }
       baseWhere.push(`${column}=?`);
       baseValues.push(val);
     }
@@ -1271,8 +1442,11 @@ export function listShipments(
   }
   const substatus = (params.get("substatus") || "").trim().slice(0, 100);
   if (substatus) {
-    baseWhere.push(`(${SHIPMENT_SUBSTATUS_SQL}) LIKE ? ESCAPE '\\'`);
-    baseValues.push("%" + substatus.replace(/[\\%_]/g, (c) => "\\" + c) + "%");
+    const esc = "%" + substatus.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
+    baseWhere.push(
+      `((${SHIPMENT_SUBSTATUS_SQL}) LIKE ? ESCAPE '\\' OR (${SHIPMENT_LAST_NOTE_SQL}) LIKE ? ESCAPE '\\')`,
+    );
+    baseValues.push(esc, esc);
   }
   const tag = (params.get("tag") || "").trim().slice(0, 32);
   if (tag) {
@@ -1293,8 +1467,9 @@ export function listShipments(
   if (labelStatus) {
     if (labelStatus === "available") {
       baseWhere.push("s.mode='simulator' AND COALESCE(s.awb,'')<>''");
-    } else if (labelStatus === "unavailable") {
-      baseWhere.push("(s.mode<>'simulator' OR COALESCE(s.awb,'')='')");
+    } else if (["not_generated", "generated", "reprinted", "unavailable"].includes(labelStatus)) {
+      baseWhere.push(`(${SHIPMENT_LABEL_STATUS_SQL})=?`);
+      baseValues.push(labelStatus);
     } else {
       throw new InputError("Invalid label status filter.");
     }
@@ -1302,10 +1477,33 @@ export function listShipments(
   const manifestStatus = (params.get("manifest_status") || "").trim();
   if (manifestStatus) {
     if (manifestStatus === "manifested") {
-      // Phase 3 introduces handover manifests; never fabricate manifest records.
-      baseWhere.push("1=0");
-    } else if (manifestStatus !== "unmanifested") {
+      baseWhere.push(`(${SHIPMENT_MANIFEST_STATUS_SQL}) IN ('draft','finalized')`);
+    } else if (["unmanifested", "draft", "finalized", "voided"].includes(manifestStatus)) {
+      baseWhere.push(`(${SHIPMENT_MANIFEST_STATUS_SQL})=?`);
+      baseValues.push(manifestStatus);
+    } else {
       throw new InputError("Invalid manifest status filter.");
+    }
+  }
+  const pickupStatus = (params.get("pickup_status") || "").trim();
+  if (pickupStatus) {
+    if (
+      [
+        "none",
+        "draft",
+        "requested",
+        "simulated_accepted",
+        "simulated_rejected",
+        "rescheduled",
+        "cancelled",
+        "missed",
+        "collected",
+      ].includes(pickupStatus)
+    ) {
+      baseWhere.push(`(${SHIPMENT_PICKUP_STATUS_SQL})=?`);
+      baseValues.push(pickupStatus);
+    } else {
+      throw new InputError("Invalid pickup status filter.");
     }
   }
 
@@ -1479,11 +1677,19 @@ export function listShipments(
   );
   const rows = db
     .prepare(
-      `SELECT s.id,s.order_id,s.awb,s.status,s.carrier,s.service,s.mode,s.direction,s.created_date,s.price_paise,s.qa_status,s.expected_delivery_at,
-              o.reference,o.parcel_reference,o.customer,o.payment_mode,
+      `SELECT s.id,s.order_id,s.awb,s.status,s.carrier,s.service,s.mode,s.direction,s.created_date,s.price_paise,s.qa_status,s.expected_delivery_at,s.revision,
+              o.reference,o.parcel_reference,o.customer,o.customer_id,o.payment_mode,
+              (${SHIPMENT_EFF_WH_SQL}) AS effective_warehouse_id,
+              (SELECT w.name FROM warehouses w WHERE w.id=(${SHIPMENT_EFF_WH_SQL})) AS effective_warehouse_name,
               (${SHIPMENT_ORDER_SOURCE_SQL}) AS order_source,
               (${SHIPMENT_ATTEMPTS_SQL}) AS attempts,
-              (${SHIPMENT_SUBSTATUS_SQL}) AS substatus
+              (${SHIPMENT_SUBSTATUS_SQL}) AS substatus,
+              (${SHIPMENT_LABEL_STATUS_SQL}) AS label_status,
+              (${SHIPMENT_MANIFEST_STATUS_SQL}) AS manifest_status,
+              (SELECT m.id FROM manifest_shipments ms JOIN manifests m ON m.id=ms.manifest_id WHERE ms.shipment_id=s.id AND ms.active=1 LIMIT 1) AS manifest_id,
+              (SELECT m.manifest_no FROM manifest_shipments ms JOIN manifests m ON m.id=ms.manifest_id WHERE ms.shipment_id=s.id AND ms.active=1 LIMIT 1) AS manifest_no,
+              (${SHIPMENT_PICKUP_STATUS_SQL}) AS pickup_status,
+              (SELECT p.pickup_ref FROM pickup_requests p WHERE EXISTS(SELECT 1 FROM json_each(p.shipment_ids_json) WHERE value=s.id) ORDER BY p.created_at DESC LIMIT 1) AS pickup_ref
        FROM shipments s JOIN orders o ON o.id=s.order_id
        WHERE ${clause}
        ORDER BY s.created_date DESC,s.created_at DESC,s.id DESC
@@ -1503,16 +1709,23 @@ export function listShipments(
       price_paise: Number(r.price_paise),
       qa_status: String(r.qa_status),
       expected_delivery_at: Number(r.expected_delivery_at || 0),
+      revision: Number(r.revision || 1),
       reference: String(r.reference),
       parcel_reference: String(r.parcel_reference || ""),
       customer: String(r.customer),
+      customer_id: r.customer_id ? String(r.customer_id) : null,
+      effective_warehouse_id: r.effective_warehouse_id ? String(r.effective_warehouse_id) : "",
+      effective_warehouse_name: r.effective_warehouse_name ? String(r.effective_warehouse_name) : "",
       payment_mode: String(r.payment_mode),
       order_source: String(r.order_source || "manual"),
       attempts: Number(r.attempts || 0),
       substatus: String(r.substatus || ""),
-      label_status:
-        r.mode === "simulator" && r.awb ? "available" : "unavailable",
-      manifest_status: "unmanifested",
+      label_status: String(r.label_status || "unavailable"),
+      manifest_status: String(r.manifest_status || "unmanifested"),
+      manifest_id: r.manifest_id ? String(r.manifest_id) : null,
+      manifest_no: r.manifest_no ? String(r.manifest_no) : null,
+      pickup_status: String(r.pickup_status || "none"),
+      pickup_ref: r.pickup_ref ? String(r.pickup_ref) : null,
       tags: tagStmt.all(String(r.order_id)).map((t) => String(t.tag)),
     }));
   return { rows, total, page, pages, tabCounts, awbSummary };

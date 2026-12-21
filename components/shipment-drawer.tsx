@@ -14,16 +14,21 @@ import {
   X,
 } from "lucide-react";
 import type { Shipment } from "@/lib/shipping";
-import { formatINR, simulationNotice } from "@/lib/shipping-format";
+import { formatINR, simulationNotice, trackingSubstatusLabel } from "@/lib/shipping-format";
 import { Badge } from "./ui";
 import { operation } from "./operations-forms";
+import { TrackingProgress } from "./tracking-progress";
 
 type DrawerEvent = {
   id: number;
   event_key: string;
   status: string;
+  substatus?: string;
+  source_status?: string;
   location: string;
+  reason?: string;
   note: string;
+  source_type?: string;
   occurred_at: number;
   received_at: number;
   applied: number;
@@ -52,6 +57,27 @@ type DrawerPayload = {
     follow_up_date: string;
   }[];
   existingReturn: { id: string; awb: string | null; status: string } | null;
+  activeManifest?: {
+    id: string;
+    manifest_no: string;
+    status: string;
+    pickup_date: string;
+  } | null;
+  activePickup?: {
+    id: string;
+    pickup_ref: string;
+    status: string;
+    pickup_date: string;
+  } | null;
+  effectiveInvoices?: {
+    invoice_number: string;
+    invoice_date: string;
+    amount: string;
+    currency: string;
+    ewaybill_no?: string;
+    amended: boolean;
+    amendment_version: number;
+  }[];
 };
 
 const MILESTONES = [
@@ -73,6 +99,7 @@ export function ShipmentDrawer({
   index,
   total,
   editable,
+  initialTab = "details",
   onClose,
   onPrev,
   onNext,
@@ -81,11 +108,15 @@ export function ShipmentDrawer({
   index: number;
   total: number;
   editable: boolean;
+  initialTab?: "details" | "tracking" | "notes";
   onClose: () => void;
   onPrev: (() => void) | null;
   onNext: (() => void) | null;
 }) {
-  const [tab, setTab] = useState<"details" | "tracking" | "notes">("details");
+  const [tab, setTab] = useState<"details" | "tracking" | "notes">(initialTab);
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
   const [data, setData] = useState<DrawerPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -570,24 +601,21 @@ export function ShipmentDrawer({
               aria-labelledby="drawer-tab-tracking"
               className="drawer-section-stack"
             >
-              <ol className="milestone-bar" aria-label="Shipment progress">
-                {MILESTONES.map((step, i) => {
-                  const done = rank >= i;
-                  const current = s.status === step.key;
-                  return (
-                    <li
-                      key={step.key}
-                      className={`milestone-step ${done ? "is-done" : ""} ${current ? "is-current" : ""}`}
-                    >
-                      <span className="milestone-dot" aria-hidden="true" />
-                      <span>{step.label}</span>
-                    </li>
-                  );
-                })}
-              </ol>
-              {["exception", "rto", "cancelled"].includes(s.status) && (
-                <p className="notice">
-                  Current status is <strong>{s.status.replaceAll("_", " ")}</strong>.
+              <TrackingProgress
+                status={s.status}
+                substatus={s.substatus}
+                direction={s.direction}
+                events={data.events}
+              />
+              {data.activeManifest && (
+                <p className="field-help">
+                  Manifest:{" "}
+                  <Link className="text-link" href={`/warehouse/manifests/${data.activeManifest.id}`}>
+                    {data.activeManifest.manifest_no} ({data.activeManifest.status})
+                  </Link>
+                  {data.activePickup && (
+                    <> · Pickup {data.activePickup.pickup_ref} ({data.activePickup.status.replaceAll("_", " ")})</>
+                  )}
                 </p>
               )}
 

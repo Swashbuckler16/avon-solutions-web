@@ -66,6 +66,8 @@ const navigation: NavEntry[] = [
       { href: "/orders", label: "Orders" },
       { href: "/dispatch", label: "Dispatch planning" },
       { href: "/shipments", label: "Shipments" },
+      { href: "/warehouse", label: "Warehouse handover" },
+      { href: "/tracking", label: "Tracking operations" },
       { href: "/pod", label: "Delivery proofs" },
     ],
   },
@@ -688,8 +690,8 @@ export function Shell({
                       >
                         <Truck size={15} aria-hidden="true" />
                         <span>
-                          <strong>Create shipment</strong>
-                          <small>Compare local simulator rates & book</small>
+                          <strong>Create / batch shipments</strong>
+                          <small>Multi-shipment composer &amp; simulated booking</small>
                         </span>
                       </Link>
                       <Link
@@ -700,20 +702,44 @@ export function Shell({
                       >
                         <ListChecks size={15} aria-hidden="true" />
                         <span>
-                          <strong>Bulk search & trips</strong>
+                          <strong>Bulk search &amp; trips</strong>
                           <small>Paste Order IDs or manage customer trips</small>
                         </span>
                       </Link>
                       <Link
-                        href="/dispatch#tracking"
+                        href="/warehouse"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <Building2 size={15} aria-hidden="true" />
+                        <span>
+                          <strong>Warehouse handover</strong>
+                          <small>Pick lists, manifests &amp; simulated pickups</small>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/tracking?tab=upload"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <Upload size={15} aria-hidden="true" />
+                        <span>
+                          <strong>Upload external AWB</strong>
+                          <small>Single or bulk external tracking enrollment</small>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/tracking?tab=update"
                         role="menuitem"
                         className="quick-action-item"
                         onClick={() => setQuickOpen(false)}
                       >
                         <Package size={15} aria-hidden="true" />
                         <span>
-                          <strong>Update local tracking</strong>
-                          <small>Replay scan CSV · external AWB enroll in Phase 3</small>
+                          <strong>Update tracking</strong>
+                          <small>Record manual or bulk scan milestones</small>
                         </span>
                       </Link>
                       <Link
@@ -726,6 +752,18 @@ export function Shell({
                         <span>
                           <strong>Open NDR queue</strong>
                           <small>Review delivery failure cases</small>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/exceptions?queue=npr"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <ShieldAlert size={15} aria-hidden="true" />
+                        <span>
+                          <strong>Open NPR queue</strong>
+                          <small>Review missed pickup exception cases</small>
                         </span>
                       </Link>
                     </>
@@ -753,6 +791,30 @@ export function Shell({
                         <span>
                           <strong>Shipments worklist</strong>
                           <small>Inspect AWBs and tracking timelines</small>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/warehouse?tab=manifests"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <Building2 size={15} aria-hidden="true" />
+                        <span>
+                          <strong>Warehouse handover (read-only)</strong>
+                          <small>View manifests &amp; pickup schedules</small>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/tracking"
+                        role="menuitem"
+                        className="quick-action-item"
+                        onClick={() => setQuickOpen(false)}
+                      >
+                        <Package size={15} aria-hidden="true" />
+                        <span>
+                          <strong>External tracking (read-only)</strong>
+                          <small>Inspect enrolled external AWBs</small>
                         </span>
                       </Link>
                       <Link
