@@ -187,6 +187,8 @@ export function quoteShipment(
       original
         ? {
             ...original.order,
+            payment_mode: "prepaid",
+            cod_amount: undefined,
             warehouse_id: v.return_warehouse_id || original.order.warehouse_id,
           }
         : {
@@ -583,7 +585,7 @@ export function generateWaybill(
     if (prior.order_id !== orderId || prior.outcome !== "retryable")
       throw new InputError("Request key was already used for a different booking.", 409);
     const quote = loadQuote(db, prior.quote_id);
-    const pickup = db.prepare("SELECT active, revision FROM warehouses WHERE id=?").get(order.warehouse_id);
+    const pickup = db.prepare("SELECT active, revision FROM warehouses WHERE id=?").get(quote.snapshot.order.warehouse_id);
     if (quote.expires_at <= now || order.revision !== quote.order_revision ||
         !pickup?.active || pickup.revision !== quote.warehouse_revision)
       throw new InputError(
@@ -660,6 +662,9 @@ export function cancelShipment(db: DatabaseSync, user: User, input: unknown) {
         409,
       );
     }
+    if (db.prepare(`SELECT 1 FROM pickup_requests p, json_each(p.shipment_ids_json) j
+        WHERE j.value=? AND p.status IN ('draft','requested','simulated_accepted','rescheduled') LIMIT 1`).get(id))
+      throw new InputError("Cancel the active pickup request before cancelling this shipment.", 409);
     const now = Date.now();
     if (activeManifest && activeManifest.status === "draft") {
       db.prepare(
@@ -1335,7 +1340,7 @@ const SHIPMENT_ORDER_SOURCE_SQL = `CASE
   ELSE 'manual'
 END`;
 
-const SHIPMENT_ATTEMPTS_SQL = `MAX((SELECT count(*) FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 AND te.status='out_for_delivery'), CASE WHEN EXISTS(SELECT 1 FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 AND te.status IN ('delivered','exception')) THEN 1 ELSE 0 END)`;
+const SHIPMENT_ATTEMPTS_SQL = `MAX((SELECT count(*) FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 AND te.status='out_for_delivery'), CASE WHEN EXISTS(SELECT 1 FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 AND (te.status='delivered' OR te.substatus='delivery_exception')) THEN 1 ELSE 0 END)`;
 
 const SHIPMENT_SUBSTATUS_SQL = `COALESCE(NULLIF(s.substatus,''), (SELECT COALESCE(NULLIF(te.substatus,''), te.note) FROM tracking_events te WHERE te.shipment_id=s.id AND te.applied=1 ORDER BY te.occurred_at DESC, te.id DESC LIMIT 1), '')`;
 

@@ -149,6 +149,12 @@ function shipmentTotals(s: Shipment) {
   };
 }
 
+function requireAwaitingPickup(s: Shipment) {
+  if (s.status === "info_received" ||
+      (s.status === "exception" && ["pickup_cancelled", "pickup_exception"].includes(s.substatus || ""))) return;
+  throw new InputError("This operation is available only before pickup.", 409);
+}
+
 function validateManifestCandidate(
   db: DatabaseSync,
   s: Shipment,
@@ -171,6 +177,7 @@ function validateManifestCandidate(
   if (["delivered", "rto"].includes(s.status)) {
     throw new InputError(`Completed shipment ${s.awb} (${s.status}) cannot be manifested.`, 400);
   }
+  requireAwaitingPickup(s);
   if (s.direction !== expected.direction) {
     throw new InputError(`Shipment ${s.awb} direction does not match manifest direction.`, 400);
   }
@@ -983,6 +990,7 @@ export function createPickupRequest(
       warehouseId = m.warehouse_id;
       carrier = m.carrier;
       shipmentIds = m.members.filter((x) => x.active === 1).map((x) => x.shipment_id);
+      for (const sid of shipmentIds) requireAwaitingPickup(getShipment(db, user, sid));
       parcelCount = m.parcel_count;
       totalWeightKg = m.total_weight_kg;
     } else {
@@ -1222,6 +1230,10 @@ export function transitionPickupRequest(
           );
         }
       }
+    }
+
+    if (["requested", "rescheduled", "missed"].includes(nextStatus)) {
+      for (const sid of p.shipment_ids) requireAwaitingPickup(getShipment(db, user, sid));
     }
 
     const recordPickupMilestone = (

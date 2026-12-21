@@ -1192,3 +1192,40 @@ test("CodeRabbit Phase 3 regression suite: milestone safety, draft manifest tota
     db.close();
   }
 });
+
+test("COD collections are forward-only, including returns to another warehouse", async () => {
+  const { db, admin, shopA, whA1, whA2 } = await setupEnv();
+  try {
+    const id = saveOrder(db, admin, makeOrder(shopA, whA1, {payment_mode:"cod", cod_amount:"812.25"}));
+    const shipment = quickBook(db, admin, id);
+    replayTracking(db,admin,{id:shipment.id,status:"delivered",event_key:"cod-delivery",occurred_at:new Date(shipment.created_at+1000).toISOString()});
+    const quote = quoteShipment(db,admin,{order_id:id,parent_id:shipment.id,return_warehouse_id:whA2});
+    const reverse = bookShipment(db,admin,{quote_id:quote.quotes[0].id,request_key:"reverse-cod-test"});
+    const snap = getShipment(db,admin,reverse.id!).snapshot;
+    assert.equal(snap.order.payment_mode,"prepaid");
+    assert.equal(snap.order.cod_amount,undefined);
+    assert.equal(snap.order.warehouse_id,whA2);
+    assert.equal(getShipment(db,admin,shipment.id).snapshot.order.cod_amount,"812.25");
+  } finally { db.close(); }
+});
+
+test("a collected parcel cannot be scheduled for pickup again", async () => {
+  const {db,admin,shopA,whA1} = await setupEnv();
+  try {
+    const shipment = quickBook(db,admin,saveOrder(db,admin,makeOrder(shopA,whA1)));
+    replayTracking(db,admin,{id:shipment.id,status:"picked_up",event_key:"pickup-test",occurred_at:new Date(shipment.created_at+1000).toISOString()});
+    assert.throws(()=>createPickupRequest(db,admin,{shipment_ids:[shipment.id],request_key:"late-pickup-123",pickup_date:businessDate(),window_start:"12:00",window_end:"15:00"}),/before pickup/i);
+  } finally { db.close(); }
+});
+
+test("pickup failure counts no delivery attempts and active pickup blocks cancellation", async () => {
+  const {db,admin,shopA,whA1} = await setupEnv();
+  try {
+    const shipment = quickBook(db,admin,saveOrder(db,admin,makeOrder(shopA,whA1)));
+    createPickupRequest(db,admin,{shipment_ids:[shipment.id],request_key:"guard-pickup-123",pickup_date:businessDate(),window_start:"12:00",window_end:"15:00"});
+    assert.throws(()=>cancelShipment(db,admin,{id:shipment.id,revision:shipment.revision,note:"cancel"}),/active pickup/);
+    replayTracking(db,admin,{id:shipment.id,status:"pickup_exception",event_key:"missed-test",occurred_at:new Date(shipment.created_at+1000).toISOString()});
+    const list=listShipments(db,admin,new URLSearchParams({q:shipment.awb!}),"forward");
+    assert.equal(list.rows[0].attempts,0);
+  } finally { db.close(); }
+});
