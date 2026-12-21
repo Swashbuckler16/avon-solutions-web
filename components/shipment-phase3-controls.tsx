@@ -182,7 +182,7 @@ export function EwaybillAmendmentPanel({
         submissions.
       </p>
 
-      <div className="table-scroll">
+      <div className="table-scroll" role="region" aria-label="Shipment invoices" tabIndex={0}>
         <table>
           <thead>
             <tr>

@@ -871,7 +871,9 @@ export function evaluateAllocation(
         wh_winner: whStage.winner,
         pkg_winner: pkgStage.winner,
         car_winner: carStage.winner,
-        proposedCarrier: deterministicCarrier,
+        proposedCarrier,
+        service: recommendedQuote?.service,
+        price: recommendedQuote?.price_paise,
         proposedPackages,
       }),
     )
@@ -914,11 +916,11 @@ export function applyAllocationPreview(
   return transaction(db, () => {
     const fresh = evaluateAllocation(db, user, orderId, {
       manualCarrier: manualCarrier || undefined,
-      includeQuotes: false,
+      includeQuotes: v.include_quotes !== false,
     });
     if (fresh.preview_token !== expectedToken) {
       throw new InputError(
-        "Order, pickup location, package profile, or allocation rules changed since preview. Preview again before applying.",
+        "Order, pickup location, package profile, rates, or allocation rules changed since preview. Preview again before applying.",
         409,
       );
     }

@@ -63,6 +63,8 @@ function batchContractStorageKey(userId: string, scopeCustomer: string) {
   return `avon_phase2_batch_contract:${userId}:${scopeCustomer}`;
 }
 
+const defaultHiddenColumns: string[] = [];
+
 export function OrderList({
   rows,
   editable,
@@ -72,7 +74,7 @@ export function OrderList({
   page = 1,
   pages = 1,
   total,
-  initialHiddenColumns = [],
+  initialHiddenColumns = defaultHiddenColumns,
   trips = [],
   customers = [],
   activeCustomerId = null,

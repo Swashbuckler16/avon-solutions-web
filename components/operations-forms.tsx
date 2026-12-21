@@ -704,7 +704,7 @@ export function OrderEditor({
       const cur = (inv.currency || "INR").toUpperCase();
       const vPaise = inv.amount
         ? Math.round(Number(inv.amount) * 100)
-        : invoicesList.length === 1
+        : invoicesList.length === 1 && cur === "INR"
           ? totalPaise
           : 0;
       acc[cur] = (acc[cur] || 0) + (Number.isFinite(vPaise) ? vPaise : 0);
@@ -815,6 +815,8 @@ export function OrderEditor({
         setBusy(true);
         setError("");
         try {
+          if (invoicesList.some((inv) => !inv.amount.trim() && (invoicesList.length > 1 || inv.currency !== "INR")))
+            throw new Error("Enter each invoice value in its stated currency.");
           const normalizedInvoices = invoicesList.map((inv) => ({
             ...inv,
             amount:
@@ -1408,7 +1410,7 @@ export function OrderEditor({
                   type="number"
                   min={0}
                   step="0.01"
-                  required={invoicesList.length > 1}
+                  required={invoicesList.length > 1 || inv.currency !== "INR"}
                   onChange={(v) =>
                     set(
                       "invoices",
@@ -1428,7 +1430,7 @@ export function OrderEditor({
                       set(
                         "invoices",
                         invoicesList.map((row, i) =>
-                          i === idx ? { ...row, currency: e.target.value } : row,
+                          i === idx ? { ...row, currency: e.target.value, amount: "", amount_paise: undefined } : row,
                         ),
                       )
                     }

@@ -298,10 +298,10 @@ function parseMappedRow(
 
   const paymentMode = normalizePayment(get("payment_mode"));
   const codAmountRaw = get("cod_amount");
-  const codAmount =
-    paymentMode === "cod" && codAmountRaw && moneyTotal(codAmountRaw, "COD amount") > 0
-      ? (moneyTotal(codAmountRaw) / 100).toFixed(2)
-      : undefined;
+  const codPaise = codAmountRaw ? moneyTotal(codAmountRaw, "COD amount") : 0;
+  if (paymentMode === "cod" && codAmountRaw && !codPaise)
+    throw new InputError("COD amount must be positive or left blank.");
+  const codAmount = codPaise ? (codPaise / 100).toFixed(2) : undefined;
 
   // Optional saved RTO address lookup by label
   let rtoAddressId: string | undefined;
@@ -512,6 +512,8 @@ function combine(rows: Parsed[]) {
         "When an order combines multiple invoices, every distinct invoice must include an explicit Invoice Value.",
       );
   } else if (invoices.length === 1 && !invoices[0].amount) {
+    if (invoices[0].currency !== (first.data.shipping?.currency || "INR"))
+      throw new InputError("Enter an explicit invoice value for foreign currency.");
     invoices[0].amount = (totalPaise / 100).toFixed(2);
     invoices[0].amount_paise = totalPaise;
   }

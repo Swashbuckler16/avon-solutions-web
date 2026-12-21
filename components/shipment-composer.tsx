@@ -16,7 +16,7 @@ import type { AllocationPreview } from "@/lib/allocation";
 import type { PackageProfile, SavedAddress } from "@/lib/catalogs";
 import type { Customer, Warehouse } from "@/lib/orders";
 import type { TripSummary } from "@/lib/trips";
-import { businessDate, carriers, customerLabel } from "@/lib/order-format";
+import { businessDate, carriers, customerLabel, packageWeights } from "@/lib/order-format";
 import {
   formatINR,
   simulationNotice,
@@ -577,6 +577,7 @@ export function ShipmentComposer({
     }
   }
 
+  const lastQuoteMode = useRef<"rules" | "custom">("rules");
   const quoteSeq = useRef(0);
 
   async function runQuoteBatch(quoteMode: "rules" | "custom") {
@@ -601,6 +602,7 @@ export function ShipmentComposer({
         mode: "simulator",
       });
       if (seq !== quoteSeq.current) return;
+      lastQuoteMode.current = quoteMode;
       const nextMap: Record<string, QuoteRow> = {};
       for (const r of res.rows) nextMap[r.order_id] = r;
       setQuoteRows(nextMap);
@@ -612,7 +614,7 @@ export function ShipmentComposer({
       if (seq !== quoteSeq.current) return;
       setError((err as Error).message);
     } finally {
-      if (seq === quoteSeq.current) setBusy(false);
+      setBusy(false);
     }
   }
 
@@ -738,30 +740,16 @@ export function ShipmentComposer({
   }
 
   async function requoteOne(orderId: string) {
+    const quoteMode = lastQuoteMode.current;
     setBusy(true);
     setError("");
     try {
-      const res = await operation<{
-        order_id: string;
-        request_key: string;
-        quotes: QuoteRow["quotes"];
-        message: string;
-      }>("composer_requote", { order_id: orderId, mode: "simulator" });
-      const firstAvail = res.quotes.find((q) => q.available && q.id);
-      setQuoteRows((prev) => ({
-        ...prev,
-        [orderId]: {
-          order_id: orderId,
-          reference: cards.find((c) => c.order_id === orderId)?.reference || orderId,
-          eligibility: "ready",
-          status: firstAvail ? "quoted" : "error",
-          message: res.message,
-          request_key: res.request_key,
-          allocation: prev[orderId]?.allocation || null,
-          selected_quote_id: firstAvail?.id || null,
-          quotes: res.quotes,
-        },
-      }));
+      const res = await operation<QuoteRow>("composer_requote", {
+        order_id: orderId, mode: "simulator", quote_mode: quoteMode,
+        strategy: quoteMode === "custom" ? customStrategy : undefined,
+        manual_carrier: quoteMode === "custom" ? customCarrier : undefined,
+      });
+      setQuoteRows((prev) => ({ ...prev, [orderId]: res }));
       setBookResults((prev) => {
         const next = { ...prev };
         delete next[orderId];
@@ -836,8 +824,9 @@ export function ShipmentComposer({
         continue;
       }
       eligible_count++;
-      package_count += card.package_count;
-      total_actual_kg += card.actual_kg;
+      const parcels = qRow.allocation?.proposed.packages;
+      package_count += parcels?.length ?? card.package_count;
+      total_actual_kg += parcels ? packageWeights(parcels).actualKg : card.actual_kg;
       total_chargeable_kg += chosen.chargeable_kg;
       estimated_paise += chosen.price_paise;
       carrierSet.add(chosen.carrier);

@@ -280,7 +280,7 @@ export function TrackingWorkbench({
       if (seq !== enrollSeqRef.current) return;
       setError((err as Error).message);
     } finally {
-      if (seq === enrollSeqRef.current) setBusy(false);
+      setBusy(false);
     }
   }
 
@@ -312,6 +312,7 @@ export function TrackingWorkbench({
       });
       setStatusMsg(res.message);
       setScanEventKey(`scan_${Date.now().toString(36)}`);
+      setScanTime(new Date().toISOString());
       setScanNote("");
       router.refresh();
     } catch (err) {
@@ -390,7 +391,7 @@ export function TrackingWorkbench({
       if (seq !== trackSeqRef.current) return;
       setError((err as Error).message);
     } finally {
-      if (seq === trackSeqRef.current) setBusy(false);
+      setBusy(false);
     }
   }
 

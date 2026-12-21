@@ -16,7 +16,6 @@ import {
 import {
   bookShipment,
   pendingBookingForOrder,
-  quoteShipment,
   reconcileBooking,
   requireSimulator,
 } from "./shipping.ts";
@@ -468,8 +467,8 @@ export function composerQuoteBatch(
             : card.amount_paise
           : 0;
       eligibleCount++;
-      packageCount += card.package_count;
-      totalActualKg += card.actual_kg;
+      packageCount += allocation.proposed.packages.length;
+      totalActualKg += packageWeights(allocation.proposed.packages).actualKg;
       totalChargeableKg += rec.chargeable_kg;
       estimatedPaise += rec.price_paise;
       carrierSet.add(rec.carrier);
@@ -630,24 +629,12 @@ export function composerRequoteRow(
   const v = record(input);
   requireSimulator(v);
   const orderId = text(v.order_id, "Order ID", 80);
-  const qRes = quoteShipment(db, user, { order_id: orderId, mode: "simulator" });
+  const [row] = composerQuoteBatch(db, user, { ...v, order_ids: [orderId] }).rows;
+  if (!row.request_key || !row.selected_quote_id)
+    throw new InputError(row.message);
   return {
-    order_id: orderId,
-    request_key: `cmp_${randomUUID().replaceAll("-", "").slice(0, 20)}`,
-    quotes: qRes.quotes.map((q) => ({
-      id: q.id,
-      carrier: q.carrier,
-      service: q.service,
-      price_paise: q.price_paise,
-      chargeable_kg: q.chargeable_kg,
-      eta_days: q.eta_days,
-      available: q.available,
-      provenance: q.reason.startsWith("User-entered rate card")
-        ? ("manual_rate_card" as const)
-        : ("local_simulator" as const),
-      reason: q.reason,
-      expires_at: q.expires_at,
-    })),
+    ...row,
+    request_key: row.request_key,
     message: "Fresh simulated estimate generated. Review the updated price before confirming.",
   };
 }

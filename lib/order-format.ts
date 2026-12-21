@@ -230,7 +230,7 @@ export function bulkTemplateSampleRow(today = businessDate()): (string | number)
     "",
     "FALSE",
     "FALSE",
-    0,
+    "",
     999,
     "INR",
     0,

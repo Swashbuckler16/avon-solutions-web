@@ -68,9 +68,7 @@ export async function GET(request: Request) {
                 0,
               ) / 100
             : Number(r.amount_paise) / 100;
-          const ewbs = invs.length
-            ? [...new Set(invs.map((i) => i.ewaybill_no).filter(Boolean))].join("; ")
-            : det.ewaybill_no || "";
+          const ewbs = [...new Set(invs.map((i) => i.ewaybill_no).filter(Boolean))].join("; ") || det.ewaybill_no || "";
           return [
             r.reference,
             r.parcel_reference || "",

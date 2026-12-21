@@ -149,9 +149,13 @@ function shipmentTotals(s: Shipment) {
   };
 }
 
+function awaitingPickup(s: Shipment) {
+  return s.status === "info_received" ||
+      (s.status === "exception" && ["pickup_cancelled", "pickup_exception"].includes(s.substatus || ""));
+}
+
 function requireAwaitingPickup(s: Shipment) {
-  if (s.status === "info_received" ||
-      (s.status === "exception" && ["pickup_cancelled", "pickup_exception"].includes(s.substatus || ""))) return;
+  if (awaitingPickup(s)) return;
   throw new InputError("This operation is available only before pickup.", 409);
 }
 
@@ -1232,7 +1236,7 @@ export function transitionPickupRequest(
       }
     }
 
-    if (["requested", "rescheduled", "missed"].includes(nextStatus)) {
+    if (["requested", "rescheduled"].includes(nextStatus)) {
       for (const sid of p.shipment_ids) requireAwaitingPickup(getShipment(db, user, sid));
     }
 
@@ -1311,9 +1315,9 @@ export function transitionPickupRequest(
 
     // Missed pickup -> link to existing NPR workflow without creating duplicate NPR cases!
     if (nextStatus === "missed") {
-      for (const sid of p.shipment_ids) {
-        const s = getShipment(db, user, sid);
-        if (["delivered", "rto", "cancelled"].includes(s.status)) continue;
+      const waiting = p.shipment_ids.map((sid) => getShipment(db, user, sid)).filter(awaitingPickup);
+      if (!waiting.length) throw new InputError("No shipments remain before pickup.", 409);
+      for (const s of waiting) {
         const existingOpen = db
           .prepare(
             "SELECT id FROM exception_cases WHERE shipment_id=? AND kind='npr' AND status<>'resolved' LIMIT 1",

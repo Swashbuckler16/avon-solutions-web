@@ -48,7 +48,7 @@ export default async function ShipmentDetail({
     effectiveInvoices = effectiveShipmentInvoices(db, user, s.id),
     amendments = listEwaybillAmendments(db, user, s.id),
     documents = listDocumentHistory(db, user, { shipment_id: s.id, limit: 25 }),
-    declarations = documents.filter((d) => d.doc_type === "declaration"),
+    declarations = listDocumentHistory(db, user, { shipment_id: s.id, doc_type: "declaration", limit: 25 }),
     existingReturn =
       s.direction === "forward" ? activeReturnForShipment(db, user, s.id) : null,
     pendingReturn =

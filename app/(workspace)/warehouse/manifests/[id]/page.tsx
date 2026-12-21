@@ -26,7 +26,7 @@ export default async function ManifestDetailPage({
 
   const geom = encodeCode128B(manifest.manifest_no);
   const activeMembers = manifest.members.filter((m) => m.active === 1);
-  const displayMembers = activeMembers.length ? activeMembers : manifest.members;
+  const displayMembers = ["voided", "superseded"].includes(manifest.status) ? manifest.members : activeMembers;
   const whDetails = (manifest.snapshot?.warehouse as { details?: Record<string, string> })?.details;
 
   return (

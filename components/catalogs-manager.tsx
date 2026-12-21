@@ -376,7 +376,7 @@ export function CatalogsManager({
       if (seq !== bulkSeq.current) return;
       setSkuErr((err as Error).message);
     } finally {
-      if (seq === bulkSeq.current) setSkuBusy(false);
+      setSkuBusy(false);
     }
   }
 

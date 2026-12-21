@@ -2397,7 +2397,8 @@ input[type="checkbox"] {
 @media (max-width: 1000px) {
   .op-directory,
   .order-detail-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
   }
   .op-grid.three,
   .op-grid.four {

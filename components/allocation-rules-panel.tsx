@@ -100,19 +100,16 @@ export function AllocationRulesPanel({
         name,
         priority: Number(priority),
         active: Number(active),
-        conditions: {
-          sku,
-          min_qty: minQty,
-          max_qty: maxQty,
-          min_weight_kg: minWeight,
-          max_weight_kg: maxWeight,
-          pin_prefix: pinPrefix,
-          state: stateFilter,
-          warehouse_id: condWarehouseId,
-          payment_mode: paymentMode,
-          min_invoice_inr: minInvoiceInr,
-          max_invoice_inr: maxInvoiceInr,
-        },
+        conditions: tab === "warehouse"
+          ? { pin_prefix: pinPrefix, state: stateFilter }
+          : tab === "package"
+            ? { sku, min_qty: minQty, max_qty: maxQty, max_weight_kg: maxWeight }
+            : {
+                min_weight_kg: minWeight, max_weight_kg: maxWeight,
+                pin_prefix: pinPrefix, state: stateFilter,
+                warehouse_id: condWarehouseId, payment_mode: paymentMode,
+                min_invoice_inr: minInvoiceInr, max_invoice_inr: maxInvoiceInr,
+              },
         action: {
           package_id: actionPackageId,
           warehouse_id: actionWarehouseId,
@@ -153,7 +150,7 @@ export function AllocationRulesPanel({
       setPreview(null);
       setPreviewErr((err as Error).message);
     } finally {
-      if (seq === previewSeq.current) setPreviewBusy(false);
+      setPreviewBusy(false);
     }
   }
 

@@ -588,6 +588,7 @@ test("Tests 7 & 8: prioritized warehouse/package/carrier allocation rules, fallb
     );
     applyAllocationPreview(db, opA, {
       order_id: ordId,
+      include_quotes: false,
       preview_token: fresh.preview_token,
     });
     assert.equal(getOrder(db, opA, ordId).warehouse_id, whA2);
@@ -699,6 +700,15 @@ test("Tests 9 & 20: bulk multi-invoice import with SKU conflict warning & manual
       },
     ];
 
+    for (const [payment, amount] of [["cod", "0"], ["prepaid", "10"]]) {
+      const [invalid] = importOrders(db, opA, {
+        customer_id: shopA, warehouse_id: whA1,
+        mapping: { ...mapping, cod_amount: "Collect" },
+        rows: [{ ...importRows[0], Payment: payment, Collect: amount }],
+      }, false);
+      assert.equal(invalid.status, "error");
+      assert.match(invalid.message, /COD/i);
+    }
     const preview = importOrders(
       db,
       opA,
@@ -1392,6 +1402,7 @@ test("CodeRabbit Phase 2 regressions: inactive ref bypass, partial dims, tag syn
       order_id: ordX,
       preview_token: previewNoPref.preview_token,
     });
+    assert.equal(getOrder(db, opA, ordX).details.carrier, previewNoPref.proposed.carrier);
     assert.match(appliedNoPref.message, /Allocation applied/i);
 
     // 8d. Applying 0-tare package profile via composerBulkUpdate clears previous tare_kg

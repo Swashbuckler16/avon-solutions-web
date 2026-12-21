@@ -612,6 +612,8 @@ export function listDocumentHistory(
   if (options?.doc_type) {
     where.push("d.doc_type = ?");
     values.push(options.doc_type);
+    if (options.doc_type === "declaration")
+      where.push("json_extract(d.payload_json, '$.declaration_date') IS NOT NULL");
   }
   const limit = Math.min(100, Math.max(1, options?.limit ?? 50));
   const clause = where.length ? "WHERE " + where.join(" AND ") : "";
@@ -621,7 +623,7 @@ export function listDocumentHistory(
        FROM shipment_documents d
        LEFT JOIN users u ON u.id = d.created_by
        ${clause}
-       ORDER BY d.created_at DESC, d.id DESC
+       ORDER BY d.created_at DESC, d.version DESC, d.id DESC
        LIMIT ?`,
     )
     .all(...values, limit)

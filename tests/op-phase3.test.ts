@@ -405,6 +405,13 @@ test("Tests 3, 4, 7, 8: Clone shipment, multi-invoice e-waybill amendments, batc
     );
     assert.equal(reprintedList.rows.some((r) => r.id === shp.id), true);
     assert.equal(listDocumentHistory(db, opA, { shipment_id: shp.id }).length, 3);
+    recordDocumentEvent(db, opA, { shipment_id: shp.id, doc_type: "declaration", action: "reprint_requested" });
+    assert.equal(listDocumentHistory(db, opA, { shipment_id: shp.id, doc_type: "declaration", limit: 1 })[0].payload.purpose, "sale");
+    const wrongAccount = trackingImport(db, staff(), { rows: [{
+      awb: shp.awb, account_ref: "other-account", status: "picked_up",
+      event_key: "wrong-account", occurred_at: new Date().toISOString(),
+    }] });
+    assert.match(wrongAccount.results[0].message, /not found/i);
   } finally {
     db.close();
   }
@@ -1228,4 +1235,55 @@ test("pickup failure counts no delivery attempts and active pickup blocks cancel
     const list=listShipments(db,admin,new URLSearchParams({q:shipment.awb!}),"forward");
     assert.equal(list.rows[0].attempts,0);
   } finally { db.close(); }
+});
+
+test("a partial pickup opens NPR only for parcels still awaiting collection", async () => {
+  const { db, admin, shopA, whA1 } = await setupEnv();
+  try {
+    const [a, b] = ["A", "B"].map((reference) =>
+      quickBook(
+        db,
+        admin,
+        saveOrder(
+          db,
+          admin,
+          makeOrder(shopA, whA1, { reference: "PARTIAL-" + reference }),
+        ),
+      ),
+    );
+    const request = createPickupRequest(db, admin, {
+      shipment_ids: [a.id, b.id],
+      request_key: "partial-pickup-123",
+      pickup_date: businessDate(),
+      window_start: "10:00",
+      window_end: "17:00",
+    });
+    const accepted = transitionPickupRequest(db, admin, {
+      id: request.id,
+      revision: request.pickup.revision,
+      status: "simulated_accepted",
+    });
+    replayTracking(db, admin, {
+      id: a.id,
+      event_key: "partial-first",
+      status: "picked_up",
+      occurred_at: new Date(Date.now() + 1000).toISOString(),
+    });
+    transitionPickupRequest(db, admin, {
+      id: request.id,
+      revision: accepted.pickup.revision,
+      status: "missed",
+      note: "One left",
+    });
+    assert.equal(getShipment(db, admin, a.id).status, "in_transit");
+    assert.deepEqual(
+      db
+        .prepare("SELECT shipment_id FROM exception_cases WHERE kind='npr'")
+        .all()
+        .map((r) => r.shipment_id),
+      [b.id],
+    );
+  } finally {
+    db.close();
+  }
 });

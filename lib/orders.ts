@@ -798,7 +798,7 @@ export function validateOrder(
         invoice_date: invDate,
         amount: (total / 100).toFixed(2),
         amount_paise: total,
-        currency: orderCurrency,
+        currency: "INR", // The implicit amount is the INR product total.
         ...(ewaybill_no ? { ewaybill_no } : {}),
         ...(ewaybill_date ? { ewaybill_date } : {}),
       },

@@ -428,6 +428,10 @@ export function transformOrder(db: DatabaseSync, user: User, input: unknown) {
         "Merge requires the same pickup warehouse.",
       );
       sameBy(
+        (d) => JSON.stringify([d.rto_address_id, d.rto_address, d.seller_override]),
+        "Merge requires the same return address and seller.",
+      );
+      sameBy(
         (d) => JSON.stringify(d.recipient),
         "Merge requires the same recipient address and contact.",
       );
@@ -694,7 +698,8 @@ export function trackingImport(
         id = awb;
         parseTrackingTimestamp(r.occurred_at, true);
 
-        const simMatches = db
+        // Simulator waybills never belong to an external carrier account.
+        const simMatches = accountFilter ? [] : db
           .prepare(
             `SELECT s.id, s.carrier FROM shipments s JOIN orders o ON o.id=s.order_id
              WHERE lower(COALESCE(s.awb,''))=lower(?)
