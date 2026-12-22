@@ -58,7 +58,7 @@ export default async function Detail({
       <PageHeading
         eyebrow="ORDER DETAILS"
         title={order.reference}
-        description={`${order.customer} · ${order.created_date} · ${order.synthetic ? "Synthetic sample" : "Local order"}`}
+        description={`${order.customer} · ${order.created_date} UTC · ${order.synthetic ? "Sample order" : "Local order"}`}
       >
         <Link className="button button-secondary" href="/orders">
           All orders
@@ -73,7 +73,7 @@ export default async function Detail({
         )}
         {editable && unbooked && (
           <Link className="button" href={`/orders/${id}/edit`}>
-            Edit order
+            {order.synthetic && !d.recipient ? "Complete order details" : "Edit order"}
           </Link>
         )}
       </PageHeading>
@@ -98,8 +98,9 @@ export default async function Detail({
       {activeShipment && (
         <div className="notice op-actions">
           <strong>
-            Tracking No (AWB): {activeShipment.awb || "Pending"} ·{" "}
-            {activeShipment.carrier} ({activeShipment.service || "Fixture"})
+            {activeShipment.mode === "fixture"
+              ? "Historical sample · No printable waybill"
+              : `Tracking No (AWB): ${activeShipment.awb || "Pending"} · ${activeShipment.carrier} ${activeShipment.service || ""}`}
           </strong>
           {activeShipment.mode === "simulator" && (
             <Link
@@ -169,7 +170,7 @@ export default async function Detail({
                     {activeShipment.awb}
                   </Link>
                 ) : (
-                  d.external_awb || "Not generated yet"
+                  d.external_awb || (order.synthetic && !d.recipient ? "Unavailable for this sample" : "Not generated yet")
                 )}
               </dd>
             </div>
@@ -249,8 +250,10 @@ export default async function Detail({
             </>
           ) : (
             <p className="notice">
-              This Stage 1 sample has no complete address, product or package
-              details. Clone it or edit an unbooked sample to supply them.
+              This sample is missing its delivery address, products and package details.
+              {editable && (unbooked
+                ? " Complete the order details before booking."
+                : " Create a new order to try simulated shipping.")}
             </p>
           )}
         </section>

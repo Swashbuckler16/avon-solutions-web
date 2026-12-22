@@ -691,7 +691,7 @@ export function Shell({
                         <Truck size={15} aria-hidden="true" />
                         <span>
                           <strong>Create / batch shipments</strong>
-                          <small>Multi-shipment composer &amp; simulated booking</small>
+                          <small>Create multiple simulated shipments</small>
                         </span>
                       </Link>
                       <Link

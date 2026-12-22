@@ -1188,6 +1188,17 @@ tbody tr:hover {
 .dialog .muted {
   font-size: 13px;
 }
+.waybill-confirmation {
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.waybill-confirmation .eyebrow {
+  margin: 0;
+  color: var(--link);
+}
+.waybill-confirmation .muted {
+  margin: 12px 0 20px;
+}
 .guide-list {
   list-style: none;
   padding: 12px 0;

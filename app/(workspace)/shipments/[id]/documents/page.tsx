@@ -67,7 +67,7 @@ export default async function Documents({
     throw error;
   }
   if (s.mode !== "simulator")
-    return <p>Documents are unavailable for historical fixtures.</p>;
+    return <p>Documents are unavailable for historical samples.</p>;
   const sp = await searchParams;
   const rawType = sp.type;
   const kind =

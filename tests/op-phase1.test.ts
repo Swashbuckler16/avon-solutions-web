@@ -333,6 +333,15 @@ test("Phase 1: advanced order filters, status tabs, tags, trips & RBAC isolation
       sampleOrderInput(shopB, whB, { reference: "BETA-001" }),
     );
 
+    const withoutSamples = new URLSearchParams({ source: "non_sample" });
+    const visible = listOrders(db, admin, withoutSamples, true);
+    assert.ok(visible.total < listOrders(db, admin, new URLSearchParams()).total);
+    assert.ok(visible.rows.every((row) => !row.synthetic));
+    assert.ok(visible.rows.some((row) => row.id === idOtherCustomer));
+    const scoped = listOrders(db, userA, withoutSamples);
+    assert.ok(scoped.rows.some((row) => row.id === idReady));
+    assert.ok(!scoped.rows.some((row) => row.id === idOtherCustomer));
+
     // Tags
     assert.throws(
       () =>
@@ -701,6 +710,10 @@ test("Phase 1: shipment worklists, multi-AWB search, drawer notes, dashboard rec
       "manifest_status",
       "tags",
     ]);
+    assert.deepEqual(tableColumnPreferences(db, userA, "orders"), [
+      "parcel_reference", "warehouse", "source", "trips", "tags",
+    ]);
+    saveWorkspace(db, userA, { kind: "table_columns", screen: "orders", hidden: [] });
     assert.deepEqual(tableColumnPreferences(db, userA, "orders"), []);
     assert.throws(
       () =>

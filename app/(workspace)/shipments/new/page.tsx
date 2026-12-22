@@ -56,7 +56,7 @@ export default async function CreateShipment({
           description="Review addresses and packages, compare simulated services, then confirm booking."
         >
           <Link className="button button-secondary" href="/shipments/new">
-            Multi-shipment composer
+            Create multiple shipments
           </Link>
           <Link className="button button-secondary" href="/shipments">
             Back to shipments
@@ -112,7 +112,7 @@ export default async function CreateShipment({
   return (
     <>
       <PageHeading
-        eyebrow="MULTI-SHIPMENT COMPOSER"
+        eyebrow="BULK SHIPPING"
         title="Create shipments in one pass."
         description="Load selected orders or trips, release held orders, apply bulk updates, run Ship with Rules or Custom Ship, and confirm simulated bookings safely."
       >

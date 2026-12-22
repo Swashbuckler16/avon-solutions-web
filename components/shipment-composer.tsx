@@ -251,7 +251,7 @@ export function ShipmentComposer({
             .map((c) => c.order_id),
         );
         setContractNotice(
-          `Loaded ${res.summary.total} order(s) from Phase 1 selection (server-revalidated): ${res.summary.ready} ready, ${res.summary.held} held, ${res.summary.invalid} invalid, ${res.summary.excluded} excluded.`,
+          `Checked ${res.summary.total} selected orders. Results: ${res.summary.ready} ready, ${res.summary.held} held, ${res.summary.invalid} invalid, ${res.summary.excluded} excluded.`,
         );
       } catch (err) {
         window.sessionStorage.removeItem(key);

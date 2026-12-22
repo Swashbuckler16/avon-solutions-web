@@ -165,7 +165,9 @@ export default async function Orders({
     const val = params.get(key);
     if (!val) continue;
     let display = val;
-    if (key === "customer") {
+    if (key === "source" && val === "non_sample") {
+      display = "Hide samples";
+    } else if (key === "customer") {
       display = allCustomers.find((c) => c.id === val)?.name || val;
     } else if (key === "warehouse") {
       display = allWarehouses.find((w) => w.id === val)?.name || val;
@@ -363,7 +365,8 @@ export default async function Orders({
                     <option value="import">Bulk import</option>
                     <option value="channel">Channel sync</option>
                     <option value="transform">Split / merge</option>
-                    <option value="sample">Sample</option>
+                    <option value="non_sample">Hide samples</option>
+                    <option value="sample">Samples only</option>
                   </select>
                 </label>
                 <label>

@@ -269,10 +269,10 @@ export function ShipmentDrawer({
               <div className="drawer-subtitle">
                 <Badge status={s.status} />
                 <span>
-                  {s.carrier} · {s.service || "Historical fixture"}
+                  {s.carrier} · {s.service || "Historical sample"}
                 </span>
                 <span className="pill-subtle">
-                  {s.mode === "simulator" ? "Local simulator" : "Historical fixture"}
+                  {s.mode === "simulator" ? "Local simulator" : "Historical sample"}
                 </span>
               </div>
             )}
@@ -379,7 +379,7 @@ export function ShipmentDrawer({
               <p className="notice">
                 {s.mode === "simulator"
                   ? simulationNotice
-                  : "Historical synthetic fixture. Operational documents and carrier tracking are unavailable."}
+                  : "Historical sample. Operational documents and carrier tracking are unavailable."}
               </p>
 
               <div className="drawer-doc-actions">

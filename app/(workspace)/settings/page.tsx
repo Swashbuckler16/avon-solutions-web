@@ -1,3 +1,4 @@
+import { demoMode } from "@/lib/runtime";
 import Link from "next/link";
 import { Check, Database, ShieldCheck, Users, Warehouse } from "lucide-react";
 import { requireUser } from "@/lib/auth";
@@ -129,8 +130,8 @@ export default async function Settings({
               <dd>8 hours</dd>
             </div>
             <div>
-              <dt>Current release</dt>
-              <dd>Stage 7 · Local working model</dd>
+              <dt>Environment</dt>
+              <dd>{demoMode() ? "Local demo" : "Release"}</dd>
             </div>
             {quoteDiag && (
               <div>

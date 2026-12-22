@@ -102,7 +102,7 @@ export default async function BatchDocumentsPage({
           <p className="muted">
             Select one or more confirmed simulator shipments from the Shipments
             worklist to print batch labels or invoice summaries. Historical
-            fixtures and external tracking-only records cannot produce simulated
+            samples and external tracking-only records cannot produce simulated
             labels.
           </p>
         </section>

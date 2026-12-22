@@ -75,7 +75,7 @@ export default async function ShipmentDetail({
           s.direction === "reverse" ? "RETURN SHIPMENT" : "SHIPMENT DETAILS"
         }
         title={s.awb || s.reference}
-        description={`${s.carrier} · ${s.service || "Historical fixture"} · ${s.reference}`}
+        description={`${s.carrier} · ${s.service || "Historical sample"} · ${s.reference}`}
       >
         <Link
           className="button button-secondary"
@@ -118,7 +118,7 @@ export default async function ShipmentDetail({
       <p className="notice">
         {s.mode === "simulator"
           ? simulationNotice
-          : "Historical synthetic fixture. No operational tracking, documents or booking are available."}
+          : "Historical sample. No operational tracking, documents or booking are available."}
       </p>
       <div className="order-detail-grid">
         {s.direction === "forward" && (

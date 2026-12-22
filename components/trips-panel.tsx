@@ -174,7 +174,7 @@ export function TripsPanel({
           </h3>
           <p className="muted">
             Group customer orders into dispatch runs. Trips are planning batches,
-            separate from carrier handover manifests (Phase 3).
+            separate from carrier handover manifests.
           </p>
         </div>
         {editable && (
