@@ -49,7 +49,9 @@ export function tableColumnPreferences(
       "SELECT hidden_columns FROM user_table_preferences WHERE user_id=? AND screen=?",
     )
     .get(user.id, screen) as { hidden_columns?: string } | undefined;
-  if (!row?.hidden_columns) return [];
+  // An explicit empty array means the user chose to show every column.
+  if (!row?.hidden_columns)
+    return screen === "orders" ? ["parcel_reference", "warehouse", "source", "trips", "tags"] : [];
   try {
     const parsed = JSON.parse(row.hidden_columns);
     if (!Array.isArray(parsed)) return [];

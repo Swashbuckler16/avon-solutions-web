@@ -1267,7 +1267,9 @@ export function listOrders(
     baseValues.push(warehouseFilter);
   }
   const sourceFilter = (params.get("source") || "").trim().toLowerCase();
-  if (sourceFilter) {
+  if (sourceFilter === "non_sample") {
+    baseClauses.push("o.synthetic=0");
+  } else if (sourceFilter) {
     if (!["manual", "import", "channel", "transform", "sample"].includes(sourceFilter))
       throw new InputError("Invalid order source filter.");
     baseClauses.push(`(${ORDER_SOURCE_SQL})=?`);

@@ -357,7 +357,7 @@ export function ShipmentTable({
                     </button>
                     <small className="sample-label">
                       {r.reference} ·{" "}
-                      {r.mode === "fixture" ? "Historical fixture" : "Simulator"}
+                      {r.mode === "fixture" ? "Historical sample" : "Simulator"}
                     </small>
                   </td>
                   {SHIPMENT_COLUMNS.filter(([key]) => !hidden.includes(key)).map(
@@ -512,7 +512,7 @@ export function ShipmentTable({
                               </Link>
                             </>
                           ) : (
-                            <span className="menu-disabled" title="Simulated documents unavailable for fixtures">
+                            <span className="menu-disabled" title="Simulated documents unavailable for historical samples">
                               3–5. Documents (unavailable)
                             </span>
                           )}

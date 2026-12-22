@@ -21,6 +21,7 @@ export type OrderRow = {
   warehouse: string;
   revision: number;
   synthetic: number;
+  customer_id: string | null;
   shipment_id: string | null;
   awb: string | null;
   shipment_status: string | null;
@@ -35,7 +36,18 @@ type SelectedEntry = {
   reference: string;
   revision: number;
   status: string;
+  incompleteSample: boolean;
 };
+
+function selectionEntry(row: OrderRow): SelectedEntry {
+  return {
+    id: row.id,
+    reference: row.reference,
+    revision: row.revision,
+    status: row.status,
+    incompleteSample: Boolean(row.synthetic && !row.customer_id),
+  };
+}
 
 type Result = { id: string; status: string; message: string };
 
@@ -52,7 +64,7 @@ const ORDER_COLUMNS = [
   ["source", "Source"],
   ["trips", "Trips"],
   ["tags", "Tags"],
-  ["created_date", "Created"],
+  ["created_date", "Created (UTC)"],
 ] as const;
 
 function selectionStorageKey(userId: string, scopeCustomer: string) {
@@ -101,6 +113,11 @@ export function OrderList({
   >({});
   const selectionHydrated = useRef(false);
   const [hidden, setHidden] = useState<string[]>(initialHiddenColumns);
+  const waybillDialog = useRef<HTMLDialogElement>(null);
+  const [waybill, setWaybill] = useState<{ id: string; reference: string; awb: string } | null>(null);
+  useEffect(() => {
+    if (waybill) waybillDialog.current?.showModal();
+  }, [waybill]);
   const [columnBusy, setColumnBusy] = useState(false);
   const [columnNotice, setColumnNotice] = useState("");
   const [columnError, setColumnError] = useState("");
@@ -152,16 +169,12 @@ export function OrderList({
         const existing = next[row.id];
         if (
           existing &&
-          (existing.revision !== row.revision ||
+          (existing.incompleteSample === undefined ||
+            existing.revision !== row.revision ||
             existing.status !== row.status ||
             existing.reference !== row.reference)
         ) {
-          next[row.id] = {
-            id: row.id,
-            reference: row.reference,
-            revision: row.revision,
-            status: row.status,
-          };
+          next[row.id] = selectionEntry(row);
           changed = true;
         }
       }
@@ -232,12 +245,7 @@ export function OrderList({
       }
       return {
         ...prev,
-        [row.id]: {
-          id: row.id,
-          reference: row.reference,
-          revision: row.revision,
-          status: row.status,
-        },
+        [row.id]: selectionEntry(row),
       };
     });
   }
@@ -258,12 +266,7 @@ export function OrderList({
             );
             break;
           }
-          next[row.id] = {
-            id: row.id,
-            reference: row.reference,
-            revision: row.revision,
-            status: row.status,
-          };
+          next[row.id] = selectionEntry(row);
         }
       }
       return next;
@@ -471,13 +474,42 @@ export function OrderList({
       return;
     }
     setBatchNotice(
-      `Prepared selection contract for ${contract.order_ids.length} order(s). Opening Multi-Shipment Composer…`,
+      `Opening shipment creation for ${contract.order_ids.length} selected orders…`,
     );
     router.push("/shipments/new?batch=1");
   }
 
   return (
     <>
+      <dialog
+        ref={waybillDialog}
+        className="dialog waybill-confirmation"
+        aria-labelledby="waybill-title"
+        onClose={() => setWaybill(null)}
+      >
+        {waybill && (
+          <>
+            <div className="dialog-header">
+              <span className="eyebrow">Simulated booking</span>
+              <button type="button" className="text-link" onClick={() => waybillDialog.current?.close()}>
+                Close
+              </button>
+            </div>
+            <h2 id="waybill-title">Waybill ready</h2>
+            <p>Order {waybill.reference}</p>
+            <p>AWB <strong>{waybill.awb}</strong></p>
+            <p className="muted">No real pickup or charge. This label is for testing only.</p>
+            <div className="op-actions">
+              <Link className="button" href={`/shipments/${waybill.id}/documents?type=waybill`}>
+                View &amp; print waybill
+              </Link>
+              <Link className="button button-secondary" href={`/shipments/${waybill.id}`}>
+                Open shipment
+              </Link>
+            </div>
+          </>
+        )}
+      </dialog>
       <div className="list-tools">
         <details className="column-chooser">
           <summary>
@@ -530,6 +562,12 @@ export function OrderList({
 
       {editable && selectedEntries.length > 0 && (
         <div className="selection-workbench" role="region" aria-label="Selected orders actions">
+          {selectedEntries.some((entry) => entry.incompleteSample) && (
+            <p className="notice" role="status">
+              The selection includes samples without booking details. Deselect them or clear the
+              selection and choose Hide samples under More filters → Order source.
+            </p>
+          )}
           <form className="bulk-bar" onSubmit={handleBulkStatus}>
             <label>
               Status action
@@ -631,7 +669,7 @@ export function OrderList({
               disabled={busy}
               onClick={handlePrepareBatchShipping}
             >
-              Ship selected in Composer ({selectedEntries.length})
+              Create shipments ({selectedEntries.length})
             </button>
           </div>
         </div>
@@ -842,13 +880,19 @@ export function OrderList({
                           </span>
                         ) : row.awb ? (
                           <span>{row.awb}</span>
-                        ) : editable &&
-                          row.status === "new" &&
-                          !row.synthetic ? (
+                        ) : row.synthetic && !row.customer_id ? (
+                          editable && ["new", "unprocessed"].includes(row.status) ? (
+                            <Link className="text-link" href={`/orders/${row.id}/edit`}>
+                              Complete order details
+                            </Link>
+                          ) : (
+                            <span className="muted">Unavailable for this sample</span>
+                          )
+                        ) : editable && row.status === "new" ? (
                           <GenerateWaybillButton
                             orderId={row.id}
                             compact
-                            openWaybill={false}
+                            onReady={(id, awb) => setWaybill({ id, awb, reference: row.reference })}
                           />
                         ) : (
                           <span className="muted">Not generated</span>

@@ -180,7 +180,7 @@ export default async function Analytics({
           Data type
           <select name="mode" defaultValue={filters.mode}>
             <option value="simulator">Simulator bookings</option>
-            <option value="fixture">Historical fixtures</option>
+            <option value="fixture">Historical samples</option>
             <option value="all">All</option>
           </select>
         </label>
