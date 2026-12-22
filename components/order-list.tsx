@@ -52,7 +52,7 @@ const ORDER_COLUMNS = [
   ["source", "Source"],
   ["trips", "Trips"],
   ["tags", "Tags"],
-  ["created_date", "Created"],
+  ["created_date", "Created (IST)"],
 ] as const;
 
 function selectionStorageKey(userId: string, scopeCustomer: string) {

@@ -300,6 +300,13 @@ export function csv(rows: unknown[][]) {
       .join("\r\n")
   );
 }
+export const IST_OFFSET_MS = 330 * 60_000;
+
+export function isoWithZone(ms: number, zone = "IST") {
+  if (zone === "UTC") return new Date(ms).toISOString();
+  return new Date(ms + IST_OFFSET_MS).toISOString().replace("Z", "+05:30");
+}
+
 export function businessDate(now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",

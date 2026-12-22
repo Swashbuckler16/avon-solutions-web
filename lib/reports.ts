@@ -10,7 +10,7 @@ import {
   writable,
   transaction,
 } from "./orders.ts";
-import { csv } from "./order-format.ts";
+import { csv, isoWithZone, IST_OFFSET_MS } from "./order-format.ts";
 import { integer } from "./operations.ts";
 import { performance } from "./performance.ts";
 
@@ -58,7 +58,7 @@ export function reportFilters(input: unknown): ReportFilters {
   if (last_days !== "0" && (from || to))
     throw new InputError("Choose fixed dates or a rolling window, not both.");
   const basis = text(v.basis ?? "created", "Date basis"),
-    zone = text(v.zone ?? "UTC", "Time zone"),
+    zone = text(v.zone ?? "IST", "Time zone"),
     source = text(v.source ?? "", "Source", 20, false);
   if (
     !["created", "delivered"].includes(basis) ||
@@ -110,15 +110,14 @@ export function reportRows(
   const f = reportFilters(input),
     where: string[] = [],
     values: SQLInputValue[] = [];
-  const offset = f.zone === "IST" ? 19800000 : 0;
+  const offset = f.zone === "IST" ? IST_OFFSET_MS : 0;
   const deliveredAt =
     "(SELECT MIN(t.occurred_at) FROM tracking_events t WHERE t.shipment_id=s.id AND t.status='delivered' AND t.applied=1)";
-  const cohort =
-    f.basis === "delivered"
-      ? `date((${deliveredAt}+${offset})/1000,'unixepoch')`
-      : offset
-        ? "CASE WHEN s.created_at>0 THEN date((s.created_at+19800000)/1000,'unixepoch') ELSE s.created_date END"
-        : "s.created_date";
+  // Legacy fixtures have calendar dates only. Never shift those by guessing a time.
+  const createdDay = `CASE WHEN s.created_at>0 THEN date((s.created_at+${offset})/1000,'unixepoch') ELSE s.created_date END`;
+  const cohort = f.basis === "delivered"
+    ? `date((${deliveredAt}+${offset})/1000,'unixepoch')`
+    : createdDay;
   if (f.basis === "delivered")
     where.push("s.status='delivered' AND " + deliveredAt + " IS NOT NULL");
   if (f.ids) {
@@ -161,7 +160,7 @@ export function reportRows(
     }
   const rows = db
     .prepare(
-      `SELECT s.id,s.order_id,s.awb,s.status,s.carrier,s.service,s.mode,s.direction,s.created_date,s.created_at,s.price_paise,s.qa_status,s.expected_delivery_at,s.last_event_at,s.last_scan_at,s.snapshot,o.reference,o.customer,o.customer_id,
+      `SELECT s.id,s.order_id,s.awb,s.status,s.carrier,s.service,s.mode,s.direction,${createdDay} created_date,s.created_at,s.price_paise,s.qa_status,s.expected_delivery_at,s.last_event_at,s.last_scan_at,s.snapshot,o.reference,o.customer,o.customer_id,
     ${deliveredAt} delivered_at, ${cohort} cohort_date, (${ORDER_SOURCE_SQL}) order_source,
     (SELECT count(*) FROM exception_cases e WHERE e.shipment_id=s.id AND e.status<>'resolved') open_cases,
     (SELECT status FROM delivery_proofs p WHERE p.shipment_id=s.id ORDER BY created_at DESC,id DESC LIMIT 1) proof_status,
@@ -261,7 +260,7 @@ export function reportCsv(
       "Mode",
       "Direction",
       "Status",
-      "Created UTC",
+      `Created ${f.zone}`,
       "Test charge INR",
       "Open cases",
       "Latest POD",
@@ -535,7 +534,7 @@ export function reportWorkbook(
 ): Workbook {
   const f = reportFilters(input);
   const data = analytics(db, user, f, now),
-    p = performance(data.rows, now);
+    p = performance(data.rows, now, f.zone);
   return [
     {
       name: "Summary",
@@ -563,7 +562,7 @@ export function reportWorkbook(
           f.basis +
             " cohort, " +
             f.zone +
-            ". Estimates use simulated UTC delivery days.",
+            ". Estimates use the selected time zone.",
         ],
       ],
     },
@@ -577,9 +576,9 @@ export function reportWorkbook(
           "Carrier",
           "Status",
           "Direction",
-          "Created UTC",
-          "Estimated delivery UTC",
-          "Actual delivery UTC",
+          `Created ${f.zone}`,
+          `Estimated delivery ${f.zone}`,
+          `Actual delivery ${f.zone}`,
           "Simulated INR",
           "Invoice INR",
           "Variance INR",
@@ -597,9 +596,9 @@ export function reportWorkbook(
           String(r.direction),
           String(r.created_date),
           r.expected_delivery_at
-            ? new Date(Number(r.expected_delivery_at)).toISOString()
+            ? isoWithZone(Number(r.expected_delivery_at), f.zone)
             : "",
-          r.delivered_at ? new Date(Number(r.delivered_at)).toISOString() : "",
+          r.delivered_at ? isoWithZone(Number(r.delivered_at), f.zone) : "",
           Number(r.price_paise) / 100,
           r.invoiced_paise == null ? "" : Number(r.invoiced_paise) / 100,
           r.invoiced_paise == null
@@ -638,7 +637,7 @@ export function reportWorkbook(
       rows: [
         ["Filter", "Value"],
         ...Object.entries(reportFilters(input)),
-        ["Generated UTC", new Date(now).toISOString()],
+        [`Generated ${f.zone}`, isoWithZone(now, f.zone)],
       ],
     },
   ];

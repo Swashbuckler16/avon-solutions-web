@@ -287,7 +287,7 @@ export async function ShipmentWorklist({
               </select>
             </label>
             <label>
-              From (UTC)
+              From (IST)
               <input
                 type="date"
                 name="from"
@@ -295,7 +295,7 @@ export async function ShipmentWorklist({
               />
             </label>
             <label>
-              To (UTC)
+              To (IST)
               <input
                 type="date"
                 name="to"
@@ -352,7 +352,7 @@ export async function ShipmentWorklist({
                   </select>
                 </label>
                 <label>
-                  Expected delivery from
+                  Expected delivery from (IST)
                   <input
                     type="date"
                     name="eta_from"
@@ -360,7 +360,7 @@ export async function ShipmentWorklist({
                   />
                 </label>
                 <label>
-                  Expected delivery to
+                  Expected delivery to (IST)
                   <input
                     type="date"
                     name="eta_to"

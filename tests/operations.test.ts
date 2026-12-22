@@ -1,3 +1,6 @@
+import { overview } from "../lib/overview.ts";
+import { listOrders } from "../lib/orders.ts";
+import { listShipments } from "../lib/shipping.ts";
 import { changeUpdates, publicTimeline, shipmentUpdates, simulateUpdates } from "../lib/updates.ts";
 import {enrollExternalTracking,replayExternalTracking} from "../lib/external-tracking.ts";
 import test from "node:test";
@@ -1306,4 +1309,54 @@ test("OP5 IST midnight, missing feedback, disputes, filter scope and snapshot pa
   } finally {
     x.db.close();
   }
+});
+
+test("IST midnight aligns orders, bookings, ETA, cases, dashboard and reports", (t) => {
+  const midnight = Date.parse("2026-12-31T18:30:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now: midnight + 10_000 });
+  const x = setup();
+  try {
+    const id = x.book();
+    const day = "2027-01-01";
+    const range = { from: day, to: day };
+    const orders = (time: string) => listOrders(x.db, x.user,
+      new URLSearchParams({ ...range, from_time: time, to_time: time })).rows;
+    assert.equal(orders("00:00")[0].created_date, day);
+    assert.equal(orders("00:01").length, 0);
+    x.db.prepare("UPDATE shipments SET expected_delivery_at=? WHERE id=?").run(midnight, id);
+    const shipment = listShipments(x.db, x.user,
+      new URLSearchParams({ ...range, eta_from: day, eta_to: day }));
+    assert.equal(shipment.rows[0].created_date, day);
+    openException(x.db, x.staff, { shipment_id: id, kind: "npr", reason: "Missed pickup" });
+    assert.equal(listExceptionCases(x.db, x.user, new URLSearchParams(range)).total, 1);
+    const dashboard = overview(x.db, 1);
+    assert.equal(dashboard.end, day);
+    assert.equal(dashboard.orders, 1);
+    assert.equal(dashboard.shipments, 1);
+    assert.equal(dashboard.nprOpen, 1);
+    assert.equal(dashboard.trend[0].count, 1);
+    assert.equal(overview(x.db, 1, "", new Date(midnight - 1)).orders, 0);
+    assert.equal(reportRows(x.db, x.user, { last_days: 1 })[0].cohort_date, day);
+    assert.equal(reportRows(x.db, x.user, { ...range, zone: "UTC" }).length, 0);
+    assert.equal(reportRows(x.db, x.user, { zone: "UTC" })[0].created_date, "2026-12-31");
+    assert.match(reportCsv(x.db, x.user, range), /Created IST/);
+    const sheet = reportWorkbook(x.db, x.user, range)[1].rows;
+    assert.equal(sheet[1][6], day);
+    assert.equal(sheet[1][7], "2027-01-01T00:00:00.000+05:30");
+    assert.equal(reportWorkbook(x.db, x.user, { zone: "UTC" })[1].rows[1][7],
+      "2026-12-31T18:30:00.000Z");
+  } finally {
+    x.db.close();
+  }
+});
+
+test("delivery performance switches days at the selected zone's midnight", () => {
+  const midnight = Date.parse("2026-12-31T18:30:00Z");
+  const row = { expected_delivery_at: midnight - 1, delivered_at: midnight, status: "delivered" };
+  assert.equal(performance([row], midnight).late, 1);
+  assert.equal(performance([row], midnight, "UTC").onTime, 1);
+  row.status = "in_transit";
+  assert.equal(performance([row], midnight - 1).overdue, 0);
+  assert.equal(performance([row], midnight).overdue, 1);
+  assert.equal(performance([row], midnight, "UTC").overdue, 0);
 });

@@ -437,7 +437,7 @@ export function ShipmentDrawer({
                     <dd>{formatINR(s.price_paise)}</dd>
                   </div>
                   <div>
-                    <dt>Created (UTC)</dt>
+                    <dt>Created (IST)</dt>
                     <dd>{s.created_date}</dd>
                   </div>
                   <div>
@@ -450,9 +450,9 @@ export function ShipmentDrawer({
                               day: "2-digit",
                               month: "short",
                               year: "numeric",
-                              timeZone: "UTC",
+                              timeZone: "Asia/Kolkata",
                             },
-                          ) + " (UTC)"
+                          ) + " (IST)"
                         : "Not scheduled"}
                     </dd>
                   </div>

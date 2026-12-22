@@ -116,7 +116,7 @@ export default async function Exceptions({
             </select>
           </label>
           <label>
-            From (UTC)
+            From (IST)
             <input
               type="date"
               name="from"
@@ -124,7 +124,7 @@ export default async function Exceptions({
             />
           </label>
           <label>
-            To (UTC)
+            To (IST)
             <input
               type="date"
               name="to"

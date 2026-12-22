@@ -156,9 +156,9 @@ export default async function Orders({
     tag: "Tag",
     trip: "Trip",
     from: "From",
-    from_time: "From time (UTC)",
+    from_time: "From time (IST)",
     to: "To",
-    to_time: "To time (UTC)",
+    to_time: "To time (IST)",
     ids: params.get("bulk_mode") === "trip_ids" ? "Trip IDs" : "Order IDs",
   };
   for (const [key, label] of Object.entries(chipLabels)) {
@@ -299,7 +299,7 @@ export default async function Orders({
               </select>
             </label>
             <label>
-              From (UTC)
+              From (IST)
               <input
                 type="date"
                 name="from"
@@ -307,7 +307,7 @@ export default async function Orders({
               />
             </label>
             <label>
-              To (UTC)
+              To (IST)
               <input
                 type="date"
                 name="to"
@@ -337,7 +337,7 @@ export default async function Orders({
               </summary>
               <div className="order-filters advanced-filters-grid">
                 <label>
-                  From time (UTC)
+                  From time (IST)
                   <input
                     type="time"
                     name="from_time"
@@ -345,7 +345,7 @@ export default async function Orders({
                   />
                 </label>
                 <label>
-                  To time (UTC)
+                  To time (IST)
                   <input
                     type="time"
                     name="to_time"
@@ -451,7 +451,7 @@ export default async function Orders({
                 </label>
               </div>
               <p className="field-help">
-                Date and optional time filters evaluate against UTC order
+                Date and optional time filters evaluate against IST order
                 boundaries to stay consistent across counts, pagination and CSV
                 exports.
               </p>

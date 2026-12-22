@@ -58,7 +58,7 @@ export default async function Detail({
       <PageHeading
         eyebrow="ORDER DETAILS"
         title={order.reference}
-        description={`${order.customer} · ${order.created_date} · ${order.synthetic ? "Synthetic sample" : "Local order"}`}
+        description={`${order.customer} · ${order.created_date} IST · ${order.synthetic ? "Synthetic sample" : "Local order"}`}
       >
         <Link className="button button-secondary" href="/orders">
           All orders

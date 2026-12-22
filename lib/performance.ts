@@ -1,11 +1,14 @@
-import { packageWeights } from "./order-format.ts";
+import { packageWeights, IST_OFFSET_MS } from "./order-format.ts";
 import type { reportRows } from "./reports.ts";
 import type { ShippingSnapshot } from "./shipping.ts";
 
 export function performance(
   rows: ReturnType<typeof reportRows>,
   now = Date.now(),
+  zone = "IST",
 ) {
+  const offset = zone === "IST" ? IST_OFFSET_MS : 0;
+  const dayNumber = (ms: number) => Math.floor((ms + offset) / 86400000);
   const regions = new Map<string, number>(),
     days = new Map<string, number>(),
     products = new Map<string, number>(),
@@ -36,24 +39,11 @@ export function performance(
       delivered = Number(r.delivered_at);
     if (r.status === "delivered") {
       if (!expected || !delivered) unknown++;
-      else if (
-        new Date(delivered).toISOString().slice(0, 10) <
-        new Date(expected).toISOString().slice(0, 10)
-      )
-        early++;
-      else if (
-        delivered <=
-        Date.parse(new Date(expected).toISOString().slice(0, 10)) + 86400000 - 1
-      )
-        onTime++;
+      else if (dayNumber(delivered) < dayNumber(expected)) early++;
+      else if (dayNumber(delivered) === dayNumber(expected)) onTime++;
       else late++;
     } else if (!["cancelled", "rto"].includes(String(r.status))) {
-      if (
-        expected &&
-        now >=
-          Date.parse(new Date(expected).toISOString().slice(0, 10)) + 86400000
-      )
-        overdue++;
+      if (expected && dayNumber(now) > dayNumber(expected)) overdue++;
       if (
         Number(r.last_scan_at || r.last_event_at) > 0 &&
         now - Number(r.last_scan_at || r.last_event_at) > 7 * 86400000
