@@ -27,6 +27,15 @@ test("stale pickup data never replaces later scans, exceptions or terminal state
   ]) assert.equal(shipmentLabel({ ...pickup, status, substatus }), expected);
 });
 
+test("pickup request outcomes alone are not courier scans", () => {
+  for (const pickup_status of ["requested", "simulated_rejected", "cancelled", "missed"]) {
+    const state = { status: "info_received", mode: "simulator", pickup_status };
+    assert.ok(!recordedMilestones(state, []).has("pickup_registered"));
+    const scan = { status: "info_received", substatus: "pickup_registered", applied: 1 };
+    assert.ok(recordedMilestones(state, [scan]).has("pickup_registered"));
+  }
+});
+
 test("a direct delivery scan does not invent intermediate milestones", () => {
   const seen = recordedMilestones({ status: "delivered" }, [
     { status: "info_received", applied: 1 },

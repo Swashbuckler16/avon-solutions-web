@@ -23,7 +23,7 @@ export function TrackingProgress({
 
   function step(key: string) {
     const active = key === highlight;
-    const reached = recorded.has(key) || active || (key === "pickup_registered" && scheduled);
+    const reached = recorded.has(key);
     let text = trackingSubstatusLabel(key);
     if (key === "info_received" && state.mode === "simulator") text = "Booked";
     if (key === "pickup_registered" && state.mode === "simulator")
