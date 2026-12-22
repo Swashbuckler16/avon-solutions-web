@@ -379,6 +379,24 @@ export function summarizeImport(
   };
 }
 
+export function importRowStatus(result: ImportResult) {
+  return result.status === "error" && result.existing_id ? "existing" : result.status;
+}
+
+export function importFeedback(stats: ImportSummary, saved: boolean) {
+  const errors = stats.rejectedRows - stats.existingRows;
+  const parts = [
+    saved
+      ? `Import finished. Orders saved: ${stats.importedOrders}. Items: ${stats.importedItems}. Boxes: ${stats.importedBoxes}.`
+      : `Validation complete. Orders ready: ${stats.readyOrders}. No changes saved during validation.`,
+  ];
+  if (stats.existingRows)
+    parts.push(`Rows skipped due to existing references: ${stats.existingRows}. Existing orders are unchanged.`);
+  if (errors)
+    parts.push(`Rows with errors: ${errors}. Export corrections, fix the file and upload it again.`);
+  return parts.join(" ");
+}
+
 export function failedSourceRows(
   sourceRows: SourceRow[],
   resultsByIndex: Map<number, ImportResult>,
