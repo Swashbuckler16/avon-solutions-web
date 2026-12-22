@@ -109,7 +109,7 @@ export async function ShipmentWorklist({
   const detailedTabs = [
     {
       key: "info_received",
-      label: "Info received",
+      label: "Awaiting pickup",
       count: data.tabCounts.info_received,
     },
     {
@@ -160,7 +160,7 @@ export async function ShipmentWorklist({
     const display =
       key === "awbs"
         ? `${data.awbSummary?.unique_count ?? 0} pasted`
-        : val.replaceAll("_", " ");
+        : key === "status" && val === "info_received" ? "Awaiting pickup" : val.replaceAll("_", " ");
     activeChips.push({
       key,
       label: `${label}: ${display}`,
@@ -280,7 +280,7 @@ export async function ShipmentWorklist({
               <select name="mode" defaultValue={query.get("mode") || ""}>
                 <option value="">All Avon shipments</option>
                 <option value="simulator">Simulator bookings</option>
-                <option value="fixture">Historical fixtures</option>
+                <option value="fixture">Historical samples</option>
                 {direction === "forward" && (
                   <option value="external">External tracking-only ({externalList.length})</option>
                 )}
@@ -456,7 +456,7 @@ export async function ShipmentWorklist({
                     <option value="generated">Generated</option>
                     <option value="reprinted">Reprinted</option>
                     <option value="available">Any simulator waybill</option>
-                    <option value="unavailable">Unavailable (fixture)</option>
+                    <option value="unavailable">Unavailable for samples</option>
                   </select>
                 </label>
                 <label>

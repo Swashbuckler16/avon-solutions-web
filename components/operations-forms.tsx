@@ -641,7 +641,7 @@ export function OrderEditor({
       };
     }
     return {
-      reference: "",
+      reference: clone ? "" : order?.reference || "",
       parcel_reference: "",
       store_name: "",
       shipment_type: "parcel",

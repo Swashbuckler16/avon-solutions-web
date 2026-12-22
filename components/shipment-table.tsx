@@ -1,4 +1,5 @@
 "use client";
+import { shipmentLabel } from "@/lib/shipment-display";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -46,7 +47,7 @@ const SHIPMENT_COLUMNS = [
   ["warehouse", "Effective pickup"],
   ["carrier", "Carrier / service"],
   ["status", "Status"],
-  ["substatus", "Substatus"],
+  ["substatus", "Tracking scan"],
   ["payment_mode", "Payment"],
   ["source", "Source"],
   ["expected_delivery", "Expected delivery (IST)"],
@@ -357,7 +358,7 @@ export function ShipmentTable({
                     </button>
                     <small className="sample-label">
                       {r.reference} ·{" "}
-                      {r.mode === "fixture" ? "Historical fixture" : "Simulator"}
+                      {r.mode === "fixture" ? "Historical sample" : "Simulator"}
                     </small>
                   </td>
                   {SHIPMENT_COLUMNS.filter(([key]) => !hidden.includes(key)).map(
@@ -375,7 +376,7 @@ export function ShipmentTable({
                             <small className="sample-label">{r.service}</small>
                           </>
                         ) : key === "status" ? (
-                          <Badge status={r.status} />
+                          <Badge status={r.status} label={shipmentLabel(r)} />
                         ) : key === "substatus" ? (
                           r.substatus ? (
                             <span className="substatus-text">
@@ -512,7 +513,7 @@ export function ShipmentTable({
                               </Link>
                             </>
                           ) : (
-                            <span className="menu-disabled" title="Simulated documents unavailable for fixtures">
+                            <span className="menu-disabled" title="Simulated documents unavailable for historical samples">
                               3–5. Documents (unavailable)
                             </span>
                           )}

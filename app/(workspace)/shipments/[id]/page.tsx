@@ -1,3 +1,4 @@
+import { shipmentLabel } from "@/lib/shipment-display";
 import {ShipmentUpdates} from "@/components/shipment-updates";
 import {shipmentUpdates} from "@/lib/updates";
 import Link from "next/link";
@@ -75,7 +76,7 @@ export default async function ShipmentDetail({
           s.direction === "reverse" ? "RETURN SHIPMENT" : "SHIPMENT DETAILS"
         }
         title={s.awb || s.reference}
-        description={`${s.carrier} · ${s.service || "Historical fixture"} · ${s.reference}`}
+        description={`${s.carrier} · ${s.service || "Historical sample"} · ${s.reference}`}
       >
         <Link
           className="button button-secondary"
@@ -118,7 +119,7 @@ export default async function ShipmentDetail({
       <p className="notice">
         {s.mode === "simulator"
           ? simulationNotice
-          : "Historical synthetic fixture. No operational tracking, documents or booking are available."}
+          : "Historical sample. No operational tracking, documents or booking are available."}
       </p>
       <div className="order-detail-grid">
         {s.direction === "forward" && (
@@ -129,7 +130,10 @@ export default async function ShipmentDetail({
         )}
         <div>
           <section className="card op-panel">
-            <Badge status={s.status} />
+            <Badge status={s.status} label={shipmentLabel({
+                status: s.status, substatus: s.substatus, mode: s.mode,
+                pickup_status: activePickup?.status,
+              })} />
             <h2>{s.direction === "reverse" ? "Return" : "Dispatch"} summary</h2>
             <dl className="op-details">
               <div>
@@ -313,6 +317,8 @@ export default async function ShipmentDetail({
             <TrackingProgress
               status={s.status}
               substatus={s.substatus}
+              mode={s.mode}
+              pickup_status={activePickup?.status}
               direction={s.direction}
               events={events}
             />

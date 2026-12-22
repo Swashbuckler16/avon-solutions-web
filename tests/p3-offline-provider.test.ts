@@ -760,6 +760,9 @@ test("M01 one-click waybill recovers after no-receipt interruption, blocks pendi
     assert.equal(lateReconciled.state, "booked");
     const lateWaybill = generateWaybill(fx.db, fx.user, { order_id: lateOrderId }, t0 + 500);
     assert.equal(lateWaybill.id, lateReconciled.id);
+    assert.equal(lateReconciled.awb, lateWaybill.awb);
+    const repeated = reconcileBooking(fx.db, fx.user, { order_id: lateOrderId });
+    assert.equal(repeated.awb, lateWaybill.awb);
   } finally {
     fx.db.close();
   }

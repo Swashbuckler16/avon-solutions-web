@@ -1188,6 +1188,17 @@ tbody tr:hover {
 .dialog .muted {
   font-size: 13px;
 }
+.waybill-confirmation {
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.waybill-confirmation .eyebrow {
+  margin: 0;
+  color: var(--link);
+}
+.waybill-confirmation .muted {
+  margin: 12px 0 20px;
+}
 .guide-list {
   list-style: none;
   padding: 12px 0;
@@ -5061,6 +5072,14 @@ input[type="checkbox"] {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: 0.5rem;
+}
+.milestone-track .milestone-step.is-current .milestone-dot {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.tracking-progress-box > small {
+  display: block;
+  margin-top: 0.85rem;
 }
 .milestone-track-rto {
   margin-top: 0.6rem;

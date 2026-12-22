@@ -855,11 +855,11 @@ export function ProofUpload({ shipmentId }: { shipmentId: string }) {
 export function GenerateWaybillButton({
   orderId,
   compact = false,
-  openWaybill = true,
+  onReady,
 }: {
   orderId: string;
   compact?: boolean;
-  openWaybill?: boolean;
+  onReady?: (id: string, awb: string) => void;
 }) {
   const router = useRouter(),
     lock = useRef(false),
@@ -882,9 +882,8 @@ export function GenerateWaybillButton({
         { order_id: orderId },
       );
       setRecovery("none");
-      if (openWaybill) {
-        router.push(`/shipments/${result.id}/documents?type=waybill`);
-      }
+      if (onReady) onReady(result.id, result.awb);
+      else router.push(`/shipments/${result.id}/documents?type=waybill`);
       router.refresh();
     } catch (e) {
       const msg = (e as Error).message;
@@ -914,9 +913,8 @@ export function GenerateWaybillButton({
       setStatusNote(rec.message);
       if (rec.state === "booked" && rec.id) {
         setRecovery("none");
-        if (openWaybill) {
-          router.push(`/shipments/${rec.id}/documents?type=waybill`);
-        }
+        if (onReady && rec.awb) onReady(rec.id, rec.awb);
+        else router.push(`/shipments/${rec.id}/documents?type=waybill`);
         router.refresh();
       } else if (rec.state === "retryable") {
         setRecovery("none");
