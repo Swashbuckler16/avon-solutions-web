@@ -117,7 +117,7 @@ export default async function Orders({
     },
     {
       key: "shipped",
-      label: "Shipped",
+      label: "Shipment created",
       count: data.tabCounts.shipped,
       active: currentStatus === "shipped",
       href: withOverrides({ status: "shipped" }),
@@ -171,6 +171,8 @@ export default async function Orders({
       display = allWarehouses.find((w) => w.id === val)?.name || val;
     } else if (key === "trip") {
       display = allTrips.find((t) => t.id === val)?.code || val;
+    } else if (key === "status" && val === "shipped") {
+      display = "Shipment created";
     } else if (key === "ids") {
       display = `${data.bulkSummary?.unique_count ?? 0} pasted`;
     }
@@ -255,7 +257,7 @@ export default async function Orders({
                 <option value="">All statuses</option>
                 {["new", "unprocessed", "shipped", "cancelled"].map((s) => (
                   <option key={s} value={s}>
-                    {s}
+                    {s === "shipped" ? "Shipment created" : s}
                   </option>
                 ))}
               </select>

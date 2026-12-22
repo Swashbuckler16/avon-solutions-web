@@ -1236,6 +1236,12 @@ function parseClockTime(raw: string, label: string) {
   return clean;
 }
 
+// Shared by order and shipment views. The shipment alias must be s.
+export const SHIPMENT_PICKUP_STATUS_SQL = `COALESCE(
+  (SELECT p.status FROM pickup_requests p WHERE EXISTS(SELECT 1 FROM json_each(p.shipment_ids_json) WHERE value=s.id) ORDER BY p.created_at DESC,p.rowid DESC LIMIT 1),
+  'none'
+)`;
+
 export function listOrders(
   db: DatabaseSync,
   user: User,
@@ -1588,7 +1594,10 @@ export function listOrders(
 
   const rows = db
     .prepare(
-      `SELECT o.*,c.name merchant,w.name warehouse,s.id shipment_id,COALESCE(s.awb,json_extract(o.details,'$.external_awb')) awb,s.status shipment_status,s.carrier shipment_carrier,(${ORDER_SOURCE_SQL}) AS order_source
+      `SELECT o.*,c.name merchant,w.name warehouse,s.id shipment_id,COALESCE(s.awb,json_extract(o.details,'$.external_awb')) awb,s.status shipment_status,s.carrier shipment_carrier,
+        s.substatus shipment_substatus,s.mode shipment_mode,
+        CASE WHEN s.status='info_received' AND s.mode='simulator' THEN ${SHIPMENT_PICKUP_STATUS_SQL} END pickup_status,
+        (${ORDER_SOURCE_SQL}) AS order_source
       ${fromJoin}
       LEFT JOIN shipments s ON s.id=(SELECT id FROM shipments WHERE order_id=o.id AND direction='forward' AND status<>'cancelled' ORDER BY created_at DESC,id DESC LIMIT 1)
       WHERE ${where} ORDER BY ${sort} LIMIT ? OFFSET ?`,
@@ -1623,6 +1632,9 @@ export function listOrders(
       shipment_id: string | null;
       awb: string | null;
       shipment_status: string | null;
+      shipment_substatus: string | null;
+      shipment_mode: string | null;
+      pickup_status: string | null;
       shipment_carrier: string | null;
       order_source: string;
       tags: string[];

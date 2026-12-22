@@ -4,6 +4,7 @@ import type { User } from "./auth-core.ts";
 import {
   InputError,
   ORDER_SOURCE_SQL,
+  SHIPMENT_PICKUP_STATUS_SQL,
   record,
   text,
   multilineText,
@@ -1198,7 +1199,7 @@ export function shipmentDetail(db: DatabaseSync, user: User, id: string) {
       `SELECT p.id, p.pickup_ref, p.status, p.pickup_date, p.window_start, p.window_end
        FROM pickup_requests p
        WHERE EXISTS(SELECT 1 FROM json_each(p.shipment_ids_json) WHERE value=?)
-       ORDER BY p.created_at DESC LIMIT 1`,
+       ORDER BY p.created_at DESC,p.rowid DESC LIMIT 1`,
     )
     .get(id) as
     | {
@@ -1359,11 +1360,6 @@ const SHIPMENT_LABEL_STATUS_SQL = `CASE
   WHEN EXISTS(SELECT 1 FROM shipment_documents d WHERE d.shipment_id=s.id AND d.doc_type='label') THEN 'generated'
   ELSE 'not_generated'
 END`;
-
-const SHIPMENT_PICKUP_STATUS_SQL = `COALESCE(
-  (SELECT p.status FROM pickup_requests p WHERE EXISTS(SELECT 1 FROM json_each(p.shipment_ids_json) WHERE value=s.id) ORDER BY p.created_at DESC LIMIT 1),
-  'none'
-)`;
 
 const SHIPMENT_EFF_WH_SQL = `COALESCE(NULLIF(s.effective_warehouse_id,''), o.warehouse_id)`;
 
@@ -1696,7 +1692,7 @@ export function listShipments(
               (SELECT m.id FROM manifest_shipments ms JOIN manifests m ON m.id=ms.manifest_id WHERE ms.shipment_id=s.id AND ms.active=1 LIMIT 1) AS manifest_id,
               (SELECT m.manifest_no FROM manifest_shipments ms JOIN manifests m ON m.id=ms.manifest_id WHERE ms.shipment_id=s.id AND ms.active=1 LIMIT 1) AS manifest_no,
               (${SHIPMENT_PICKUP_STATUS_SQL}) AS pickup_status,
-              (SELECT p.pickup_ref FROM pickup_requests p WHERE EXISTS(SELECT 1 FROM json_each(p.shipment_ids_json) WHERE value=s.id) ORDER BY p.created_at DESC LIMIT 1) AS pickup_ref
+              (SELECT p.pickup_ref FROM pickup_requests p WHERE EXISTS(SELECT 1 FROM json_each(p.shipment_ids_json) WHERE value=s.id) ORDER BY p.created_at DESC,p.rowid DESC LIMIT 1) AS pickup_ref
        FROM shipments s JOIN orders o ON o.id=s.order_id
        WHERE ${clause}
        ORDER BY s.created_date DESC,s.created_at DESC,s.id DESC

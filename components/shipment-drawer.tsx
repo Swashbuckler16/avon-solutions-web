@@ -1,4 +1,5 @@
 "use client";
+import { shipmentLabel } from "@/lib/shipment-display";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -78,20 +79,6 @@ type DrawerPayload = {
     amended: boolean;
     amendment_version: number;
   }[];
-};
-
-const MILESTONES = [
-  { key: "info_received", label: "Info received" },
-  { key: "in_transit", label: "In transit" },
-  { key: "out_for_delivery", label: "Out for delivery" },
-  { key: "delivered", label: "Delivered" },
-] as const;
-
-const MILESTONE_RANK: Record<string, number> = {
-  info_received: 0,
-  in_transit: 1,
-  out_for_delivery: 2,
-  delivered: 3,
 };
 
 export function ShipmentDrawer({
@@ -241,7 +228,6 @@ export function ShipmentDrawer({
   }
 
   const s = data?.shipment;
-  const rank = s ? (MILESTONE_RANK[s.status] ?? -1) : -1;
 
   return (
     <div className="drawer-backdrop" role="presentation">
@@ -267,7 +253,10 @@ export function ShipmentDrawer({
             <h2>{s ? s.awb || s.reference : "Loading shipment…"}</h2>
             {s && (
               <div className="drawer-subtitle">
-                <Badge status={s.status} />
+                <Badge status={s.status} label={shipmentLabel({
+                  status: s.status, substatus: s.substatus, mode: s.mode,
+                  pickup_status: data?.activePickup?.status,
+                })} />
                 <span>
                   {s.carrier} · {s.service || "Historical fixture"}
                 </span>
@@ -604,6 +593,8 @@ export function ShipmentDrawer({
               <TrackingProgress
                 status={s.status}
                 substatus={s.substatus}
+                mode={s.mode}
+                pickup_status={data.activePickup?.status}
                 direction={s.direction}
                 events={data.events}
               />
@@ -627,7 +618,7 @@ export function ShipmentDrawer({
                 <ol className="event-list">
                   {data.events.map((ev) => (
                     <li key={ev.id}>
-                      <Badge status={ev.status} />{" "}
+                      <Badge status={ev.status} label={trackingSubstatusLabel(ev.substatus || "", ev.status)} />{" "}
                       <strong>{ev.location || "Local hub"}</strong>
                       <time>
                         Occurred{" "}

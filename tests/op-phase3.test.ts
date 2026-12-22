@@ -1,3 +1,4 @@
+import { shipmentLabel } from "../lib/shipment-display.ts";
 import { overview } from "../lib/overview.ts";
 import { performance } from "../lib/performance.ts";
 import { listExceptionCases } from "../lib/operations.ts";
@@ -503,6 +504,21 @@ test("Tests 9, 10, 11, 12, 13: Manifest uniqueness, dual-connection concurrency,
       const s1 = quickBook(db, opA, o1);
       const s2 = quickBook(db, opA, o2);
 
+      function assertStage(expected: string) {
+        const order = listOrders(db, opA, new URLSearchParams({ status: "shipped" }))
+          .rows.find((row) => row.id === o1);
+        assert.ok(order?.shipment_status);
+        assert.equal(shipmentLabel({
+          status: order.shipment_status, substatus: order.shipment_substatus,
+          mode: order.shipment_mode, pickup_status: order.pickup_status,
+        }), expected);
+        const shipment = listShipments(db, opA, new URLSearchParams())
+          .rows.find((row) => row.id === s1.id);
+        assert.ok(shipment);
+        assert.equal(shipmentLabel(shipment), expected);
+      }
+      assertStage("Shipment booked");
+
       // Test 10: Two separate SQLite connections trying to manifest s1 -> second MUST fail!
       const m1 = createManifest(db, opA, { shipment_ids: [s1.id, s2.id], finalize: false });
       assert.throws(
@@ -569,6 +585,7 @@ test("Tests 9, 10, 11, 12, 13: Manifest uniqueness, dual-connection concurrency,
       // Submitting pickup request MUST NOT mark shipment collected!
       assert.equal(getShipment(db, opA, s1.id).status, "info_received");
 
+      assertStage("Pickup requested");
       // Replay with same request_key returns existing pickup without duplicating
       const pkuReplay = createPickupRequest(db, opA, {
         manifest_id: replaced.new_id,
@@ -602,6 +619,7 @@ test("Tests 9, 10, 11, 12, 13: Manifest uniqueness, dual-connection concurrency,
       assert.equal(getShipment(db, opA, s1.id).substatus, "pickup_registered");
       assert.equal(getShipment(db, opA, s1.id).status, "info_received");
 
+      assertStage("Pickup scheduled");
       // Reschedule -> Missed pickup -> triggers exactly ONE NPR case!
       const resch = transitionPickupRequest(db, opA, {
         id: pku1.id,
@@ -612,12 +630,14 @@ test("Tests 9, 10, 11, 12, 13: Manifest uniqueness, dual-connection concurrency,
         window_end: "18:00",
         note: "Moved to afternoon slot",
       });
+      assertStage("Pickup rescheduled");
       const missed = transitionPickupRequest(db, opA, {
         id: pku1.id,
         revision: resch.pickup.revision,
         status: "missed",
         note: "Courier did not arrive before dock close",
       });
+      assertStage("Pickup exception");
       assert.equal(missed.npr_case_ids.length, 1);
       const nprCount = Number(
         db
@@ -646,6 +666,7 @@ test("Tests 9, 10, 11, 12, 13: Manifest uniqueness, dual-connection concurrency,
       assert.equal(s1After.status, "in_transit");
       assert.equal(s1After.substatus, "picked_up");
 
+      assertStage("Picked up");
       // Audit ID 27 pickup_status filter finds s1 as collected
       const collList = listShipments(
         db,

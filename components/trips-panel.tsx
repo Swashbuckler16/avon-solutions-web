@@ -304,7 +304,7 @@ export function TripsPanel({
                   <span>{trip.ready_orders} ready</span>
                   {trip.held_orders > 0 && <span>{trip.held_orders} held</span>}
                   {trip.shipped_orders > 0 && (
-                    <span>{trip.shipped_orders} shipped</span>
+                    <span>{trip.shipped_orders} with shipments</span>
                   )}
                   {trip.cancelled_orders > 0 && (
                     <span>{trip.cancelled_orders} cancelled</span>

@@ -109,7 +109,7 @@ export async function ShipmentWorklist({
   const detailedTabs = [
     {
       key: "info_received",
-      label: "Info received",
+      label: "Awaiting pickup",
       count: data.tabCounts.info_received,
     },
     {
@@ -160,7 +160,7 @@ export async function ShipmentWorklist({
     const display =
       key === "awbs"
         ? `${data.awbSummary?.unique_count ?? 0} pasted`
-        : val.replaceAll("_", " ");
+        : key === "status" && val === "info_received" ? "Awaiting pickup" : val.replaceAll("_", " ");
     activeChips.push({
       key,
       label: `${label}: ${display}`,
