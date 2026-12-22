@@ -1,4 +1,5 @@
 "use client";
+import { shipmentLabel } from "@/lib/shipment-display";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -46,7 +47,7 @@ const SHIPMENT_COLUMNS = [
   ["warehouse", "Effective pickup"],
   ["carrier", "Carrier / service"],
   ["status", "Status"],
-  ["substatus", "Substatus"],
+  ["substatus", "Tracking scan"],
   ["payment_mode", "Payment"],
   ["source", "Source"],
   ["expected_delivery", "Expected delivery"],
@@ -375,7 +376,7 @@ export function ShipmentTable({
                             <small className="sample-label">{r.service}</small>
                           </>
                         ) : key === "status" ? (
-                          <Badge status={r.status} />
+                          <Badge status={r.status} label={shipmentLabel(r)} />
                         ) : key === "substatus" ? (
                           r.substatus ? (
                             <span className="substatus-text">

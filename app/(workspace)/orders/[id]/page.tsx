@@ -1,3 +1,4 @@
+import { shipmentLabel } from "@/lib/shipment-display";
 import { pendingBookingForOrder } from "@/lib/shipping";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -5,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/auth-core";
 import { getDb } from "@/lib/db";
 import {
+  SHIPMENT_PICKUP_STATUS_SQL,
   getOrder,
   orderEvents,
   InputError,
@@ -36,7 +38,10 @@ export default async function Detail({
     editable = can(user.role, "operate"),
     activeShipment = db
       .prepare(
-        "SELECT id,awb,carrier,service,status,mode FROM shipments WHERE order_id=? AND direction='forward' AND status<>'cancelled' ORDER BY created_at DESC,id DESC LIMIT 1",
+        `SELECT id,awb,carrier,service,status,mode,substatus,
+          ${SHIPMENT_PICKUP_STATUS_SQL} AS pickup_status
+         FROM shipments s WHERE order_id=? AND direction='forward' AND status<>'cancelled'
+         ORDER BY created_at DESC,id DESC LIMIT 1`,
       )
       .get(id) as
       | {
@@ -46,6 +51,8 @@ export default async function Detail({
           service: string;
           status: string;
           mode: string;
+          substatus: string;
+          pickup_status: string;
         }
       | undefined,
     pendingBooking = pendingBookingForOrder(db, user, id),
@@ -151,7 +158,11 @@ export default async function Detail({
         ))}
       <div className="order-detail-grid">
         <section className="card op-panel">
-          <Badge status={order.status} />
+          {activeShipment && order.status === "shipped" ? (
+            <Badge status={activeShipment.status} label={shipmentLabel(activeShipment)} />
+          ) : (
+            <Badge status={order.status} />
+          )}
           <h2>Dispatch summary</h2>
           <dl className="op-details">
             <div>

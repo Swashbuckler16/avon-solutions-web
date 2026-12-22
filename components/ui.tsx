@@ -14,12 +14,11 @@ export function Brand({ light = false }: { light?: boolean }) {
     </div>
   );
 }
-export function Badge({ status }: { status: string }) {
-  const label = status.replaceAll("_", " ");
+export function Badge({ status, label }: { status: string; label?: string }) {
   return (
     <span className={`badge badge-${status}`}>
       <span className="badge-dot" />
-      {label}
+      {label ?? (status === "shipped" ? "Shipment created" : status.replaceAll("_", " "))}
     </span>
   );
 }

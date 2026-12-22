@@ -1,3 +1,4 @@
+import { shipmentLabel } from "@/lib/shipment-display";
 import {ShipmentUpdates} from "@/components/shipment-updates";
 import {shipmentUpdates} from "@/lib/updates";
 import Link from "next/link";
@@ -129,7 +130,10 @@ export default async function ShipmentDetail({
         )}
         <div>
           <section className="card op-panel">
-            <Badge status={s.status} />
+            <Badge status={s.status} label={shipmentLabel({
+                status: s.status, substatus: s.substatus, mode: s.mode,
+                pickup_status: activePickup?.status,
+              })} />
             <h2>{s.direction === "reverse" ? "Return" : "Dispatch"} summary</h2>
             <dl className="op-details">
               <div>
@@ -313,6 +317,8 @@ export default async function ShipmentDetail({
             <TrackingProgress
               status={s.status}
               substatus={s.substatus}
+              mode={s.mode}
+              pickup_status={activePickup?.status}
               direction={s.direction}
               events={events}
             />

@@ -1,4 +1,5 @@
 "use client";
+import { shipmentLabel } from "@/lib/shipment-display";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -26,6 +27,9 @@ export type OrderRow = {
   awb: string | null;
   shipment_status: string | null;
   shipment_carrier: string | null;
+  shipment_substatus: string | null;
+  shipment_mode: string | null;
+  pickup_status: string | null;
   order_source?: string;
   tags?: string[];
   trips?: { id: string; code: string; name: string; status: string }[];
@@ -814,7 +818,16 @@ export function OrderList({
                   )}
                 </td>
                 <td>
-                  <Badge status={row.status} />
+                  {row.status === "shipped" && row.shipment_status ? (
+                    <Badge status={row.shipment_status} label={shipmentLabel({
+                      status: row.shipment_status,
+                      substatus: row.shipment_substatus,
+                      mode: row.shipment_mode,
+                      pickup_status: row.pickup_status,
+                    })} />
+                  ) : (
+                    <Badge status={row.status} />
+                  )}
                 </td>
                 {ORDER_COLUMNS.filter(([key]) => !hidden.includes(key)).map(
                   ([key]) => (
