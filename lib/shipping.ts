@@ -298,6 +298,7 @@ export type BookingResult = {
   state: "booked" | "retryable" | "unknown";
   booking_ref?: string;
   id?: string;
+  awb?: string | null;
   price_paise?: number;
   message: string;
 };
@@ -324,7 +325,7 @@ function status(db: DatabaseSync, user: User, attempt?: Attempt): BookingResult 
   const booking_ref = attempt?.booking_ref;
   if (attempt?.shipment_id) {
     const s = getShipment(db, user, attempt.shipment_id);
-    return { state: "booked", booking_ref, id: s.id, price_paise: s.price_paise,
+    return { state: "booked", booking_ref, id: s.id, awb: s.awb, price_paise: s.price_paise,
       message: "Existing simulated booking recovered. No duplicate created." };
   }
   if (!attempt || attempt.outcome === "retryable")
@@ -405,7 +406,7 @@ function settle(db: DatabaseSync, user: User, attempt: Attempt, result: Decision
     db.prepare(
       "UPDATE booking_attempts SET outcome='booked',shipment_id=? WHERE booking_ref=?",
     ).run(id, ref);
-    return { state: "booked", booking_ref: ref, id, price_paise: result.price_paise,
+    return { state: "booked", booking_ref: ref, id, awb, price_paise: result.price_paise,
       message: "Simulated shipment booked. No real pickup or charge." };
   });
 }

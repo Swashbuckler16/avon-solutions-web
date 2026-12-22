@@ -913,7 +913,8 @@ export function GenerateWaybillButton({
       setStatusNote(rec.message);
       if (rec.state === "booked" && rec.id) {
         setRecovery("none");
-        if (!onReady) router.push(`/shipments/${rec.id}/documents?type=waybill`);
+        if (onReady && rec.awb) onReady(rec.id, rec.awb);
+        else router.push(`/shipments/${rec.id}/documents?type=waybill`);
         router.refresh();
       } else if (rec.state === "retryable") {
         setRecovery("none");
