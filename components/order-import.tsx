@@ -24,6 +24,8 @@ import {
 } from "@/lib/order-format";
 import {
   MAX_IMPORT_ROWS,
+  importFeedback,
+  importRowStatus,
   buildCorrectionsCsv,
   buildPreviewKeysForBatch,
   extractSavedGroupByOrder,
@@ -128,15 +130,17 @@ export function OrderImport({
       () => new Map(),
     ),
     [resultFilter, setResultFilter] = useState<
-      "all" | "error" | "ready" | "imported"
+      "all" | "existing" | "error" | "ready" | "imported"
     >("all"),
     [previewReady, setPreviewReady] = useState(false),
     [partialConfirmed, setPartialConfirmed] = useState(false),
     [message, setMessage] = useState(""),
     [errorBanner, setErrorBanner] = useState(""),
-    [busy, setBusy] = useState(false);
+    [activity, setActivity] = useState<"read" | "validate" | "import" | "mapper" | null>(null);
+  const busy = activity !== null;
 
   const resetResults = () => {
+    setMessage("");
     setPreviewReady(false);
     setPartialConfirmed(false);
     setResultsByIndex(new Map());
@@ -177,14 +181,25 @@ export function OrderImport({
     [sourceRows, mapping, groupByOrder, resultsByIndex],
   );
 
+  const importedOrders = useMemo(() => {
+    const orders = new Map<string, string>();
+    for (const result of results) {
+      if (result.status === "imported" && result.id)
+        orders.set(result.id, result.reference);
+    }
+    return orders;
+  }, [results]);
+
   const filteredResults = useMemo(() => {
     if (resultFilter === "all") return results;
-    return results.filter((r) => r.status === resultFilter);
+    return results.filter((r) => importRowStatus(r) === resultFilter);
   }, [results, resultFilter]);
 
   const activeWarehouses = warehouses.filter(
     (w) => w.active && w.customer_id === customer,
   );
+  const complete = sourceRows.length > 0 && summary.importedItems === sourceRows.length;
+  const errorRows = summary.rejectedRows - summary.existingRows;
   const needsPartialConfirm =
     previewReady && summary.readyOrders > 0 && summary.rejectedRows > 0;
 
@@ -205,7 +220,7 @@ export function OrderImport({
     for (let b = 0; b < plan.batches.length; b++) {
       const batch = plan.batches[b];
       setMessage(
-        `${commit ? "Importing" : "Validating"} batch ${b + 1} of ${plan.batches.length} (${processedRows + batch.rows.length} of ${targetRows.length} rows)…`,
+        `${commit ? "Importing" : "Validating"} batch ${b + 1} of ${plan.batches.length} · ${processedRows} of ${targetRows.length} rows checked…`,
       );
       const previewKeys = commit
         ? buildPreviewKeysForBatch(batch, preserveExisting)
@@ -257,7 +272,9 @@ export function OrderImport({
   }
 
   async function handleValidate(failedOnly = false) {
-    setBusy(true);
+    setActivity("validate");
+    setResultFilter("all");
+    setMessage("");
     setPreviewReady(false);
     setErrorBanner("");
     setPartialConfirmed(false);
@@ -279,27 +296,18 @@ export function OrderImport({
       const updated = await runBatches(target, false, failedOnly ? resultsByIndex : new Map());
       const stats = summarizeImport(sourceRows, mapping, groupByOrder, updated);
       setPreviewReady(stats.readyOrders > 0);
-      if (stats.readyOrders === 0 && stats.rejectedRows > 0) {
-        setMessage(
-          `Preview checked: 0 valid orders and ${stats.rejectedRows} rejected row(s). Export corrections or review existing orders below.`,
-        );
-      } else {
-        setMessage(
-          failedOnly
-            ? `Re-validated failed groups: ${stats.readyOrders} order(s) ready, ${stats.rejectedRows} rejected row(s). Nothing new has been saved yet.`
-            : `Preview checked: ${stats.readyOrders} order(s) (${stats.readyItems} items, ${stats.readyBoxes} boxes) ready, ${stats.rejectedRows} rejected row(s). Nothing has been imported yet.`,
-        );
-      }
+      setMessage(importFeedback(stats, false));
     } catch (error) {
       setErrorBanner((error as Error).message);
       setMessage("");
     } finally {
-      setBusy(false);
+      setActivity(null);
     }
   }
 
   async function handleImport() {
-    setBusy(true);
+    setActivity("import");
+    setResultFilter("all");
     setErrorBanner("");
     setPreviewReady(false);
     setPartialConfirmed(false);
@@ -310,22 +318,7 @@ export function OrderImport({
       );
       const updated = await runBatches(pendingRows, true, resultsByIndex);
       const stats = summarizeImport(sourceRows, mapping, groupByOrder, updated);
-      const parts = [
-        `${stats.importedOrders} order(s) imported (${stats.importedItems} items, ${stats.importedBoxes} boxes)`,
-      ];
-      if (stats.existingOrders > 0) {
-        parts.push(
-          `${stats.existingOrders} reference conflicts (skipped without overwriting)`,
-        );
-      }
-      if (stats.rejectedRows - stats.existingRows > 0) {
-        parts.push(
-          `${stats.rejectedRows - stats.existingRows} row(s) rejected`,
-        );
-      }
-      setMessage(
-        `Import finished: ${parts.join(" · ")}. Review links or export corrections below.`,
-      );
+      setMessage(importFeedback(stats, true));
       router.refresh();
     } catch (error) {
       setErrorBanner(
@@ -333,7 +326,7 @@ export function OrderImport({
       );
       setMessage("");
     } finally {
-      setBusy(false);
+      setActivity(null);
     }
   }
 
@@ -485,7 +478,7 @@ export function OrderImport({
             <label className="upload-dropzone">
               <Upload size={22} />
               <strong>
-                {fileName ? `Loaded: ${fileName}` : "Upload Excel File"}
+                {activity === "read" ? "Reading file…" : fileName ? `Loaded: ${fileName}` : "Upload Excel File"}
               </strong>
               <span className="muted">
                 Choose .xlsx, .csv, or .tsv (up to 5 MB / 5,000 rows)
@@ -507,7 +500,7 @@ export function OrderImport({
                   setFileName("");
                   setMessage("");
                   if (!file) return;
-                  setBusy(true);
+                  setActivity("read");
                   try {
                     if (file.size > 5_000_000)
                       throw new Error(
@@ -591,7 +584,7 @@ export function OrderImport({
                   } catch (error) {
                     setErrorBanner((error as Error).message);
                   } finally {
-                    setBusy(false);
+                    setActivity(null);
                   }
                 }}
               />
@@ -689,7 +682,7 @@ export function OrderImport({
                           className="button button-secondary"
                           disabled={busy}
                           onClick={async () => {
-                            setBusy(true);
+                            setActivity("mapper");
                             setErrorBanner("");
                             try {
                               await operation("mapping_delete", {
@@ -702,7 +695,7 @@ export function OrderImport({
                             } catch (error) {
                               setErrorBanner((error as Error).message);
                             } finally {
-                              setBusy(false);
+                              setActivity(null);
                             }
                           }}
                         >
@@ -748,7 +741,7 @@ export function OrderImport({
                 className="button button-secondary"
                 disabled={busy || !name.trim()}
                 onClick={async () => {
-                  setBusy(true);
+                  setActivity("mapper");
                   setErrorBanner("");
                   try {
                     const payload = withSavedGroupByOrder(
@@ -767,7 +760,7 @@ export function OrderImport({
                   } catch (error) {
                     setErrorBanner((error as Error).message);
                   } finally {
-                    setBusy(false);
+                    setActivity(null);
                   }
                 }}
               >
@@ -843,19 +836,25 @@ export function OrderImport({
               </tbody>
             </table>
           </div>
-          <div className="op-actions">
-            <button
-              type="button"
-              className="button"
-              disabled={busy || !customer || !warehouse}
-              onClick={() => handleValidate(false)}
-            >
-              {busy ? "Checking…" : "Validate import"}
-            </button>
-          </div>
+          {!complete && (
+            <div className="op-actions">
+              <button
+                type="button"
+                className="button"
+                disabled={busy || !customer || !warehouse}
+                onClick={() => handleValidate(false)}
+              >
+                {activity === "validate" ? "Validating…" : "Validate import"}
+              </button>
+              {!warehouse && <small>Choose a customer and pickup location before validating.</small>}
+            </div>
+          )}
         </section>
       )}
 
+      <p className="op-message" role="status">
+        {message}
+      </p>
       {errorBanner && (
         <div className="alert alert-error" role="alert">
           <AlertTriangle size={18} />
@@ -865,7 +864,35 @@ export function OrderImport({
 
       {results.length > 0 && (
         <section className="card op-panel">
-          <h2>3. Review order & row results</h2>
+          <h2>{complete ? "Import complete" : "3. Review order & row results"}</h2>
+          {!busy && (
+            <div className="op-actions">
+              {summary.importedOrders > 0 && (
+                <details>
+                  <summary className="text-link">View imported orders ({importedOrders.size})</summary>
+                  <ul className="import-order-links">
+                    {Array.from(importedOrders, ([id, reference]) => (
+                      <li key={id}>
+                        <Link prefetch={false} href={"/orders/" + id} className="text-link">
+                          {reference}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => {
+                  correcting.current = false;
+                  fileInputRef.current?.click();
+                }}
+              >
+                <Upload size={15} /> Upload another file
+              </button>
+            </div>
+          )}
           <div className="import-summary-grid" aria-label="Import totals">
             <div className="import-stat">
               <span>Orders</span>
@@ -906,16 +933,11 @@ export function OrderImport({
                   : "valid packages"}
               </small>
             </div>
-            <div
-              className={`import-stat ${summary.rejectedRows > 0 ? "is-error" : ""}`}
-            >
-              <span>Rejected rows</span>
-              <strong>{summary.rejectedRows}</strong>
+            <div className={`import-stat ${errorRows ? "is-error" : ""}`}>
+              <span>Rows with errors</span>
+              <strong>{errorRows}</strong>
               <small>
-                {summary.rejectedOrders} group(s)
-                {summary.existingOrders > 0
-                  ? ` · ${summary.existingOrders} reference conflicts`
-                  : ""}
+                {summary.existingRows} skipped due to existing references
               </small>
             </div>
           </div>
@@ -930,7 +952,7 @@ export function OrderImport({
               />
               <span>
                 <strong>Confirm partial import:</strong>{" "}
-                {summary.rejectedRows} rejected row(s) across{" "}
+                {errorRows} rows with errors and {summary.existingRows} reference conflicts across{" "}
                 {summary.rejectedOrders} order group(s) will be skipped cleanly
                 (no partial order is ever written). Only the{" "}
                 {summary.readyOrders} complete valid order(s) (
@@ -941,24 +963,26 @@ export function OrderImport({
           )}
 
           <div className="op-actions">
-            <button
-              type="button"
-              className="button"
-              disabled={
-                busy ||
-                !previewReady ||
-                summary.readyOrders === 0 ||
-                (needsPartialConfirm && !partialConfirmed)
-              }
-              onClick={handleImport}
-            >
-              {busy
-                ? "Importing…"
-                : summary.rejectedRows > 0
-                  ? `Import ${summary.readyOrders} valid order${summary.readyOrders === 1 ? "" : "s"}`
-                  : `Import ${summary.readyOrders} order${summary.readyOrders === 1 ? "" : "s"}`}
-            </button>
-            {summary.rejectedRows > 0 && (
+            {(previewReady || activity === "import") && (
+              <button
+                type="button"
+                className="button"
+                disabled={
+                  busy ||
+                  !previewReady ||
+                  summary.readyOrders === 0 ||
+                  (needsPartialConfirm && !partialConfirmed)
+                }
+                onClick={handleImport}
+              >
+                {activity === "import"
+                  ? "Importing…"
+                  : summary.rejectedRows > 0
+                    ? `Import ${summary.readyOrders} valid order${summary.readyOrders === 1 ? "" : "s"}`
+                    : `Import ${summary.readyOrders} order${summary.readyOrders === 1 ? "" : "s"}`}
+              </button>
+            )}
+            {errorRows > 0 && (
               <>
                 <button
                   type="button"
@@ -1021,11 +1045,12 @@ export function OrderImport({
             </button>
           </div>
 
-          <div className="carrier-tabs" role="group" aria-label="Filter rows">
+          <div className="carrier-tabs import-filters" role="group" aria-label="Filter rows">
             {(
               [
                 ["all", "All rows", results.length],
-                ["error", "Rejected", summary.rejectedRows],
+                ["existing", "Existing references", summary.existingRows],
+                ["error", "Errors", errorRows],
                 [
                   "ready",
                   "Ready",
@@ -1070,7 +1095,7 @@ export function OrderImport({
                 ) : (
                   filteredResults.map((r) => {
                     const isExisting =
-                      r.status === "error" && Boolean(r.existing_id);
+                      importRowStatus(r) === "existing";
                     return (
                       <tr key={r.row}>
                         <td>{r.row}</td>
@@ -1115,9 +1140,6 @@ export function OrderImport({
           </div>
         </section>
       )}
-      <p className="op-message" role="status">
-        {message}
-      </p>
     </>
   );
 }
