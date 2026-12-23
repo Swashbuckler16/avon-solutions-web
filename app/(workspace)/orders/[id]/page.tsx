@@ -1,3 +1,4 @@
+import { CopyValue } from "@/components/copy-value";
 import { shipmentLabel } from "@/lib/shipment-display";
 import { pendingBookingForOrder } from "@/lib/shipping";
 import Link from "next/link";
@@ -169,19 +170,23 @@ export default async function Detail({
           <dl className="op-details">
             <div>
               <dt>Order reference</dt>
-              <dd>{order.reference}</dd>
+              <dd>{order.reference}<CopyValue value={order.reference} label="order reference" /></dd>
             </div>
             <div>
               <dt>Parcel reference</dt>
-              <dd>{order.parcel_reference || "Not assigned"}</dd>
+              <dd>
+                {order.parcel_reference || "Not assigned"}
+                {order.parcel_reference && <CopyValue value={order.parcel_reference} label="parcel reference" />}
+              </dd>
             </div>
             <div>
               <dt>Tracking No / AWB</dt>
               <dd>
                 {activeShipment?.awb ? (
-                  <Link href={`/shipments/${activeShipment.id}`}>
-                    {activeShipment.awb}
-                  </Link>
+                  <>
+                    <Link href={`/shipments/${activeShipment.id}`}>{activeShipment.awb}</Link>
+                    <CopyValue value={activeShipment.awb} label="AWB" />
+                  </>
                 ) : (
                   d.external_awb || (order.synthetic && !d.recipient ? "Unavailable for this sample" : "Not generated yet")
                 )}
