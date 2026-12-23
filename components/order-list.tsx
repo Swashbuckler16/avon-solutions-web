@@ -154,7 +154,11 @@ export function OrderList({
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === "object") {
-          setSelectionMap(parsed as Record<string, SelectedEntry>);
+          // Old selections lack eligibility metadata and must be reselected.
+          const entries = Object.entries(parsed as Record<string, SelectedEntry>);
+          setSelectionMap(Object.fromEntries(entries.filter(
+            ([id, entry]) => entry?.id === id && entry.incompleteSample === false,
+          )));
         }
       }
     } catch {
@@ -173,12 +177,13 @@ export function OrderList({
         const existing = next[row.id];
         if (
           existing &&
-          (existing.incompleteSample === undefined ||
+          (existing.incompleteSample !== Boolean(row.synthetic && !row.customer_id) ||
             existing.revision !== row.revision ||
             existing.status !== row.status ||
             existing.reference !== row.reference)
         ) {
-          next[row.id] = selectionEntry(row);
+          if (row.synthetic && !row.customer_id) delete next[row.id];
+          else next[row.id] = selectionEntry(row);
           changed = true;
         }
       }
@@ -205,7 +210,7 @@ export function OrderList({
   }, [initialHiddenColumns]);
 
   const selectedEntries = useMemo(
-    () => Object.values(selectionMap).filter(entry => entry.incompleteSample === false),
+    () => Object.values(selectionMap),
     [selectionMap],
   );
   const selectedIds = useMemo(

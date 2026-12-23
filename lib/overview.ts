@@ -63,6 +63,7 @@ export function overview(
               sum(CASE WHEN e.status<>'resolved' THEN 1 ELSE 0 END) AS active
        FROM case_details e WHERE (e.customer_id=? OR ? IS NULL)
          AND date(e.created_at/1000,'unixepoch') BETWEEN ? AND ?
+         ${hideSamples ? "AND NOT EXISTS (SELECT 1 FROM main.shipments s JOIN main.orders o ON o.id=s.order_id WHERE s.id=e.shipment_id AND (o.synthetic=1 OR s.mode='fixture'))" : ""}
        GROUP BY e.kind`,
     )
     .all(customerId, customerId, start, end) as {

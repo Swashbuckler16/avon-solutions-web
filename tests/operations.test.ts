@@ -155,6 +155,11 @@ test("hiding historical samples retains simulator bookings and customer isolatio
       await seed(fixtures);
       const hidden = { ...x.staff, hideSamples: true };
       const all = new URLSearchParams();
+      fixtures.prepare(
+        "INSERT INTO exception_cases(id,shipment_id,kind,reason,created_at) SELECT 'sample-case',id,'ndr','Test',? FROM shipments WHERE mode='fixture' LIMIT 1",
+      ).run(Date.now());
+      assert.equal(overview(fixtures, 30).ndrOpen, 1);
+      assert.equal(overview(fixtures, 30, "", new Date(), null, true).ndrOpen, 0);
       assert.equal(overview(fixtures, 30).orders, 48);
       assert.equal(overview(fixtures, 30, "", new Date(), null, true).orders, 0);
       assert.equal(listOrders(fixtures, hidden, all).total, 0);
