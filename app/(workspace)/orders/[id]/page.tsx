@@ -69,7 +69,7 @@ export default async function Detail({
         description={`${order.customer} · ${order.created_date} IST · ${order.synthetic ? "Sample order" : "Local order"}`}
       >
         <Link className="button button-secondary" href="/orders">
-          All orders
+          Back to orders
         </Link>
         {editable && (
           <Link

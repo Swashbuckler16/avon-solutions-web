@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/auth-core";
@@ -33,7 +34,9 @@ export default async function Edit({
         eyebrow="ORDER MANAGEMENT"
         title={`Edit ${order.reference}`}
         description="Changes are saved with a revision check and recorded in the audit history."
-      />
+      >
+        <Link className="button button-secondary" href={`/orders/${id}`}>Back to order</Link>
+      </PageHeading>
       <OrderEditor
         customers={customers(db, user)}
         warehouses={warehouses(db, user)}

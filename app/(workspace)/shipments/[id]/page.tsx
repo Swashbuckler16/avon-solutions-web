@@ -82,7 +82,7 @@ export default async function ShipmentDetail({
           className="button button-secondary"
           href={s.direction === "reverse" ? "/returns" : "/shipments"}
         >
-          Back to worklist
+          {s.direction === "reverse" ? "Back to returns" : "Back to shipments"}
         </Link>
         {s.mode === "simulator" && (
           <>
