@@ -185,6 +185,10 @@ export function WarehouseWorkbench({
     action: "manifest_finalize" | "manifest_reprint" | "manifest_void" | "manifest_replace",
     manifest: ManifestSummary,
   ) {
+    if (action === "manifest_void" &&
+        !window.confirm(`Void manifest ${manifest.manifest_no}? This removes it from active handovers.`)) return;
+    if (action === "manifest_replace" &&
+        !window.confirm(`Replace manifest ${manifest.manifest_no}? Use the replacement for future handovers.`)) return;
     setBusy(true);
     setError("");
     setStatusMsg("");
@@ -246,6 +250,10 @@ export function WarehouseWorkbench({
     pickup: PickupRequestRecord,
     nextStatus: string,
   ) {
+    if (nextStatus === "cancelled" &&
+        !window.confirm(`Cancel pickup ${pickup.pickup_ref}? This ends the simulated pickup request.`)) return;
+    if (nextStatus === "missed" &&
+        !window.confirm(`Record pickup ${pickup.pickup_ref} as missed and open a pickup exception?`)) return;
     setBusy(true);
     setError("");
     setStatusMsg("");
