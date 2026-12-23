@@ -1,3 +1,4 @@
+import { WorklistShortcuts } from "@/components/worklist-shortcuts";
 import { customerLabel } from "@/lib/order-format";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
@@ -247,6 +248,8 @@ export default async function Orders({
             <label>
               Search
               <input
+                type="search"
+                aria-keyshortcuts="/"
                 name="q"
                 defaultValue={params.get("q") || ""}
                 placeholder="Order ref, parcel ref, AWB, customer or city"
@@ -333,6 +336,7 @@ export default async function Orders({
             </Link>
           </div>
 
+          <WorklistShortcuts />
           <div className="filter-drawers-row">
             <details className="filter-panel" open={hasAdvancedOpen}>
               <summary>
