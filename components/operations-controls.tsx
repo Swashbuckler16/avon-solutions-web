@@ -1,4 +1,5 @@
 "use client";
+import { OperationNotice } from "./operation-notice";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -117,7 +118,7 @@ export function OperationForm({
       <button className="button" disabled={busy}>
         {busy ? "Saving…" : button}
       </button>
-      {message && <p role={failed ? "alert" : "status"} className={failed ? "alert alert-error" : "alert alert-success"}>{message}</p>}
+      <OperationNotice message={message} tone={failed ? "error" : "success"} />
       {results.length > 0 && (
         <ul>
           {results.map((r, i) => (
@@ -484,11 +485,7 @@ export function RuleApplyControl({
           {message}
         </p>
       )}
-      {error && (
-        <p role="alert" className="export-error">
-          {error}
-        </p>
-      )}
+      <OperationNotice message={error} tone="error" />
     </div>
   );
 }

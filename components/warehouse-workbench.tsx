@@ -1,4 +1,5 @@
 "use client";
+import { OperationNotice } from "./operation-notice";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -283,6 +284,7 @@ export function WarehouseWorkbench({
           onClick={() => {
             setTab("picklists");
             setError("");
+            setStatusMsg("");
           }}
         >
           <ClipboardList size={15} aria-hidden="true" /> 1. Pick Lists ({pickListHistory.length})
@@ -295,6 +297,7 @@ export function WarehouseWorkbench({
           onClick={() => {
             setTab("manifests");
             setError("");
+            setStatusMsg("");
           }}
         >
           <FileCheck2 size={15} aria-hidden="true" /> 2. Handover Manifests ({manifests.length})
@@ -307,22 +310,15 @@ export function WarehouseWorkbench({
           onClick={() => {
             setTab("pickups");
             setError("");
+            setStatusMsg("");
           }}
         >
           <Truck size={15} aria-hidden="true" /> 3. Pickup Scheduling ({pickups.length})
         </button>
       </div>
 
-      {error && (
-        <p role="alert" className="export-error">
-          {error}
-        </p>
-      )}
-      {statusMsg && (
-        <p role="status" className="op-message">
-          {statusMsg}
-        </p>
-      )}
+      <OperationNotice message={error} tone="error" />
+      <OperationNotice message={statusMsg} />
 
       {/* TAB 1: WAREHOUSE PICK LISTS (AUDIT ID 31) */}
       {tab === "picklists" && (

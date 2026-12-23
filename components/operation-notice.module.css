@@ -1,0 +1,15 @@
+.notice[data-tone] {
+  --accent: var(--sky);
+  margin: 12px 0;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--surface));
+  color: var(--ink);
+}
+.notice[data-tone="error"] { --accent: var(--red); }
+.notice[data-tone="success"] { --accent: var(--teal); }
+.notice svg { flex: none; margin-top: 1px; color: var(--accent); }

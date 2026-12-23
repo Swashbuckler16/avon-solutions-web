@@ -7,6 +7,7 @@ import { Eye, MoreHorizontal, Printer, FileText } from "lucide-react";
 import { formatINR, trackingSubstatusLabel } from "@/lib/shipping-format";
 import { Badge } from "./ui";
 import { ShipmentDrawer } from "./shipment-drawer";
+import { OperationNotice } from "./operation-notice";
 import { operation } from "./operations-forms";
 
 export type ShipmentWorklistRow = {
@@ -270,16 +271,8 @@ export function ShipmentTable({
         )}
       </div>
 
-      {actionErr && (
-        <p role="alert" className="export-error">
-          {actionErr}
-        </p>
-      )}
-      {actionMsg && (
-        <p role="status" className="op-message">
-          {actionMsg}
-        </p>
-      )}
+      <OperationNotice message={actionErr} tone="error" />
+      <OperationNotice message={actionMsg} />
 
       <div className="table-scroll">
         <table>

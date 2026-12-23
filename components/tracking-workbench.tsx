@@ -1,4 +1,5 @@
 "use client";
+import { OperationNotice } from "./operation-notice";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download, Plus, RefreshCw, Upload } from "lucide-react";
@@ -406,6 +407,7 @@ export function TrackingWorkbench({
           onClick={() => {
             setTab("upload");
             setError("");
+            setStatusMsg("");
           }}
         >
           <Upload size={15} aria-hidden="true" /> Upload Tracking (External AWBs · {externalShipments.length})
@@ -418,22 +420,15 @@ export function TrackingWorkbench({
           onClick={() => {
             setTab("update");
             setError("");
+            setStatusMsg("");
           }}
         >
           <RefreshCw size={15} aria-hidden="true" /> Update Tracking (Manual &amp; Bulk Scans)
         </button>
       </div>
 
-      {error && (
-        <p role="alert" className="export-error">
-          {error}
-        </p>
-      )}
-      {statusMsg && (
-        <p role="status" className="op-message">
-          {statusMsg}
-        </p>
-      )}
+      <OperationNotice message={error} tone="error" />
+      <OperationNotice message={statusMsg} />
 
       {/* TAB 1: UPLOAD TRACKING (EXTERNAL AWB ENROLLMENT — AUDIT ID 36) */}
       {tab === "upload" && (
