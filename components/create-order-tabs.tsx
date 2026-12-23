@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import type { Customer, Order, Warehouse } from "@/lib/orders";
 import type { PackageProfile, SavedAddress, SkuMapping } from "@/lib/catalogs";
 import { OrderEditor } from "./operations-forms";
@@ -26,10 +26,18 @@ export function CreateOrderWorkspace({
   order?: Order;
   clone?: boolean;
 }) {
-  const [mode, setMode] = useState<"single" | "bulk">(
-    clone || order ? "single" : initialMode,
-  );
-  useEffect(() => setMode(initialMode), [initialMode]);
+  const requested = useSearchParams().get("mode");
+  const mode = requested === "bulk" || requested === "single" ? requested : initialMode;
+
+  function setMode(next: "single" | "bulk") {
+    if (next === mode) return;
+    const url = new URL(window.location.href);
+    if (next === initialMode) url.searchParams.delete("mode");
+    else url.searchParams.set("mode", next);
+    // Keep both panels mounted and avoid adding a Back step per tab switch.
+    window.history.replaceState(null, "", url);
+  }
+
   if (clone || order) {
     return (
       <OrderEditor

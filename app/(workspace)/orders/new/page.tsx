@@ -11,7 +11,7 @@ import { CreateOrderWorkspace } from "@/components/create-order-tabs";
 export default async function NewOrder({
   searchParams,
 }: {
-  searchParams: Promise<{ clone?: string; mode?: string }>;
+  searchParams: Promise<{ clone?: string }>;
 }) {
   const user = await requireUser(),
     db = getDb();
@@ -41,7 +41,6 @@ export default async function NewOrder({
       name: String(r.name),
       mapping: JSON.parse(String(r.mapping)),
     }));
-  const initialMode = params.mode === "bulk" && !source ? "bulk" : "single";
   return (
     <>
       <PageHeading
@@ -58,7 +57,7 @@ export default async function NewOrder({
         </Link>
       </PageHeading>
       <CreateOrderWorkspace
-        initialMode={initialMode}
+        initialMode="single"
         customers={customers(db, user)}
         warehouses={warehouses(db, user)}
         addresses={listAddresses(db, user, { activeOnly: true })}
