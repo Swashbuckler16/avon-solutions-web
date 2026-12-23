@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { SHIPMENT_PICKUP_STATUS_SQL } from "./orders.ts";
 
 export type Activity = {
   id: string;
@@ -7,6 +8,9 @@ export type Activity = {
   destination: string;
   created_date: string;
   status: string;
+  mode?: string;
+  substatus?: string;
+  pickup_status?: string;
   amount_paise: number;
   payment_mode: string;
 };
@@ -16,10 +20,11 @@ export function overview(
   query = "",
   now = new Date(),
   customerId: string | null = null,
+  hideSamples = false,
 ) {
   const prepare = (sql: string) =>
     db.prepare(
-      `WITH orders AS (SELECT * FROM main.orders WHERE customer_id=? OR ? IS NULL), shipments AS (SELECT s.* FROM main.shipments s JOIN orders o ON o.id=s.order_id WHERE s.direction='forward') ${sql}`,
+      `WITH orders AS (SELECT * FROM main.orders WHERE (customer_id=? OR ? IS NULL) ${hideSamples ? "AND synthetic=0" : ""}), shipments AS (SELECT s.* FROM main.shipments s JOIN orders o ON o.id=s.order_id WHERE s.direction='forward') ${sql}`,
     );
   const end = now.toISOString().slice(0, 10);
   const start = new Date(now.getTime() - (days - 1) * 86400000)
@@ -91,8 +96,9 @@ export function overview(
   const search = "%" + query.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
   const where = `o.created_date BETWEEN ? AND ? AND (o.reference LIKE ? ESCAPE '\\' OR o.customer LIKE ? ESCAPE '\\' OR o.destination LIKE ? ESCAPE '\\')`;
   const activity = prepare(
-    `SELECT o.id,o.reference,o.customer,o.destination,o.created_date,o.amount_paise,o.payment_mode,COALESCE((SELECT status FROM main.shipments WHERE order_id=o.id AND direction='forward' AND status<>'cancelled'),o.status) status
-    FROM orders o WHERE ${where} ORDER BY o.created_date DESC,o.reference DESC,o.id DESC LIMIT 8`,
+    `SELECT o.id,o.reference,o.customer,o.destination,o.created_date,o.amount_paise,o.payment_mode,COALESCE(s.status,o.status) status,s.mode,s.substatus,
+    CASE WHEN s.status='info_received' THEN ${SHIPMENT_PICKUP_STATUS_SQL} END pickup_status
+    FROM orders o LEFT JOIN shipments s ON s.order_id=o.id AND s.status<>'cancelled' WHERE ${where} ORDER BY o.created_date DESC,o.reference DESC,o.id DESC LIMIT 8`,
   ).all(
     customerId,
     customerId,

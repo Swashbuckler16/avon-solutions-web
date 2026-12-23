@@ -270,6 +270,7 @@ export function DirectoryEditor({
   editable: boolean;
   admin?: boolean;
 }) {
+  const [failed, setFailed] = useState(false);
   const router = useRouter();
   const [selected, setSelected] = useState("");
   const [value, setValue] = useState<Address>(emptyAddress);
@@ -380,6 +381,7 @@ export function DirectoryEditor({
           onSubmit={async (e) => {
             e.preventDefault();
             setBusy(true);
+            setFailed(false);
             setMessage("");
             try {
               await operation(kind, {
@@ -399,6 +401,7 @@ export function DirectoryEditor({
               setActive(true);
               router.refresh();
             } catch (error) {
+              setFailed(true);
               setMessage((error as Error).message);
             } finally {
               setBusy(false);
@@ -460,9 +463,7 @@ export function DirectoryEditor({
             </button>
           </fieldset>
         </form>
-        <p role="status" className="op-message">
-          {message}
-        </p>
+        {message && <p role={failed ? "alert" : "status"} className={failed ? "alert alert-error" : "alert alert-success"}>{message}</p>}
         {!editable && <p>Read-only access.</p>}
         {kind === "customer" && admin && selected && (
           <form
@@ -470,6 +471,7 @@ export function DirectoryEditor({
             onSubmit={async (e) => {
               e.preventDefault();
               setBusy(true);
+              setFailed(false);
               setIssuedInvite(null);
               setMessage("");
               try {
@@ -494,6 +496,7 @@ export function DirectoryEditor({
                 );
                 router.refresh();
               } catch (error) {
+                setFailed(true);
                 setMessage((error as Error).message);
               } finally {
                 setBusy(false);
@@ -846,7 +849,7 @@ export function OrderEditor({
             payload,
             clone ? undefined : order?.id,
           );
-          router.push(`/orders/${result.id}`);
+          router.push(`/orders/${result.id}?saved=1`);
           router.refresh();
         } catch (error) {
           setError((error as Error).message);
@@ -1810,7 +1813,7 @@ export function OrderEditor({
           <label className="partial-confirm-box">
             <input
               type="checkbox"
-              checked={confirmed}
+              id="order-confirm" checked={confirmed}
               disabled={busy || generating}
               onChange={(e) => {
                 setConfirmed(e.target.checked);
@@ -1829,7 +1832,8 @@ export function OrderEditor({
           {error}
         </p>
       )}
-      <div className="op-actions">
+      <div className="op-actions order-save-bar">
+        {!confirmed && <a className="text-link" href="#order-confirm">Review and confirm</a>}
         <Link href="/orders" className="button button-secondary">
           Back to orders
         </Link>

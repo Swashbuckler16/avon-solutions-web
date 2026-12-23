@@ -1244,11 +1244,11 @@ export const SHIPMENT_PICKUP_STATUS_SQL = `COALESCE(
 
 export function listOrders(
   db: DatabaseSync,
-  user: User,
+  user: User & { hideSamples?: boolean },
   params: URLSearchParams,
   exportAll = false,
 ) {
-  const baseClauses = ["1=1"];
+  const baseClauses = [user.hideSamples ? "o.synthetic=0" : "1=1"];
   const baseValues: SQLInputValue[] = [];
   if (user.customer_id) {
     baseClauses.push("o.customer_id=?");

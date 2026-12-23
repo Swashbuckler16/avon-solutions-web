@@ -15,6 +15,7 @@ import {
   Warehouse,
 } from "lucide-react";
 import { getDb } from "@/lib/db";
+import { shipmentLabel } from "@/lib/shipment-display";
 import { overview } from "@/lib/overview";
 import { formatINR } from "@/lib/shipping-format";
 import { PageHeading, Metric, Badge } from "@/components/ui";
@@ -30,7 +31,7 @@ export default async function Dashboard({
   const days = params.days === "30" ? 30 : 7;
   const q = typeof params.q === "string" ? params.q.slice(0, 100) : "";
   const user = await requireUser();
-  const data = overview(getDb(), days, q, new Date(), user.customer_id || null);
+  const data = overview(getDb(), days, q, new Date(), user.customer_id || null, user.hideSamples);
   const max = Math.max(1, ...data.trend.map((d) => d.count));
   const rate = data.shipments
     ? Math.round((data.delivered / data.shipments) * 100)
@@ -53,8 +54,7 @@ export default async function Dashboard({
           <FlaskConical size={17} />
           <strong>Local workspace</strong>
           <span className="banner-detail">
-            Customer orders and labeled sample records. No live carrier
-            connections.
+            {user.hideSamples ? "Historical samples hidden." : "Historical samples included."} All carrier activity is simulated.
           </span>
         </span>
         <span className="sample-tag">Local model</span>
@@ -327,7 +327,7 @@ export default async function Dashboard({
                   <td>{row.customer}</td>
                   <td>{row.destination}</td>
                   <td>
-                    <Badge status={row.status} />
+                    <Badge status={row.status} label={row.mode ? shipmentLabel(row) : undefined} />
                   </td>
                   <td className="number">{formatINR(row.amount_paise)}</td>
                   <td className="muted">

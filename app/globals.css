@@ -5233,3 +5233,54 @@ input[type="checkbox"] {
   padding: 0.5rem 1.25rem;
   line-height: 1.8;
 }
+
+/* Demo worklists and long order forms */
+.sample-toggle {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 6px;
+  width: 100%;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sample-toggle[aria-pressed="true"] { color: #075e58; background: #dbf4eb; }
+.order-editor .op-panel { padding: clamp(14px, 2vw, 20px); margin-bottom: 14px; }
+.order-editor .op-panel h2 { margin-bottom: 8px; font-size: 17px; }
+.order-editor .op-panel h3 { margin: 14px 0 8px; }
+.order-editor .op-panel .muted { margin-bottom: 10px; }
+.order-editor .op-grid { margin: 12px 0; gap: 12px 16px; }
+.order-editor :is(input, select, textarea) { scroll-margin-block: 110px 160px; }
+.order-editor .order-save-bar {
+  position: sticky;
+  z-index: 5;
+  bottom: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 -4px 20px #19333512;
+}
+.order-save-bar .text-link { margin-right: auto; }
+.empty-state a.button { color: white; text-decoration: none; margin: 5px; }
+.empty-state a.button-secondary { color: var(--ink); }
+.app-shell .badge-info_received { color: #115b78; border-color: #bcdeef; background: #e8f5fc; }
+.app-shell .badge-new { color: #075e58; border-color: #b5e6db; background: #e7f9f3; }
+.app-shell .badge-exception, .app-shell .badge-rto { color: #963d28; background: #fff0eb; border-color: #f4cabe; }
+.app-shell .badge-unprocessed { color: #82500e; background: #fff5db; border-color: #efdab0; }
+.app-shell .badge-delivered { color: #21643e; background: #e9f8ec; border-color: #c7e8ce; }
+.app-shell .badge-in_transit { color: #284aa3; background: #eef1ff; border-color: #ced7fa; }
+.app-shell .badge-out_for_delivery { color: #663797; background: #f6efff; border-color: #e3cff7; }
+.app-shell .alert { overflow-wrap: anywhere; margin: 12px 0; font-size: 14px; }
+@media (max-width: 560px) {
+  .order-editor .order-save-bar { bottom: 0; padding: 8px; gap: 6px; }
+  .order-save-bar .text-link { width: 100%; }
+  .order-save-bar .button { flex: 1; min-width: 0; padding-inline: 8px; }
+}

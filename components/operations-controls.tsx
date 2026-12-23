@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { operation } from "./operations-forms";
@@ -26,6 +27,7 @@ export function OperationForm({
   data?: Record<string, unknown>;
   button?: string;
 }) {
+  const [failed, setFailed] = useState(false);
   const router = useRouter(),
     lock = useRef(false),
     [busy, setBusy] = useState(false),
@@ -41,6 +43,7 @@ export function OperationForm({
         if (lock.current) return;
         lock.current = true;
         setBusy(true);
+        setFailed(false);
         setMessage("");
         setResults([]);
         try {
@@ -59,6 +62,7 @@ export function OperationForm({
           setResults(result.results || []);
           router.refresh();
         } catch (error) {
+          setFailed(true);
           setMessage(
             error instanceof SyntaxError
               ? "Enter valid JSON."
@@ -113,9 +117,7 @@ export function OperationForm({
       <button className="button" disabled={busy}>
         {busy ? "Saving…" : button}
       </button>
-      <p role="status" className="op-message">
-        {message}
-      </p>
+      {message && <p role={failed ? "alert" : "status"} className={failed ? "alert alert-error" : "alert alert-success"}>{message}</p>}
       {results.length > 0 && (
         <ul>
           {results.map((r, i) => (
@@ -307,7 +309,10 @@ export function ExceptionQueue({
           </details>
         </article>
       ))}
-      {!rows.length && <p>No matching cases.</p>}
+      {!rows.length && <div className="empty-state"><h3>No matching cases</h3>
+        <Link href="/exceptions" className="button button-secondary">Clear filters</Link>
+        <Link href="/shipments" className="button">View shipments</Link>
+      </div>}
       {write && chosen.length > 0 && (
         <OperationForm
           key={chosen.map((r) => r.id).join()}

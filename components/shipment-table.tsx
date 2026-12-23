@@ -594,10 +594,11 @@ export function ShipmentTable({
                 <td colSpan={SHIPMENT_COLUMNS.length + 3}>
                   <div className="empty-state">
                     <h3>No shipments match</h3>
-                    <p>
-                      Create a shipment from a ready order or adjust the
-                      filters.
-                    </p>
+                    <p>Adjust filters or start from an eligible order.</p>
+                    <Link className="button button-secondary" href={direction === "reverse" ? "/returns" : "/shipments"}>Clear filters</Link>
+                    {editable && <Link className="button" href={direction === "reverse" ? "/returns/new" : "/shipments/new"}>
+                      {direction === "reverse" ? "Create return" : "Create shipment"}
+                    </Link>}
                   </div>
                 </td>
               </tr>

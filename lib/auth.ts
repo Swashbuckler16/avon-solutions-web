@@ -6,7 +6,11 @@ import { sessionUser, type User } from "./auth-core.ts";
 
 export const COOKIE = "avon_session";
 export async function currentUser() {
-  return sessionUser(getDb(), (await cookies()).get(COOKIE)?.value);
+  const jar = await cookies();
+  const user = sessionUser(getDb(), jar.get(COOKIE)?.value);
+  if (!user) return null;
+  const preference = jar.get(`avon_samples_${process.env.AVON_PORT || "3000"}_${user.id}`)?.value;
+  return { ...user, hideSamples: preference ? preference === "hide" : process.env.AVON_HIDE_SAMPLES === "1" };
 }
 export async function requireUser() {
   const user = await currentUser();
