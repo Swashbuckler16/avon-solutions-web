@@ -1,0 +1,20 @@
+.empty, .loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px 16px;
+  color: var(--muted);
+  white-space: normal;
+}
+.empty {
+  flex-direction: column;
+  text-align: center;
+}
+.empty h3 { margin: 0; color: var(--ink); }
+.empty p { margin: 0 0 6px; max-width: 48ch; }
+.empty svg, .loading svg { color: var(--teal); flex: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .loading svg { animation: rotate 1s linear infinite; }
+}
+@keyframes rotate { to { transform: rotate(360deg); } }

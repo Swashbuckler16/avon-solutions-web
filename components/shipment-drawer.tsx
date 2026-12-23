@@ -2,6 +2,7 @@
 import { shipmentLabel } from "@/lib/shipment-display";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { LoadingState } from "./workspace-state";
 import {
   ChevronLeft,
   ChevronRight,
@@ -341,7 +342,7 @@ export function ShipmentDrawer({
         <div className="drawer-body">
           {loading && (
             <div className="drawer-state">
-              <p className="muted">Loading shipment details…</p>
+              <LoadingState>Loading shipment details…</LoadingState>
             </div>
           )}
 
