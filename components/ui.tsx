@@ -1,3 +1,4 @@
+import { badgeStatus } from "@/lib/shipment-display";
 import Link from "next/link";
 import { ArrowUpRight, PackageCheck } from "lucide-react";
 
@@ -16,7 +17,7 @@ export function Brand({ light = false }: { light?: boolean }) {
 }
 export function Badge({ status, label }: { status: string; label?: string }) {
   return (
-    <span className={`badge badge-${status}`}>
+    <span className={`badge badge-${badgeStatus(status, label)}`}>
       <span className="badge-dot" />
       {label ?? (status === "shipped" ? "Shipment created" : status.replaceAll("_", " "))}
     </span>

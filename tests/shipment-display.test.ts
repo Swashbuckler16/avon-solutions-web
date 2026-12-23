@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { shipmentLabel, recordedMilestones } from "../lib/shipment-display.ts";
+import { badgeStatus, shipmentLabel, recordedMilestones } from "../lib/shipment-display.ts";
 
 test("only simulator bookings receive booking and pickup labels", () => {
   const info = { status: "info_received", pickup_status: "requested" };
@@ -43,4 +43,15 @@ test("a direct delivery scan does not invent intermediate milestones", () => {
     { status: "out_for_delivery", applied: false },
   ]);
   assert.deepEqual(seen, new Set(["info_received", "delivered"]));
+});
+
+test("pickup badges respect simulator scope and cannot override later milestones", () => {
+  const booked = { status: "info_received", mode: "simulator" };
+  const scheduled = shipmentLabel({ ...booked, pickup_status: "simulated_accepted" });
+  assert.equal(badgeStatus(booked.status, scheduled), "simulated_accepted");
+  const missed = { ...booked, pickup_status: "missed" };
+  assert.equal(badgeStatus(booked.status, shipmentLabel(missed)), "missed");
+  assert.equal(badgeStatus(booked.status, shipmentLabel({ ...missed, mode: "fixture" })), "info_received");
+  assert.equal(badgeStatus(booked.status, shipmentLabel({ ...missed, substatus: "out_for_pickup" })), "info_received");
+  assert.equal(badgeStatus("delivered", scheduled), "delivered");
 });
