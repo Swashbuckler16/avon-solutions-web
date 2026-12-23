@@ -1,3 +1,4 @@
+import { WorklistShortcuts } from "@/components/worklist-shortcuts";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -254,6 +255,8 @@ export async function ShipmentWorklist({
             <label>
               Search
               <input
+                type="search"
+                aria-keyshortcuts="/"
                 name="q"
                 placeholder="AWB, order, parcel ref or customer"
                 defaultValue={query.get("q") || ""}
@@ -319,6 +322,7 @@ export async function ShipmentWorklist({
             </Link>
           </div>
 
+          <WorklistShortcuts />
           <div className="filter-drawers-row">
             <details className="filter-panel" open={hasAdvOpen}>
               <summary>
