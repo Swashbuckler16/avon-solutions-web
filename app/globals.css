@@ -5314,6 +5314,21 @@ input[type="checkbox"] {
 .order-editor .op-panel .muted { margin-bottom: 10px; }
 .order-editor .op-grid { margin: 12px 0; gap: 12px 16px; }
 .order-editor :is(input, select, textarea) { scroll-margin-block: 110px 160px; }
+.order-editor .op-field { min-width: 0; gap: 5px; }
+.order-editor .op-actions { align-items: center; gap: 10px; margin: 12px 0; }
+@media (min-width: 1100px) {
+  .order-editor .op-grid:not(.three, .four) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .order-editor .op-field :is(input, select) {
+    padding-block: 8px;
+    min-height: 40px;
+  }
+}
+form:has(.form-save-bar) :is(input, select, textarea) {
+  scroll-margin-block: 90px 130px;
+}
+.op-actions.form-save-bar,
 .order-editor .order-save-bar {
   position: sticky;
   z-index: 5;
@@ -5344,4 +5359,15 @@ input[type="checkbox"] {
   .order-editor .order-save-bar { bottom: 0; padding: 8px; gap: 6px; }
   .order-save-bar .text-link { width: 100%; }
   .order-save-bar .button { flex: 1; min-width: 0; padding-inline: 8px; }
+}
+
+@media (max-width: 560px) {
+  .op-actions.form-save-bar { bottom: 0; padding: 8px; gap: 8px; }
+  .op-actions.form-save-bar .button { min-height: 44px; white-space: normal; }
+}
+@media print, (max-height: 480px) {
+  .op-actions.form-save-bar, .order-editor .order-save-bar {
+    position: static;
+    box-shadow: none;
+  }
 }

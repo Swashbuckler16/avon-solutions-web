@@ -477,7 +477,7 @@ export function AddressBookManager({
                 {message}
               </p>
             )}
-            <div className="op-actions">
+            <div className="op-actions form-save-bar">
               <button className="button" disabled={busy}>
                 {busy
                   ? "Saving…"

@@ -1195,9 +1195,11 @@ export function ShipmentComposer({
                 </select>
               </label>
             </div>
-            <button className="button" disabled={busy}>
-              Save draft order & add card
-            </button>
+            <div className="op-actions form-save-bar">
+              <button className="button" disabled={busy}>
+                Save draft order & add card
+              </button>
+            </div>
           </form>
         )}
 
@@ -1861,7 +1863,7 @@ export function ShipmentComposer({
                           </div>
                         </label>
                       </div>
-                      <div className="op-actions">
+                      <div className="op-actions form-save-bar">
                         <button
                           type="button"
                           className="button"
