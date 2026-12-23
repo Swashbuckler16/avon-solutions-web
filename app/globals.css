@@ -5332,13 +5332,6 @@ input[type="checkbox"] {
 .order-save-bar .text-link { margin-right: auto; }
 .empty-state a.button { color: white; text-decoration: none; margin: 5px; }
 .empty-state a.button-secondary { color: var(--ink); }
-.app-shell .badge-info_received { color: #115b78; border-color: #bcdeef; background: #e8f5fc; }
-.app-shell .badge-new { color: #075e58; border-color: #b5e6db; background: #e7f9f3; }
-.app-shell .badge-exception, .app-shell .badge-rto { color: #963d28; background: #fff0eb; border-color: #f4cabe; }
-.app-shell .badge-unprocessed { color: #82500e; background: #fff5db; border-color: #efdab0; }
-.app-shell .badge-delivered { color: #21643e; background: #e9f8ec; border-color: #c7e8ce; }
-.app-shell .badge-in_transit { color: #284aa3; background: #eef1ff; border-color: #ced7fa; }
-.app-shell .badge-out_for_delivery { color: #663797; background: #f6efff; border-color: #e3cff7; }
 .app-shell .alert { overflow-wrap: anywhere; margin: 12px 0; font-size: 14px; }
 @media (max-width: 560px) {
   .order-editor .order-save-bar { bottom: 0; padding: 8px; gap: 6px; }

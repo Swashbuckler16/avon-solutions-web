@@ -16,18 +16,19 @@ export function currentMilestone({ status, substatus }: ShipmentState) {
   return status;
 }
 
+const pickupLabels = new Map([
+  ["requested", "Pickup requested"],
+  ["simulated_accepted", "Pickup scheduled"],
+  ["rescheduled", "Pickup rescheduled"],
+  ["simulated_rejected", "Pickup rejected"],
+  ["cancelled", "Pickup cancelled"],
+  ["missed", "Pickup missed"],
+]);
+
 export function pickupLabel(state: ShipmentState) {
   if (state.mode !== "simulator" || state.status !== "info_received" ||
       currentMilestone(state) === "out_for_pickup") return null;
-  switch (state.pickup_status) {
-    case "requested": return "Pickup requested";
-    case "simulated_accepted": return "Pickup scheduled";
-    case "rescheduled": return "Pickup rescheduled";
-    case "simulated_rejected": return "Pickup rejected";
-    case "cancelled": return "Pickup cancelled";
-    case "missed": return "Pickup missed";
-    default: return null;
-  }
+  return pickupLabels.get(state.pickup_status ?? "") ?? null;
 }
 
 export function shipmentLabel(state: ShipmentState): string {
@@ -38,6 +39,16 @@ export function shipmentLabel(state: ShipmentState): string {
   if (key === "rto") return "Return to origin";
   if (key === "exception") return "Exception";
   return trackingSubstatusLabel(key, state.status);
+}
+
+// Only an explicit pickup label overrides the generic booking colour.
+export function badgeStatus(status: string, label?: string) {
+  if (status === "info_received" && label) {
+    for (const [key, text] of pickupLabels) {
+      if (text === label) return key;
+    }
+  }
+  return status;
 }
 
 type Scan = { status?: unknown; substatus?: unknown; applied?: unknown };

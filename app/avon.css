@@ -131,11 +131,11 @@
   .shipment-ring span { font-size: 12px; color: var(--muted); }
   .segment-delivered { --segment: var(--teal); }
   .segment-in_transit { --segment: var(--sky); }
-  .segment-out_for_delivery { --segment: var(--ridge); }
+  .segment-out_for_delivery { --segment: var(--iris); }
   .segment-info_received { --segment: var(--slate); }
   .segment-exception { --segment: var(--amber); }
   .segment-rto { --segment: var(--red); }
-  .segment-cancelled { --segment: var(--iris); }
+  .segment-cancelled { --segment: var(--red); }
   .breakdown .status-list { flex: 1; margin: 0; grid-template-columns: 1fr; gap: 12px; }
   .breakdown .status-list i { width: 10px; height: 10px; background: var(--segment); }
   .app-shell .status-list li, .app-shell .status-list strong { font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -154,15 +154,23 @@
   .app-shell .user-menu small { color: var(--muted); }
   .app-shell .badge {
     --status: var(--slate);
-    color: color-mix(in srgb, var(--status) 40%, var(--ink));
+    color: color-mix(in srgb, var(--status) 22%, var(--ink));
     background: color-mix(in srgb, var(--status) 10%, var(--surface));
     border-color: color-mix(in srgb, var(--status) 22%, var(--surface));
   }
-  .app-shell .badge:is(.badge-shipped, .badge-in_transit) { --status: var(--sky); }
-  .app-shell .badge:is(.badge-new, .badge-out_for_delivery) { --status: var(--iris); }
-  .app-shell .badge.badge-delivered { --status: var(--teal); }
-  .app-shell .badge:is(.badge-cancelled, .badge-rto) { --status: var(--red); }
-  .app-shell .badge:is(.badge-exception, .badge-unprocessed, .badge-info_received) { --status: var(--amber); }
+  .app-shell .badge:is(.badge-shipped, .badge-in_transit, .badge-collected) { --status: var(--sky); }
+  .app-shell .badge:is(.badge-out_for_delivery, .badge-rescheduled, .badge-simulated_accepted) { --status: var(--iris); }
+  .app-shell .badge:is(.badge-delivered, .badge-verified, .badge-accepted) { --status: var(--teal); }
+  .app-shell .badge:is(.badge-new, .badge-info_received, .badge-requested) { --status: var(--slate); }
+  .app-shell .badge:is(.badge-cancelled, .badge-rto, .badge-missed, .badge-rejected, .badge-simulated_rejected) { --status: var(--red); }
+  .app-shell .badge:is(.badge-exception, .badge-unprocessed, .badge-pending) { --status: var(--amber); }
+  .app-shell .badge .badge-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    flex: none;
+    background: var(--status);
+  }
   .app-shell th { letter-spacing: normal; text-transform: none; font-weight: 700; }
   .app-shell tbody tr:hover td { background-color: var(--tint); }
   .app-shell .badge { font-size: 12px; font-weight: 600; border-radius: 6px; padding: 4px 8px; }
