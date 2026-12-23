@@ -614,6 +614,7 @@ export function OrderEditor({
 }) {
   const router = useRouter(),
     existing = order?.details as OrderData | undefined;
+  const creating = !order || clone;
   const [value, setValue] = useState<OrderData>(() => {
     if (existing?.items) {
       const initialInvoices: OrderInvoice[] =
@@ -835,6 +836,7 @@ export function OrderEditor({
             .filter(Boolean);
           const payload: Record<string, unknown> = {
             ...value,
+            auto_reference: creating && !value.reference.trim(),
             invoices: normalizedInvoices,
             invoice_number: normalizedInvoices[0].invoice_number,
             invoice_date: normalizedInvoices[0].invoice_date,
@@ -866,10 +868,10 @@ export function OrderEditor({
           </p>
           <div className="op-grid">
             <label className="op-field">
-              Order reference *
+              Order reference {creating ? "(auto-generated if blank)" : "*"}
               <input
                 value={value.reference}
-                required
+                required={!creating}
                 disabled={busy || generating}
                 maxLength={60}
                 onChange={(e) => {
@@ -1726,7 +1728,7 @@ export function OrderEditor({
             <div>
               <dt>Order & Parcel Ref</dt>
               <dd>
-                {value.reference.trim() || "Not entered"} ·{" "}
+                {value.reference.trim() || (creating ? "Auto-generated on save" : "Required")} ·{" "}
                 {value.parcel_reference?.trim() || "Auto-generated on save"}
               </dd>
             </div>

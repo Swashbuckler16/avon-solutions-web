@@ -145,6 +145,24 @@ function setup() {
   };
 }
 
+test("automatic order references are unique, opt-in and create-only", () => {
+  const { db, user, data, order } = setup();
+  try {
+    const blank = { ...data, reference: "  ", auto_reference: true };
+    const references = ["A", "B"].map((suffix) => {
+      const id = saveOrder(db, user, { ...blank, invoice_number: "INV-" + suffix });
+      return db.prepare("SELECT reference FROM orders WHERE id=?").get(id)!.reference;
+    });
+    for (const ref of references) assert.match(String(ref), /^AVN-/);
+    assert.notEqual(references[0], references[1]);
+    assert.throws(() => saveOrder(db, user, { ...blank, auto_reference: false }), /Order reference/i);
+    const row = db.prepare("SELECT revision FROM orders WHERE id=?").get(order)!;
+    assert.throws(() => saveOrder(db, user, { ...blank, revision: row.revision }, order), /Order reference/i);
+  } finally {
+    db.close();
+  }
+});
+
 test("hiding historical samples retains simulator bookings and customer isolation", async () => {
   const { overview } = await import("../lib/overview.ts");
   const { listOrders } = await import("../lib/orders.ts");

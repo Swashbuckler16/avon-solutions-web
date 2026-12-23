@@ -5179,12 +5179,73 @@ input[type="checkbox"] {
     page-break-after: auto;
     break-after: auto;
   }
-  .print-sheet.is-size-4x6 {
-    width: 4in;
-    min-height: 5.8in;
-    max-width: 4in;
-    margin: 0;
+  /* Named pages keep label stock separate from invoices and reports. */
+  @page dispatch-a4 { size: A4; margin: 10mm; }
+  @page dispatch-thermal { size: 4in 6in; margin: 2mm; }
+  .batch-print-stack { display: block; }
+  .dispatch-label {
+    page: dispatch-a4;
+    padding: 0;
+    font-size: 10pt;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
   }
+  .dispatch-label header,
+  .dispatch-label .shipping-addresses,
+  .dispatch-label .waybill-meta-grid,
+  .dispatch-label .waybill-handover,
+  .dispatch-label .waybill-primary-barcode,
+  .dispatch-label .waybill-secondary-barcode {
+    margin: 3mm 0;
+  }
+  .dispatch-label .waybill-handover { grid-template-columns: 1fr 1fr; }
+  .dispatch-label .waybill-meta-grid,
+  .dispatch-label .shipping-addresses {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3mm;
+  }
+  .dispatch-label address { line-height: 1.3; }
+  .dispatch-label h2 { font-size: 10pt; margin: 1mm 0; }
+  .dispatch-label .print-warning { padding: 2mm; font-size: 9pt; }
+  .dispatch-label footer { margin-top: 2mm; }
+  .dispatch-label .waybill-barcode svg { height: 17mm; }
+  .dispatch-label table { width: 100%; min-width: 0; }
+  .dispatch-label th, .dispatch-label td { padding: 1mm; white-space: normal; }
+
+  .dispatch-label.is-size-4x6 {
+    page: dispatch-thermal;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    font-size: 7pt;
+    line-height: 1.12;
+  }
+  .dispatch-label.is-size-4x6 :is(header, section, p, figure, footer,
+    .waybill-meta-grid, .waybill-handover, .shipping-addresses) {
+    margin: 1mm 0;
+  }
+  .dispatch-label.is-size-4x6 :is(.print-brand, .waybill-routing strong) { font-size: 11pt; }
+  .dispatch-label.is-size-4x6 :is(.waybill-carrier, h2, .waybill-meta-grid strong,
+    figcaption, th, td, address, .waybill-tags span) {
+    font-size: 7pt;
+    line-height: 1.12;
+    letter-spacing: normal;
+  }
+  .dispatch-label.is-size-4x6 :is(small, .print-warning, footer) {
+    font-size: 6pt;
+    letter-spacing: normal;
+  }
+  .dispatch-label.is-size-4x6 :is(.waybill-top, .waybill-routing, .waybill-tags span,
+    .waybill-meta-grid, .print-warning, th, td) {
+    padding: 0.6mm;
+    gap: 1mm;
+    min-width: 0;
+    border-radius: 0;
+  }
+  .dispatch-label.is-size-4x6 .shipping-addresses { gap: 1mm; }
+  .dispatch-label.is-size-4x6 .waybill-barcode svg { height: 10mm; }
+  .dispatch-label.is-size-4x6 .sign-line { height: 4mm; }
 }
 
 .case-panels {
