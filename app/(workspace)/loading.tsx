@@ -1,8 +1,5 @@
+import { LoadingState } from "@/components/workspace-state";
+
 export default function Loading() {
-  return (
-    <div className="loading-state" role="status">
-      <span className="loading-dot" />
-      Loading your workspace…
-    </div>
-  );
+  return <LoadingState>Loading your workspace…</LoadingState>;
 }

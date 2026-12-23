@@ -1,3 +1,4 @@
+import { EmptyResults } from "@/components/workspace-state";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -93,10 +94,12 @@ export default async function Proofs({
               {!data.total && (
                 <tr>
                   <td colSpan={4}>
-                    <div className="empty-state">
-                      No delivered simulator shipments match. Proof upload is
-                      available after delivery.
-                    </div>
+                    <EmptyResults
+                      title={q ? "No deliveries match your search" : "No deliveries to review"}
+                      hint="Proof upload is available after a simulated delivery."
+                      href={q ? `/pod?direction=${direction}` : direction === "reverse" ? "/returns" : "/shipments"}
+                      action={q ? "Clear search" : direction === "reverse" ? "View returns" : "View shipments"}
+                    />
                   </td>
                 </tr>
               )}

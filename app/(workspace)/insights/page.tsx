@@ -1,3 +1,4 @@
+import { EmptyResults } from "@/components/workspace-state";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -170,7 +171,14 @@ export default async function Insights({
             )}
         </section>
       ))}
-      {!rows.length && <p>No matching shipments.</p>}
+      {!rows.length && (
+        <EmptyResults
+          title={q ? "No shipments match your search" : "No simulated shipments yet"}
+          hint="Insights use simulator bookings in your workspace."
+          href={q ? "/insights" : "/shipments"}
+          action={q ? "Clear search" : "View shipments"}
+        />
+      )}
     </>
   );
 }
