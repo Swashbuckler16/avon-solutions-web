@@ -1,4 +1,5 @@
 "use client";
+import { batchContractStorageKey, forgetBookedOrders } from "@/lib/order-selection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -87,10 +88,6 @@ type BookResultRow = {
   price_paise: number | null;
   message: string;
 };
-
-function batchContractStorageKey(userId: string, scopeCustomer: string) {
-  return `avon_phase2_batch_contract:${userId}:${scopeCustomer}`;
-}
 
 export function ShipmentComposer({
   userId,
@@ -618,6 +615,17 @@ export function ShipmentComposer({
     }
   }
 
+  function clearBooked(booked: Set<string>) {
+    if (!booked.size) return;
+    setSelectedIds((ids) => ids.filter((id) => !booked.has(id)));
+    setConfirmBook(false);
+    try {
+      forgetBookedOrders(window.sessionStorage, userId, scopeCustomer, booked);
+    } catch {
+      // Accessing sessionStorage itself can throw in restricted browsers.
+    }
+  }
+
   async function runBookBatch(onlyOrderIds?: string[]) {
     const targetIds = onlyOrderIds || selectedIds;
     const rowsToBook = targetIds
@@ -659,38 +667,9 @@ export function ShipmentComposer({
       setStatusMsg(
         `${res.message} (${res.summary.booked} booked, ${res.summary.unknown} pending, ${res.summary.retryable} retryable, ${res.summary.expired} expired, ${res.summary.error + res.summary.ineligible} failed).`,
       );
-      // Safely remove ONLY successfully booked order IDs from the Phase 1 contract;
-      // preserve any unconsumed, failed, pending or ineligible IDs across reload.
-      const bookedIds = new Set(
-        res.results
-          .filter((r) => r.status === "booked")
-          .map((r) => r.order_id),
-      );
-      if (bookedIds.size > 0 && typeof window !== "undefined") {
-        const key = batchContractStorageKey(userId, scopeCustomer);
-        const raw = window.sessionStorage.getItem(key);
-        if (raw) {
-          try {
-            const parsed = JSON.parse(raw) as {
-              order_ids?: string[];
-              references?: string[];
-            };
-            const remaining = (parsed.order_ids || []).filter(
-              (id) => !bookedIds.has(id),
-            );
-            if (remaining.length === 0) {
-              window.sessionStorage.removeItem(key);
-            } else {
-              window.sessionStorage.setItem(
-                key,
-                JSON.stringify({ ...parsed, order_ids: remaining }),
-              );
-            }
-          } catch {
-            window.sessionStorage.removeItem(key);
-          }
-        }
-      }
+      clearBooked(new Set(res.results
+        .filter((row) => row.status === "booked")
+        .map((row) => row.order_id)));
       router.refresh();
     } catch (err) {
       setError((err as Error).message);
@@ -730,6 +709,7 @@ export function ShipmentComposer({
           message: res.message,
         },
       }));
+      if (res.state === "booked") clearBooked(new Set([orderId]));
       setStatusMsg(res.message);
       router.refresh();
     } catch (err) {
@@ -782,7 +762,7 @@ export function ShipmentComposer({
   }, [candidates, cards, candidateSearch, candidateStatus]);
 
   const eligibleCards = cards.filter((c) =>
-    ["ready", "held"].includes(c.eligibility),
+    bookResults[c.order_id]?.status !== "booked" && ["ready", "held"].includes(c.eligibility),
   );
   const selectedHeldCards = cards.filter(
     (c) => selectedIds.includes(c.order_id) && c.eligibility === "held",

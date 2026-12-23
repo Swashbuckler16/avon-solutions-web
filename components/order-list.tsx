@@ -1,4 +1,5 @@
 "use client";
+import { batchContractStorageKey, selectionStorageKey } from "@/lib/order-selection";
 import { shipmentLabel } from "@/lib/shipment-display";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -70,14 +71,6 @@ const ORDER_COLUMNS = [
   ["tags", "Tags"],
   ["created_date", "Created (IST)"],
 ] as const;
-
-function selectionStorageKey(userId: string, scopeCustomer: string) {
-  return `avon_order_sel:${userId}:${scopeCustomer}`;
-}
-
-function batchContractStorageKey(userId: string, scopeCustomer: string) {
-  return `avon_phase2_batch_contract:${userId}:${scopeCustomer}`;
-}
 
 const defaultHiddenColumns: string[] = [];
 
