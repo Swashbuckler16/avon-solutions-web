@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useDraftWarning } from "./use-draft-warning";
 import Link from "next/link";
 import type {
   Address,
@@ -676,6 +677,7 @@ export function OrderEditor({
     [generating, setGenerating] = useState(false),
     [confirmed, setConfirmed] = useState(false),
     [error, setError] = useState("");
+  const draft = useDraftWarning(JSON.stringify([value, tagsText, useSellerOverride]));
   const genSeq = useRef(0);
   const updateValue = (updater: (old: OrderData) => OrderData) => {
     setConfirmed(false);
@@ -851,6 +853,7 @@ export function OrderEditor({
             payload,
             clone ? undefined : order?.id,
           );
+          draft.markSaved();
           router.push(`/orders/${result.id}?saved=1`);
           router.refresh();
         } catch (error) {
@@ -1835,6 +1838,7 @@ export function OrderEditor({
         </p>
       )}
       <div className="op-actions order-save-bar">
+        {draft.dirty && !busy && <small className="muted">Unsaved changes</small>}
         {!confirmed && <a className="text-link" href="#order-confirm">Review and confirm</a>}
         <Link href="/orders" className="button button-secondary">
           Back to orders
