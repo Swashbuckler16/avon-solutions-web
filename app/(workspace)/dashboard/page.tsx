@@ -1,3 +1,4 @@
+import chart from "@/components/report-chart.module.css";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -32,7 +33,8 @@ export default async function Dashboard({
   const q = typeof params.q === "string" ? params.q.slice(0, 100) : "";
   const user = await requireUser();
   const data = overview(getDb(), days, q, new Date(), user.customer_id || null, user.hideSamples);
-  const max = Math.max(1, ...data.trend.map((d) => d.count));
+  const peak = Math.max(...data.trend.map((d) => d.count));
+  const max = Math.max(2, Math.ceil(peak / 2) * 2);
   const rate = data.shipments
     ? Math.round((data.delivered / data.shipments) * 100)
     : 0;
@@ -149,7 +151,7 @@ export default async function Dashboard({
         />
       </section>
       <div className="insight-grid">
-        <section className="card trend-card">
+        <section className={`card trend-card ${chart.trend}`}>
           <div className="card-heading">
             <div>
               <h2>Shipment activity</h2>
@@ -166,52 +168,83 @@ export default async function Dashboard({
               </span>
             </div>
           </div>
-          <div
-            className="chart"
-            role="img"
-            aria-label={`Shipments created by date. ${data.trend.map((d) => `${d.day}: ${d.count} created, ${d.delivered} currently delivered`).join("; ")}`}
-          >
-            <div className="chart-axis">
-              <span>{max}</span>
-              <span>{Math.round(max / 2)}</span>
-              <span>0</span>
-            </div>
-            <div className={`chart-bars ${days === 30 ? "chart-dense" : ""}`}>
-              {data.trend.map((d, i) => (
-                <div className="chart-day" key={d.day}>
-                  <div
-                    className="bar-pair"
-                    title={`${d.day}: ${d.count} shipments, ${d.delivered} delivered`}
-                  >
+          {peak === 0 ? (
+            <p className="empty-state">No forward shipments were created in this period.</p>
+          ) : (
+            <div
+              className={`chart ${chart.plot}`}
+              role="img"
+              aria-label={`Shipments created by date. ${data.trend.map((d) => `${d.day}: ${d.count} created, ${d.delivered} currently delivered`).join("; ")}`}
+            >
+              <div className="chart-axis">
+                <span>{max}</span>
+                <span>{max / 2}</span>
+                <span>0</span>
+              </div>
+              <div className={`chart-bars ${days === 30 ? `chart-dense ${chart.dense}` : chart.week}`}>
+                {data.trend.map((d, i) => (
+                  <div className={`chart-day ${chart.day}`} key={d.day}>
                     <div
-                      className="bar"
-                      style={{ height: `${(d.count / max) * 100}%` }}
-                    />
-                    <div
-                      className="bar delivered-bar"
-                      style={{ height: `${(d.delivered / max) * 100}%` }}
-                    />
+                      className={`bar-pair ${chart.pair}`}
+                      title={`${d.day}: ${d.count} shipments, ${d.delivered} delivered`}
+                    >
+                      <div
+                        className="bar"
+                        style={{ height: `${(d.count / max) * 100}%` }}
+                      />
+                      <div
+                        className="bar delivered-bar"
+                        style={{ height: `${(d.delivered / max) * 100}%` }}
+                      />
+                    </div>
+                    <span>
+                      {days === 7
+                        ? new Date(d.day + "T00:00:00Z").toLocaleDateString(
+                            "en-IN",
+                            { weekday: "short", timeZone: "Asia/Kolkata" },
+                          )
+                        : i % 5 === 0
+                          ? d.day.slice(8)
+                          : ""}
+                    </span>
                   </div>
-                  <span>
-                    {days === 7
-                      ? new Date(d.day + "T00:00:00Z").toLocaleDateString(
-                          "en-IN",
-                          { weekday: "short", timeZone: "Asia/Kolkata" },
-                        )
-                      : i % 5 === 0
-                        ? d.day.slice(8)
-                        : ""}
-                  </span>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
+          )}
           <div className="chart-foot">
             <span>
               <span className="small-teal-dot" /> Shipment creation dates, IST
             </span>
-            <span>Delivered = current status</span>
+            <span>Delivered as of now</span>
           </div>
+          {peak > 0 && (
+            <details className={chart.details}>
+              <summary>Daily counts and shipment links</summary>
+              <div className={chart.days} tabIndex={0} role="region" aria-label="Daily shipment counts">
+                <table>
+                  <thead>
+                    <tr><th>Created on</th><th>Created</th><th>Delivered</th></tr>
+                  </thead>
+                  <tbody>
+                    {data.trend.map(({ day, count, delivered }) => (
+                      <tr key={day}>
+                        <td>
+                          {count ? (
+                            <Link className="text-link" href={`/shipments?from=${day}&to=${day}`}>
+                              {day}
+                            </Link>
+                          ) : day}
+                        </td>
+                        <td>{count}</td>
+                        <td>{delivered}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          )}
         </section>
         <section className="card status-card">
           <div className="card-heading">
@@ -240,7 +273,7 @@ export default async function Dashboard({
                   );
                 })}
               </svg>
-              <strong>{rate}%</strong>
+              <strong>{data.shipments ? `${rate}%` : "—"}</strong>
               <span>Delivered</span>
             </div>
             <ul className="status-list">
