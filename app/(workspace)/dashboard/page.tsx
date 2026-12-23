@@ -104,23 +104,23 @@ export default async function Dashboard({
           href={`/orders?from=${data.start}&to=${data.end}`}
         />
         <Metric
-          label="Total shipments"
+          label="Forward shipments"
           value={data.shipments}
-          note="Open period shipments"
+          note="Excludes reverse shipments"
           icon={<Truck size={20} />}
           href={`/shipments?from=${data.start}&to=${data.end}`}
         />
         <Metric
           label="In-process"
           value={data.inProcess}
-          note="Active transit & pickup"
+          note="Includes open exceptions"
           icon={<Clock size={20} />}
           href={`/shipments?status=in_process&from=${data.start}&to=${data.end}`}
         />
         <Metric
           label="Delivered"
           value={data.delivered}
-          note={`${rate}% of period shipments`}
+          note={data.shipments ? `${rate}% of ${data.shipments} forward shipments` : "No forward shipments"}
           icon={<CheckCheck size={20} />}
           accent
           href={`/shipments?status=delivered&from=${data.start}&to=${data.end}`}
@@ -153,7 +153,7 @@ export default async function Dashboard({
           <div className="card-heading">
             <div>
               <h2>Shipment activity</h2>
-              <p className="muted">Created and delivered shipments</p>
+              <p className="muted">Forward shipments by creation date</p>
             </div>
             <div className="chart-legend">
               <span>

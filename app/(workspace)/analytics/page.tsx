@@ -202,23 +202,26 @@ export default async function Analytics({
       {data && (
         <>
           <p className="notice">
-            {filters.basis === "delivered"
+            <strong>
+              {data.total - data.returns} forward · {data.returns} reverse
+            </strong>{" "}
+            · {filters.basis === "delivered"
               ? "Applied delivery day"
               : "Shipment creation day"}{" "}
             · {filters.zone}. Dashboard and worklists use IST creation dates.
             Historical records without a timestamp keep their recorded day.
           </p>
-          <section className="stage4-metrics">
+          <section className="stage4-metrics" aria-label="Shipment report totals">
             {[
-              ["Shipments", data.total],
-              ["Distinct orders in cohort", data.orders],
+              ["Total shipments", data.total],
+              ["Distinct orders", data.orders],
               [
                 "Currently delivered",
                 data.deliveryPercent == null
                   ? "No shipments"
                   : `${data.delivered} (${data.deliveryPercent}%)`,
               ],
-              ["Returns", data.returns],
+              ["Reverse shipments", data.returns],
               ["Open cases", data.openCases],
               ["Latest POD verified", data.verifiedProofs],
               [
@@ -246,8 +249,12 @@ export default async function Analytics({
             ))}
           </section>
           <p>
-            Delivery percentage includes all selected shipment statuses,
-            including cancellations. Duration uses applied delivery events where
+            {data.total > 0 && (
+              <>
+                Delivery rate uses all {data.total} matching shipments, including
+                cancellations.{" "}
+              </>
+            )} Duration uses applied delivery events where
             booking time exists. NPS = % scoring 9–10 minus % scoring 0–6; one
             current response per delivered forward shipment. Freight variance
             covers {data.freightCount} supplied comparisons, invoice minus
