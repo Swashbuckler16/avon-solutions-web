@@ -467,17 +467,17 @@ export function AddressBookManager({
                 Active (deactivated addresses cannot be used in new bookings)
               </label>
             </div>
-            {error && (
-              <p role="alert" className="export-error">
-                {error}
-              </p>
-            )}
-            {message && (
-              <p role="status" className="op-message">
-                {message}
-              </p>
-            )}
-            <div className="op-actions">
+            <div className="op-actions form-save-bar">
+              {error && (
+                <p role="alert" className="export-error">
+                  {error}
+                </p>
+              )}
+              {message && (
+                <p role="status" className="op-message">
+                  {message}
+                </p>
+              )}
               <button className="button" disabled={busy}>
                 {busy
                   ? "Saving…"
