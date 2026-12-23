@@ -1,4 +1,5 @@
 "use client";
+import { OperationNotice } from "./operation-notice";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -40,6 +41,7 @@ export function PendingBookingNotice({
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<BookingResult | null>(null);
+  const [failed, setFailed] = useState(false);
   const [message, setMessage] = useState("");
 
   async function refreshStatus() {
@@ -47,6 +49,7 @@ export function PendingBookingNotice({
     lock.current = true;
     setBusy(true);
     setMessage("");
+    setFailed(false);
     try {
       const response = await operation<BookingResult>("shipping_reconcile", {
         order_id: orderId,
@@ -57,6 +60,7 @@ export function PendingBookingNotice({
         router.refresh();
       }
     } catch (error) {
+      setFailed(true);
       setMessage((error as Error).message);
     } finally {
       setBusy(false);
@@ -109,11 +113,7 @@ export function PendingBookingNotice({
           <strong>{formatINR(result.price_paise)}</strong>
         </p>
       )}
-      {message && (
-        <p role="status" className="op-message">
-          {message}
-        </p>
-      )}
+      <OperationNotice message={message} tone={failed ? "error" : result?.state === "booked" ? "success" : "info"} />
     </section>
   );
 }
@@ -590,16 +590,8 @@ export function BookingPanel({
           </div>
         </>
       )}
-      {errorBanner && (
-        <p role="alert" className="alert alert-error">
-          {errorBanner}
-        </p>
-      )}
-      {message && (
-        <p role="status" className="op-message">
-          {message}
-        </p>
-      )}
+      <OperationNotice message={errorBanner} tone="error" />
+      <OperationNotice message={message} tone={booking?.state === "booked" ? "success" : "info"} />
     </section>
   );
 }
@@ -646,7 +638,7 @@ export function ShipmentCancel({ shipment }: { shipment: Shipment }) {
       <button className="button button-secondary" disabled={busy}>
         Cancel shipment
       </button>
-      {message && <p role={failed ? "alert" : "status"} className={failed ? "alert alert-error" : "alert alert-success"}>{message}</p>}
+      <OperationNotice message={message} tone={failed ? "error" : "success"} />
     </form>
   );
 }
@@ -740,7 +732,7 @@ export function TrackingReplay({ shipment }: { shipment: Shipment }) {
       <button className="button" disabled={busy}>
         Replay event
       </button>
-      {message && <p role={failed ? "alert" : "status"} className={failed ? "alert alert-error" : "alert alert-success"}>{message}</p>}
+      <OperationNotice message={message} tone={failed ? "error" : "success"} />
     </form>
   );
 }
@@ -804,7 +796,7 @@ export function ReviewForm({
       <button className="button" disabled={busy}>
         Save review
       </button>
-      {message && <p role={failed ? "alert" : "status"} className={failed ? "alert alert-error" : "alert alert-success"}>{message}</p>}
+      <OperationNotice message={message} tone={failed ? "error" : "success"} />
     </form>
   );
 }
@@ -864,7 +856,7 @@ export function ProofUpload({ shipmentId }: { shipmentId: string }) {
       <button className="button button-secondary" disabled={busy || !file}>
         Upload proof
       </button>
-      {message && <p role={failed ? "alert" : "status"} className={failed ? "alert alert-error" : "alert alert-success"}>{message}</p>}
+      <OperationNotice message={message} tone={failed ? "error" : "success"} />
     </form>
   );
 }

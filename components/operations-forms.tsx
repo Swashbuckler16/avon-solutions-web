@@ -1,4 +1,5 @@
 "use client";
+import { OperationNotice } from "./operation-notice";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -460,7 +461,7 @@ export function DirectoryEditor({
             </button>
           </fieldset>
         </form>
-        {message && <p role={failed ? "alert" : "status"} className={failed ? "alert alert-error" : "alert alert-success"}>{message}</p>}
+        <OperationNotice message={message} tone={failed ? "error" : "success"} />
         {!editable && <p>Read-only access.</p>}
         {kind === "customer" && admin && selected && (
           <form
@@ -1822,11 +1823,7 @@ export function OrderEditor({
           </label>
         </section>
       </fieldset>
-      {error && (
-        <p role="alert" className="alert alert-error">
-          {error}
-        </p>
-      )}
+      <OperationNotice message={error} tone="error" />
       <div className="op-actions order-save-bar">
         {!confirmed && <a className="text-link" href="#order-confirm">Review and confirm</a>}
         <Link href="/orders" className="button button-secondary">
