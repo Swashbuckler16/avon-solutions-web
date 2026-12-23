@@ -1,0 +1,43 @@
+/* Scope contrast adjustments to the resolved workspace theme, never printed documents. */
+@media screen {
+  .app-shell[data-dark] {
+    --outline: #8adeff;
+    --field-edge: #668591;
+    --tint: #233e43;
+  }
+  .app-shell[data-dark] :is(.bulk-bar, .mode-switch-bar, .select-scope-bar,
+      .manual-review-grid, .op-message, .partial-confirm-box, .filter-panel,
+      .trip-card, .quick-actions-head, .drawer-state, .tracking-progress-box) {
+    color: var(--ink);
+    background: var(--surface);
+    border-color: var(--line);
+  }
+  .app-shell[data-dark] :is(.filter-chip, .quick-actions-btn, .scope-trigger-btn),
+  .app-shell[data-dark] :is(.status-tabs a[aria-current="page"],
+      .substatus-tabs a[aria-current="page"],
+      .drawer-tab.active, .count-pill, .role-pill) {
+    color: var(--link);
+    background: var(--mint);
+    border-color: var(--line);
+  }
+  .app-shell[data-dark] :is(.filter-chip, .quick-actions-btn, .scope-trigger-btn):hover {
+    background: var(--teal);
+    color: white;
+  }
+  .app-shell[data-dark] :is(.text-link, .order-reference, .empty-state a:not(.button),
+      .pagination a, .op-details a, .quick-action-item svg) { color: var(--link); }
+  .app-shell[data-dark] :is(.sample-label, .table-footer, .field-help,
+      .op-details dt, .quick-action-item small, .manual-review-grid dt,
+      .drawer-title-block p, .chart-legend, .empty-state p) { color: var(--muted); }
+  .app-shell[data-dark] :is(.op-details dd, .manual-review-grid dd, .empty-state h3,
+      .quick-action-item strong, .status-list strong, .order-filters label) { color: var(--ink); }
+  .app-shell[data-dark] :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    background-color: var(--page);
+    color: var(--ink);
+    border-color: var(--field-edge);
+  }
+  .app-shell[data-dark] :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+  .app-shell[data-dark] :is(input, select, textarea):focus-visible { outline-color: var(--outline); }
+  .app-shell[data-dark] .alert-error { background: #422826; color: #ffd5ca; border-color: #96574a; }
+  .app-shell[data-dark] .alert-success { background: #153d35; color: #b7f5df; border-color: #387665; }
+}

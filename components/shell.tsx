@@ -505,6 +505,7 @@ export function Shell({
   return (
     <div
       data-theme={theme}
+      data-dark={isDark || undefined}
       data-density={settings.preferences.density}
       data-accent={settings.brand.accent}
       className={`app-shell ${collapsed ? "is-collapsed" : ""} ${mobileOpen ? "mobile-open" : ""}`}

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./avon.css";
+import "./dark-workspace.css";
 
 export const metadata: Metadata = {
   title: "Avon | Operations workspace",
