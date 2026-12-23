@@ -1,3 +1,4 @@
+import { CopyValue } from "@/components/copy-value";
 import { shipmentLabel } from "@/lib/shipment-display";
 import {ShipmentUpdates} from "@/components/shipment-updates";
 import {shipmentUpdates} from "@/lib/updates";
@@ -136,6 +137,12 @@ export default async function ShipmentDetail({
               })} />
             <h2>{s.direction === "reverse" ? "Return" : "Dispatch"} summary</h2>
             <dl className="op-details">
+              {s.awb && (
+                <div>
+                  <dt>Tracking number</dt>
+                  <dd>{s.awb}<CopyValue value={s.awb} label="AWB" /></dd>
+                </div>
+              )}
               <div>
                 <dt>Customer</dt>
                 <dd>{s.customer}</dd>
@@ -144,6 +151,7 @@ export default async function ShipmentDetail({
                 <dt>Order</dt>
                 <dd>
                   <Link href={"/orders/" + s.order_id}>{s.reference}</Link>
+                  <CopyValue value={s.reference} label="order reference" />
                 </dd>
               </div>
               {s.snapshot.parcel_reference && (

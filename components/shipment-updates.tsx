@@ -1,4 +1,5 @@
 "use client";
+import { CopyValue } from "./copy-value";
 import { useState } from "react";
 import type { shipmentUpdates } from "@/lib/updates";
 import { trackingStatuses } from "@/lib/shipping-format";
@@ -101,6 +102,7 @@ export function ShipmentUpdates({
             >
               Open customer view
             </a>
+            <CopyValue value={location.origin + "/track#" + token} label="private tracking link" />
           </>
         )}
         <details>
