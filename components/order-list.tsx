@@ -154,7 +154,11 @@ export function OrderList({
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === "object") {
-          setSelectionMap(parsed as Record<string, SelectedEntry>);
+          // Old selections lack eligibility metadata and must be reselected.
+          const entries = Object.entries(parsed as Record<string, SelectedEntry>);
+          setSelectionMap(Object.fromEntries(entries.filter(
+            ([id, entry]) => entry?.id === id && entry.incompleteSample === false,
+          )));
         }
       }
     } catch {
@@ -173,12 +177,13 @@ export function OrderList({
         const existing = next[row.id];
         if (
           existing &&
-          (existing.incompleteSample === undefined ||
+          (existing.incompleteSample !== Boolean(row.synthetic && !row.customer_id) ||
             existing.revision !== row.revision ||
             existing.status !== row.status ||
             existing.reference !== row.reference)
         ) {
-          next[row.id] = selectionEntry(row);
+          if (row.synthetic && !row.customer_id) delete next[row.id];
+          else next[row.id] = selectionEntry(row);
           changed = true;
         }
       }
@@ -212,8 +217,9 @@ export function OrderList({
     () => selectedEntries.map((e) => e.id),
     [selectedEntries],
   );
+  const selectable = rows.filter(row => !row.synthetic || row.customer_id);
   const visibleSelectedCount = useMemo(
-    () => rows.filter((r) => Boolean(selectionMap[r.id])).length,
+    () => rows.filter((r) => selectionMap[r.id]?.incompleteSample === false).length,
     [rows, selectionMap],
   );
   const openTrips = useMemo(
@@ -263,6 +269,7 @@ export function OrderList({
         return next;
       }
       for (const row of rows) {
+        if (row.synthetic && !row.customer_id) continue;
         if (!next[row.id]) {
           if (Object.keys(next).length >= MAX_CROSS_PAGE_SELECTION) {
             setError(
@@ -566,12 +573,6 @@ export function OrderList({
 
       {editable && selectedEntries.length > 0 && (
         <div className="selection-workbench" role="region" aria-label="Selected orders actions">
-          {selectedEntries.some((entry) => entry.incompleteSample) && (
-            <p className="notice" role="status">
-              The selection includes samples without booking details. Deselect them or clear the
-              selection and choose Hide samples under More filters → Order source.
-            </p>
-          )}
           <form className="bulk-bar" onSubmit={handleBulkStatus}>
             <label>
               Status action
@@ -765,6 +766,9 @@ export function OrderList({
         </div>
       )}
 
+      {editable && selectable.length < rows.length && (
+        <p className="notice">Historical samples lack booking details and cannot be selected. Complete a new or held sample to enable booking.</p>
+      )}
       <div className="table-scroll">
         <table>
           <caption className="sr-only">
@@ -776,11 +780,11 @@ export function OrderList({
               {editable && (
                 <th>
                   <input
-                    aria-label={`Select all ${rows.length} visible orders on page ${page}`}
+                    aria-label={`Select all ${selectable.length} eligible orders on page ${page}`}
                     type="checkbox"
-                    disabled={busy}
+                    disabled={busy || !selectable.length}
                     checked={
-                      !!rows.length && visibleSelectedCount === rows.length
+                      !!selectable.length && visibleSelectedCount === selectable.length
                     }
                     onChange={(e) => toggleVisiblePage(e.target.checked)}
                   />
@@ -803,8 +807,9 @@ export function OrderList({
                     <input
                       type="checkbox"
                       aria-label={`Select ${row.reference}`}
-                      disabled={busy}
-                      checked={Boolean(selectionMap[row.id])}
+                      disabled={busy || Boolean(row.synthetic && !row.customer_id)}
+                      title={row.synthetic && !row.customer_id ? "Historical sample without booking details" : undefined}
+                      checked={Boolean(selectionMap[row.id]) && !(row.synthetic && !row.customer_id)}
                       onChange={() => toggleRow(row)}
                     />
                   </td>
@@ -814,7 +819,7 @@ export function OrderList({
                     {row.reference}
                   </Link>
                   {!!row.synthetic && (
-                    <small className="sample-label">Sample</small>
+                    <small className="sample-label">{row.customer_id ? "Sample" : "Historical sample"}</small>
                   )}
                 </td>
                 <td>
@@ -899,7 +904,7 @@ export function OrderList({
                               Complete order details
                             </Link>
                           ) : (
-                            <span className="muted">Unavailable for this sample</span>
+                            <span className="muted">Historical waybill unavailable</span>
                           )
                         ) : editable && row.status === "new" ? (
                           <GenerateWaybillButton
@@ -924,7 +929,8 @@ export function OrderList({
                   <div className="empty-state">
                     <h3>No orders match</h3>
                     <p>Adjust your filters or create an order.</p>
-                    <Link href="/orders">Clear filters</Link>
+                    <Link className="button button-secondary" href="/orders">Clear filters</Link>
+                    {editable && <Link className="button" href="/orders/new">Create order</Link>}
                   </div>
                 </td>
               </tr>
@@ -953,6 +959,7 @@ export function OrderAction({
   id: string;
   revision: number;
 }) {
+  const [failed, setFailed] = useState(false);
   const router = useRouter(),
     [action, setAction] = useState("hold"),
     [note, setNote] = useState(""),
@@ -964,15 +971,19 @@ export function OrderAction({
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
+        setFailed(false);
+        setMessage("");
         try {
           const result = await operation<Result[]>("bulk", {
             action,
             note,
             orders: [{ id, revision }],
           });
+          setFailed(result[0].status !== "saved");
           setMessage(result[0].message);
           router.refresh();
         } catch (error) {
+          setFailed(true);
           setMessage((error as Error).message);
         } finally {
           setBusy(false);
@@ -1004,7 +1015,7 @@ export function OrderAction({
       <button className="button" disabled={busy}>
         Apply action
       </button>
-      <p role="status">{message}</p>
+      {message && <p role={failed ? "alert" : "status"} className={failed ? "alert alert-error" : "alert alert-success"}>{message}</p>}
     </form>
   );
 }

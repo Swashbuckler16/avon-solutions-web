@@ -145,6 +145,39 @@ function setup() {
   };
 }
 
+test("hiding historical samples retains simulator bookings and customer isolation", async () => {
+  const { overview } = await import("../lib/overview.ts");
+  const { listOrders } = await import("../lib/orders.ts");
+  const { listShipments } = await import("../lib/shipping.ts");
+  const { seed } = await import("../lib/seed.ts");
+  const x = setup();
+  try {
+    x.book();
+    const fixtures = openDatabase(":memory:");
+    try {
+      await seed(fixtures);
+      const hidden = { ...x.staff, hideSamples: true };
+      const all = new URLSearchParams();
+      fixtures.prepare(
+        "INSERT INTO exception_cases(id,shipment_id,kind,reason,created_at) SELECT 'sample-case',id,'ndr','Test',? FROM shipments WHERE mode='fixture' LIMIT 1",
+      ).run(Date.now());
+      assert.equal(overview(fixtures, 30).ndrOpen, 1);
+      assert.equal(overview(fixtures, 30, "", new Date(), null, true).ndrOpen, 0);
+      assert.equal(overview(fixtures, 30).orders, 48);
+      assert.equal(overview(fixtures, 30, "", new Date(), null, true).orders, 0);
+      assert.equal(listOrders(fixtures, hidden, all).total, 0);
+      assert.equal(listShipments(fixtures, hidden, all).total, 0);
+      assert.equal(listOrders(x.db, hidden, all).total, 1);
+      assert.equal(listShipments(x.db, hidden, all).total, 1);
+      assert.equal(listShipments(x.db, { ...x.stranger, hideSamples: true }, all).total, 0);
+    } finally {
+      fixtures.close();
+    }
+  } finally {
+    x.db.close();
+  }
+});
+
 test("Stage 7 delivery estimates, regional metrics, immutable Excel snapshots and rolling schedules", async () => {
   const x = setup();
   try {

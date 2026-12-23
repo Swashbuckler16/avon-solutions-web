@@ -604,6 +604,7 @@ export function BookingPanel({
   );
 }
 export function ShipmentCancel({ shipment }: { shipment: Shipment }) {
+  const [failed, setFailed] = useState(false);
   const router = useRouter(),
     [note, setNote] = useState(""),
     [busy, setBusy] = useState(false),
@@ -614,6 +615,8 @@ export function ShipmentCancel({ shipment }: { shipment: Shipment }) {
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
+        setFailed(false);
+        setMessage("");
         try {
           const response = await operation<{ message: string }>(
             "shipping_cancel",
@@ -622,6 +625,7 @@ export function ShipmentCancel({ shipment }: { shipment: Shipment }) {
           setMessage(response.message);
           router.refresh();
         } catch (error) {
+          setFailed(true);
           setMessage((error as Error).message);
         } finally {
           setBusy(false);
@@ -642,12 +646,13 @@ export function ShipmentCancel({ shipment }: { shipment: Shipment }) {
       <button className="button button-secondary" disabled={busy}>
         Cancel shipment
       </button>
-      <p role="status">{message}</p>
+      {message && <p role={failed ? "alert" : "status"} className={failed ? "alert alert-error" : "alert alert-success"}>{message}</p>}
     </form>
   );
 }
 export function TrackingReplay({ shipment }: { shipment: Shipment }) {
   const automaticTimes = useRef(new Map<string, string>());
+  const [failed, setFailed] = useState(false);
   const router = useRouter(),
     [status, setStatus] = useState("in_transit"),
     [key, setKey] = useState(""),
@@ -662,6 +667,8 @@ export function TrackingReplay({ shipment }: { shipment: Shipment }) {
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
+        setFailed(false);
+        setMessage("");
         try {
           const eventTime = trackingEventTime(
             automaticTimes.current,
@@ -682,6 +689,7 @@ export function TrackingReplay({ shipment }: { shipment: Shipment }) {
           setMessage(response.message);
           router.refresh();
         } catch (error) {
+          setFailed(true);
           setMessage((error as Error).message);
         } finally {
           setBusy(false);
@@ -732,7 +740,7 @@ export function TrackingReplay({ shipment }: { shipment: Shipment }) {
       <button className="button" disabled={busy}>
         Replay event
       </button>
-      <p role="status">{message}</p>
+      {message && <p role={failed ? "alert" : "status"} className={failed ? "alert alert-error" : "alert alert-success"}>{message}</p>}
     </form>
   );
 }
@@ -745,6 +753,7 @@ export function ReviewForm({
   revision: number;
   kind: "return" | "pod";
 }) {
+  const [failed, setFailed] = useState(false);
   const router = useRouter(),
     [decision, setDecision] = useState(
       kind === "pod" ? "verified" : "accepted",
@@ -758,6 +767,8 @@ export function ReviewForm({
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
+        setFailed(false);
+        setMessage("");
         try {
           await operation(kind === "pod" ? "pod_review" : "return_qa", {
             id,
@@ -768,6 +779,7 @@ export function ReviewForm({
           setMessage("Review saved.");
           router.refresh();
         } catch (error) {
+          setFailed(true);
           setMessage((error as Error).message);
         } finally {
           setBusy(false);
@@ -792,11 +804,12 @@ export function ReviewForm({
       <button className="button" disabled={busy}>
         Save review
       </button>
-      <p role="status">{message}</p>
+      {message && <p role={failed ? "alert" : "status"} className={failed ? "alert alert-error" : "alert alert-success"}>{message}</p>}
     </form>
   );
 }
 export function ProofUpload({ shipmentId }: { shipmentId: string }) {
+  const [failed, setFailed] = useState(false);
   const router = useRouter(),
     [file, setFile] = useState<File | null>(null),
     [busy, setBusy] = useState(false),
@@ -807,6 +820,8 @@ export function ProofUpload({ shipmentId }: { shipmentId: string }) {
         e.preventDefault();
         if (!file) return;
         setBusy(true);
+        setFailed(false);
+        setMessage("");
         try {
           if (file.size > 1_000_000)
             throw new Error("Choose an image of at most 1 MB.");
@@ -824,6 +839,7 @@ export function ProofUpload({ shipmentId }: { shipmentId: string }) {
           setMessage(result.message);
           router.refresh();
         } catch (error) {
+          setFailed(true);
           setMessage((error as Error).message);
         } finally {
           setBusy(false);
@@ -848,7 +864,7 @@ export function ProofUpload({ shipmentId }: { shipmentId: string }) {
       <button className="button button-secondary" disabled={busy || !file}>
         Upload proof
       </button>
-      <p role="status">{message}</p>
+      {message && <p role={failed ? "alert" : "status"} className={failed ? "alert alert-error" : "alert alert-success"}>{message}</p>}
     </form>
   );
 }

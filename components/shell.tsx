@@ -261,7 +261,7 @@ export function Shell({
   access,
   children,
 }: {
-  user: User & { switched?: boolean };
+  user: User & { switched?: boolean; hideSamples?: boolean };
   settings: ReturnType<typeof workspace>;
   access: {
     canSwitch: boolean;
@@ -357,7 +357,7 @@ export function Shell({
     setSwitchError("");
     try {
       const result = await postAccess<{
-        user: User & { switched?: boolean };
+        user: User & { switched?: boolean; hideSamples?: boolean };
       }>({
         action: "switch",
         from: user.customer_id ?? null,
@@ -564,6 +564,23 @@ export function Shell({
           />
         </Suspense>
         <div className="sidebar-bottom">
+          {!user.customer_id && (
+            <button type="button" className="sample-toggle"
+              title={user.hideSamples ? "Show historical samples" : "Hide historical samples"}
+              aria-label="Hide historical samples" aria-pressed={!!user.hideSamples}
+              onClick={() => {
+                document.cookie = `avon_samples_${location.port || "3000"}_${user.id}=${user.hideSamples ? "show" : "hide"}; Path=/; SameSite=Lax`;
+                const target = new URL(window.location.href);
+                if (!user.hideSamples) {
+                  if (target.searchParams.get("source") === "sample") target.searchParams.delete("source");
+                  if (target.searchParams.get("mode") === "fixture") target.searchParams.delete("mode");
+                  target.searchParams.delete("page");
+                }
+                window.location.assign(target.href);
+              }}>
+              {isCompact ? (user.hideSamples ? "Show" : "Hide") : (user.hideSamples ? "Show samples" : "Hide samples")}
+            </button>
+          )}
           {isCompact ? (
             <button
               type="button"

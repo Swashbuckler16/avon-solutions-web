@@ -280,7 +280,7 @@ export async function ShipmentWorklist({
               <select name="mode" defaultValue={query.get("mode") || ""}>
                 <option value="">All Avon shipments</option>
                 <option value="simulator">Simulator bookings</option>
-                <option value="fixture">Historical samples</option>
+                {!user.hideSamples && <option value="fixture">Historical samples</option>}
                 {direction === "forward" && (
                   <option value="external">External tracking-only ({externalList.length})</option>
                 )}
@@ -348,7 +348,7 @@ export async function ShipmentWorklist({
                     <option value="import">Bulk import</option>
                     <option value="channel">Channel sync</option>
                     <option value="transform">Split / merge</option>
-                    <option value="sample">Sample</option>
+                    {!user.hideSamples && <option value="sample">Sample</option>}
                   </select>
                 </label>
                 <label>

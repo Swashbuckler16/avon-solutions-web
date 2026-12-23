@@ -367,8 +367,8 @@ export default async function Orders({
                     <option value="import">Bulk import</option>
                     <option value="channel">Channel sync</option>
                     <option value="transform">Split / merge</option>
-                    <option value="non_sample">Hide samples</option>
-                    <option value="sample">Samples only</option>
+                    {!user.hideSamples && <option value="non_sample">Hide samples</option>}
+                    {!user.hideSamples && <option value="sample">Samples only</option>}
                   </select>
                 </label>
                 <label>

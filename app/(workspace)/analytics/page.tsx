@@ -39,7 +39,7 @@ export default async function Analytics({
     data,
     filterError = "";
   try {
-    filters = reportFilters(raw);
+    filters = reportFilters(user.hideSamples ? { ...raw, mode: "simulator" } : raw);
     data = analytics(db, user, filters);
   } catch (error) {
     if (error instanceof InputError) filterError = error.message;
@@ -112,7 +112,7 @@ export default async function Analytics({
           Order source
           <select name="source" defaultValue={filters.source}>
             <option value="">All sources</option>
-            {["manual", "import", "channel", "transform", "sample"].map((x) => (
+            {["manual", "import", "channel", "transform", "sample"].filter(x => !user.hideSamples || x !== "sample").map((x) => (
               <option key={x}>{x}</option>
             ))}
           </select>
@@ -180,8 +180,8 @@ export default async function Analytics({
           Data type
           <select name="mode" defaultValue={filters.mode}>
             <option value="simulator">Simulator bookings</option>
-            <option value="fixture">Historical samples</option>
-            <option value="all">All</option>
+            {!user.hideSamples && <option value="fixture">Historical samples</option>}
+            {!user.hideSamples && <option value="all">All</option>}
           </select>
         </label>
         <label className="op-field">
@@ -313,7 +313,9 @@ export default async function Analytics({
                 rows. Saved reports use the owner's address. No email is sent.
               </p>
             )}
-            {!data.total && <p>No shipments match these filters.</p>}
+            {!data.total && <div className="empty-state"><h3>No shipments match</h3>
+              <Link href="/analytics" className="button button-secondary">Clear filters</Link>
+            </div>}
           </section>
           <PerformancePanels rows={data.rows} zone={filters.zone} />
         </>

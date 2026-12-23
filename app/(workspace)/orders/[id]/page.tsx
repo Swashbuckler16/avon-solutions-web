@@ -20,8 +20,9 @@ import {
   PendingBookingNotice,
 } from "@/components/shipping-controls";
 export default async function Detail({
-  params,
+  params, searchParams,
 }: {
+  searchParams: Promise<{ saved?: string }>;
   params: Promise<{ id: string }>;
 }) {
   const user = await requireUser(),
@@ -84,6 +85,7 @@ export default async function Detail({
           </Link>
         )}
       </PageHeading>
+      {(await searchParams).saved === "1" && <p className="alert alert-success" role="status">Order saved successfully.</p>}
       {editable && pendingBooking && (
         <PendingBookingNotice orderId={id} pending={pendingBooking} />
       )}

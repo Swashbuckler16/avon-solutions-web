@@ -1366,13 +1366,14 @@ const SHIPMENT_EFF_WH_SQL = `COALESCE(NULLIF(s.effective_warehouse_id,''), o.war
 
 export function listShipments(
   db: DatabaseSync,
-  user: User,
+  user: User & { hideSamples?: boolean },
   params: URLSearchParams,
   direction = "forward",
   options?: { eligibleForReturn?: boolean },
 ) {
   const baseWhere = ["s.direction=?"],
     baseValues: SQLInputValue[] = [direction];
+  if (user.hideSamples) baseWhere.push("o.synthetic=0 AND s.mode<>'fixture'");
   if (options?.eligibleForReturn) {
     baseWhere.push(
       "s.mode='simulator' AND s.status='delivered' AND NOT EXISTS (SELECT 1 FROM shipments r WHERE r.parent_id=s.id AND r.status<>'cancelled')",
