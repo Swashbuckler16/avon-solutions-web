@@ -12,8 +12,9 @@
     background: var(--surface);
     border-color: var(--line);
   }
-  .app-shell[data-dark] :is(.filter-chip, .status-tabs a[aria-current="page"],
-      .substatus-tabs a[aria-current="page"], .quick-actions-btn, .scope-trigger-btn,
+  .app-shell[data-dark] :is(.filter-chip, .quick-actions-btn, .scope-trigger-btn),
+  .app-shell[data-dark] :is(.status-tabs a[aria-current="page"],
+      .substatus-tabs a[aria-current="page"],
       .drawer-tab.active, .count-pill, .role-pill) {
     color: var(--link);
     background: var(--mint);
