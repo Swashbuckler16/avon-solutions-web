@@ -1,3 +1,4 @@
+import { businessDate } from "../lib/order-format.ts";
 import { mixedWorkload } from "./mixed-workload.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -58,7 +59,8 @@ try {
   for (let i = 0; i < 10000; i++) {
     const id = `o${i}`,
       customer = `c${i % 5}`,
-      date = new Date(now - (i % 30) * 86400000).toISOString().slice(0, 10);
+      createdAt = now - (i % 30) * 86400000,
+      date = businessDate(new Date(createdAt));
     order.run(id, `PERF-${i}`, `Customer ${i % 5}`, date, customer);
     for (const direction of ["forward", "reverse"]) {
       const sid = `${id}-${direction}`;
@@ -70,7 +72,7 @@ try {
         direction,
         direction === "forward" ? null : `${id}-forward`,
         `SIM-${sid}`,
-        now - 86400000,
+        createdAt,
       );
       for (let j = 0; j < 5; j++) event.run(sid, `e${j}`, now + j, now + j);
     }

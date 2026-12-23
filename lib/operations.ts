@@ -207,11 +207,11 @@ export function listExceptionCases(
     values.push(status);
   }
   if (from) {
-    where.push("date(e.created_at/1000,'unixepoch')>=?");
+    where.push("date(e.created_at/1000,'unixepoch','+330 minutes')>=?");
     values.push(from);
   }
   if (to) {
-    where.push("date(e.created_at/1000,'unixepoch')<=?");
+    where.push("date(e.created_at/1000,'unixepoch','+330 minutes')<=?");
     values.push(to);
   }
   if (q) {

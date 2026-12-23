@@ -19,7 +19,7 @@ import {
   type OrderData,
   type Address,
 } from "./orders.ts";
-import { packageWeights } from "./order-format.ts";
+import { businessDate, packageWeights } from "./order-format.ts";
 import type { Decision, Dispatch, OfflineProvider } from "./carrier-provider.ts";
 import { simulatedServices, simulatorProvider } from "./carrier-simulator.ts";
 import { manualServices } from "./rate-cards.ts";
@@ -359,7 +359,7 @@ function settle(db: DatabaseSync, user: User, attempt: Attempt, result: Decision
       quote.order_id,
       quote.snapshot.order.warehouse_id || null,
       quote.carrier,
-      new Date(now).toISOString().slice(0, 10),
+      businessDate(new Date(now)),
       quote.snapshot.direction,
       quote.parent_id,
       awb,
@@ -1535,13 +1535,13 @@ export function listShipments(
     throw new InputError("Expected delivery start must not follow end date.");
   if (etaFrom) {
     baseWhere.push(
-      "s.expected_delivery_at>0 AND date(s.expected_delivery_at/1000,'unixepoch')>=?",
+      "s.expected_delivery_at>0 AND date(s.expected_delivery_at/1000,'unixepoch','+330 minutes')>=?",
     );
     baseValues.push(etaFrom);
   }
   if (etaTo) {
     baseWhere.push(
-      "s.expected_delivery_at>0 AND date(s.expected_delivery_at/1000,'unixepoch')<=?",
+      "s.expected_delivery_at>0 AND date(s.expected_delivery_at/1000,'unixepoch','+330 minutes')<=?",
     );
     baseValues.push(etaTo);
   }

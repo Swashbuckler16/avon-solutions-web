@@ -41,10 +41,12 @@ const states = [
 ] as const;
 export function PerformancePanels({
   rows,
+  zone,
 }: {
+  zone: string;
   rows: ReturnType<typeof reportRows>;
 }) {
-  const p = performance(rows);
+  const p = performance(rows, Date.now(), zone);
   return (
     <>
       <section className="stage4-metrics">
@@ -63,7 +65,7 @@ export function PerformancePanels({
         ))}
       </section>
       <p>
-        Performance compares applied delivery events with the estimated UTC
+        Performance compares applied delivery events with the estimated {zone}
         delivery day saved at booking. Older records without estimates remain
         unknown. Overdue excludes delivered, cancelled and RTO shipments. These
         are simulation estimates, not contracted carrier SLAs.

@@ -32,7 +32,7 @@ export async function GET(request: Request) {
           "Status",
           "Payment",
           "Value INR",
-          "Created",
+          "Created (IST)",
           "Warehouse",
           "Carrier preference",
           "Source",

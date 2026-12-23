@@ -1,3 +1,4 @@
+import { businessDate } from "./order-format.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { SHIPMENT_PICKUP_STATUS_SQL } from "./orders.ts";
 
@@ -26,10 +27,8 @@ export function overview(
     db.prepare(
       `WITH orders AS (SELECT * FROM main.orders WHERE (customer_id=? OR ? IS NULL) ${hideSamples ? "AND synthetic=0" : ""}), shipments AS (SELECT s.* FROM main.shipments s JOIN orders o ON o.id=s.order_id WHERE s.direction='forward') ${sql}`,
     );
-  const end = now.toISOString().slice(0, 10);
-  const start = new Date(now.getTime() - (days - 1) * 86400000)
-    .toISOString()
-    .slice(0, 10);
+  const end = businessDate(now);
+  const start = businessDate(new Date(now.getTime() - (days - 1) * 86400000));
   const count = (sql: string) =>
     Number(
       (
@@ -62,7 +61,7 @@ export function overview(
               count(*) AS total,
               sum(CASE WHEN e.status<>'resolved' THEN 1 ELSE 0 END) AS active
        FROM case_details e WHERE (e.customer_id=? OR ? IS NULL)
-         AND date(e.created_at/1000,'unixepoch') BETWEEN ? AND ?
+         AND date(e.created_at/1000,'unixepoch','+330 minutes') BETWEEN ? AND ?
          ${hideSamples ? "AND NOT EXISTS (SELECT 1 FROM main.shipments s JOIN main.orders o ON o.id=s.order_id WHERE s.id=e.shipment_id AND (o.synthetic=1 OR s.mode='fixture'))" : ""}
        GROUP BY e.kind`,
     )
