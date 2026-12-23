@@ -16,7 +16,7 @@ import type { AllocationPreview } from "@/lib/allocation";
 import type { PackageProfile, SavedAddress } from "@/lib/catalogs";
 import type { Customer, Warehouse } from "@/lib/orders";
 import type { TripSummary } from "@/lib/trips";
-import { businessDate, carriers, customerLabel, packageWeights } from "@/lib/order-format";
+import { businessDate, carriers, customerOptions, packageWeights } from "@/lib/order-format";
 import {
   formatINR,
   simulationNotice,
@@ -118,7 +118,7 @@ export function ShipmentComposer({
   initialTripId?: string;
 }) {
   const router = useRouter();
-  const activeCustomers = customers.filter((c) => c.active);
+  const activeCustomers = customerOptions(customers);
   const [cards, setCards] = useState<ComposerCard[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -980,7 +980,7 @@ export function ShipmentComposer({
                   <option value="">Choose customer</option>
                   {activeCustomers.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {customerLabel(c)}
+                      {c.label}
                     </option>
                   ))}
                 </select>

@@ -7,6 +7,23 @@ export const carriers = [
 export function customerLabel(customer: { id: string; name: string; email: string }) {
   return `${customer.name} — ${customer.email} · ID: ${customer.id}`;
 }
+// Keep full identifiers available when names and business emails coincide.
+export function customerOptions(customers: { id: string; name: string; email: string; active: number }[]) {
+  const active = customers.filter((c) => c.active);
+  const label = (c: (typeof active)[number]) => `${c.name.trim()} — ${c.email.trim()}`;
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const c of active) {
+    const key = label(c).toLowerCase();
+    if (seen.has(key)) duplicates.add(key);
+    seen.add(key);
+  }
+  return active.map((c) => ({
+    id: c.id,
+    label: duplicates.has(label(c).toLowerCase()) ? customerLabel(c) : label(c),
+  }));
+}
+
 export const importFields = [
   "reference",
   "recipient_name",

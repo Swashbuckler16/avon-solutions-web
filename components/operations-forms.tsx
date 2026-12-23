@@ -18,6 +18,7 @@ import {
   carriers,
   businessDate,
   customerLabel,
+  customerOptions,
   declaredCurrencies,
   packageWeights,
 } from "@/lib/order-format";
@@ -419,13 +420,9 @@ export function DirectoryEditor({
                     required
                   >
                     <option value="">Choose customer</option>
-                    {customers
-                      .filter((c) => c.active)
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {customerLabel(c)}
-                        </option>
-                      ))}
+                    {customerOptions(customers).map((c) => (
+                      <option key={c.id} value={c.id}>{c.label}</option>
+                    ))}
                   </select>
                 </label>
                 <Field
@@ -916,13 +913,9 @@ export function OrderEditor({
                 }}
               >
                 <option value="">Choose customer</option>
-                {customers
-                  .filter((c) => c.active)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {customerLabel(c)}
-                    </option>
-                  ))}
+                {customerOptions(customers).map((c) => (
+                  <option key={c.id} value={c.id}>{c.label}</option>
+                ))}
               </select>
             </label>
             <label className="op-field">

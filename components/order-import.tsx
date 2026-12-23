@@ -20,7 +20,7 @@ import {
   bulkExcelPresetMapping,
   compactCsvPresetMapping,
   businessDate,
-  customerLabel,
+  customerOptions,
 } from "@/lib/order-format";
 import {
   MAX_IMPORT_ROWS,
@@ -413,13 +413,9 @@ export function OrderImport({
               }}
             >
               <option value="">Choose customer</option>
-              {customers
-                .filter((c) => c.active)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {customerLabel(c)}
-                  </option>
-                ))}
+              {customerOptions(customers).map((c) => (
+                <option key={c.id} value={c.id}>{c.label}</option>
+              ))}
             </select>
           </label>
           <label className="op-field">
