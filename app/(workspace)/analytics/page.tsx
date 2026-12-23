@@ -1,3 +1,4 @@
+import chart from "@/components/report-chart.module.css";
 import { customerLabel } from "@/lib/order-format";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
@@ -283,7 +284,17 @@ export default async function Analytics({
                         </Link>
                       </td>
                       <td>{c.total}</td>
-                      <td>{c.delivered}</td>
+                      <td>
+                        <span className={chart.delivery}>
+                          {c.delivered}
+                          {c.total > 0 && (
+                            <>
+                              <progress value={c.delivered} max={c.total} aria-label={`${c.carrier} delivered`} />
+                              {Math.round(100 * c.delivered / c.total)}%
+                            </>
+                          )}
+                        </span>
+                      </td>
                       <td>{c.exceptions}</td>
                     </tr>
                   ))}

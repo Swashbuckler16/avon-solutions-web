@@ -1,0 +1,50 @@
+.trend {
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.trend .plot {
+  margin-inline: 16px;
+  gap: 6px;
+}
+.plot .day { white-space: nowrap; }
+.plot .day span { overflow: visible; }
+.plot .day:hover { background: var(--tint); }
+.plot .pair { gap: 2px; }
+.plot .dense { gap: 2px; }
+.plot .dense .pair { gap: 1px; }
+.plot .dense .day > span {
+  align-self: center;
+  font-size: 11px;
+}
+.details {
+  margin: 0 20px 16px;
+  border-top: 1px solid var(--line);
+}
+.details summary {
+  padding: 12px 0;
+  font-size: 13px;
+  color: var(--link);
+  font-weight: 650;
+  cursor: pointer;
+}
+.days {
+  max-height: 260px;
+  overflow: auto;
+}
+.days table { min-width: 0; width: 100%; }
+.days :is(td, th) { padding: 8px 5px; text-align: right; }
+.days :is(td, th):first-child { text-align: left; }
+.days th { position: sticky; top: 0; background: var(--surface); }
+.delivery {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.delivery progress { width: 76px; height: 10px; accent-color: var(--teal); }
+@container (max-width: 430px) {
+  .plot .week { gap: 4px; }
+  .trend .plot { margin-inline: 10px; }
+  .plot .day > span { font-size: 10px; }
+  .details { margin-inline: 10px; }
+}
