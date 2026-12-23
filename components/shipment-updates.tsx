@@ -22,6 +22,10 @@ export function ShipmentUpdates({
     [template, setTemplate] = useState(data.template);
   async function run(action: string) {
     if (busy) return;
+    if (data.expires > Date.now() && (action === "issue" || action === "revoke")) {
+      const verb = action === "issue" ? "Replace" : "Revoke";
+      if (!window.confirm(`${verb} the current tracking link? Anyone using it will lose access.`)) return;
+    }
     setBusy(true);
     setMessage("");
     try {
