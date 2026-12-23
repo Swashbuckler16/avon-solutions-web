@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { detailNavigation } from "@/lib/detail-navigation";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import {
@@ -240,17 +241,23 @@ function SidebarNav({
 function BreadcrumbTrail({ pathname }: { pathname: string }) {
   const searchParams = useSearchParams();
   const crumb = breadcrumbFor(pathname, searchParams.get("queue"));
+  const detail = detailNavigation(pathname, !!searchParams.get("clone"));
   return (
     <>
-      <span>Workspace</span>
-      {crumb.group && crumb.group !== crumb.page && (
+      <span><Link href="/dashboard" className="text-link">Workspace</Link></span>
+      {detail ? (
+        <>
+          <ChevronRight size={14} />
+          <span><Link href={detail.href} className="text-link">{detail.parent}</Link></span>
+        </>
+      ) : crumb.group && crumb.group !== crumb.page && (
         <>
           <ChevronRight size={14} />
           <span>{crumb.group}</span>
         </>
       )}
       <ChevronRight size={14} />
-      <strong>{crumb.page}</strong>
+      <strong aria-current="page">{detail?.page ?? crumb.page}</strong>
     </>
   );
 }
