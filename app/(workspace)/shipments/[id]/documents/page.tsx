@@ -159,7 +159,7 @@ export default async function Documents({
           ZPL Thermal (Unavailable)
         </button>
       </div>
-      <article className={`print-sheet is-size-${size}`}>
+      <article className={`print-sheet is-size-${size}${kind === "waybill" ? " dispatch-label" : ""}`}>
         {s.direction === "forward" && (
           <ShippingDetailsSummary value={d.order.shipping} />
         )}

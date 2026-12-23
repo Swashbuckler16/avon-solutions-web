@@ -78,7 +78,8 @@ export default async function Proofs({
                     <td>{String(s.customer)}</td>
                     <td>
                       <Badge
-                        status={proof ? String(proof.status) : "unavailable"}
+                        status={proof ? String(proof.status) : "missing"}
+                        label={proof ? undefined : "No proof uploaded"}
                       />
                     </td>
                     <td>

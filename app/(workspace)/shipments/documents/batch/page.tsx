@@ -124,7 +124,7 @@ export default async function BatchDocumentsPage({
             return (
               <article
                 key={s.id}
-                className={`print-sheet batch-page-break is-size-${size}`}
+                className={`print-sheet batch-page-break is-size-${size}${type === "label" ? " dispatch-label" : ""}`}
               >
                 <div className="print-warning">
                   {simulatedLabelWarning}

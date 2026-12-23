@@ -576,7 +576,11 @@ export function Shell({
                   if (target.searchParams.get("mode") === "fixture") target.searchParams.delete("mode");
                   target.searchParams.delete("page");
                 }
-                window.location.assign(target.href);
+                // Refresh server-filtered lists without discarding client-side drafts.
+                if (target.href !== window.location.href) {
+                  window.history.replaceState(null, "", target.href);
+                }
+                router.refresh();
               }}>
               {isCompact ? (user.hideSamples ? "Show" : "Hide") : (user.hideSamples ? "Show samples" : "Hide samples")}
             </button>
