@@ -66,16 +66,16 @@ export default async function Dashboard({
             {new Date(data.start + "T00:00:00Z").toLocaleDateString("en-IN", {
               day: "numeric",
               month: "short",
-              timeZone: "UTC",
+              timeZone: "Asia/Kolkata",
             })}{" "}
             –{" "}
             {new Date(data.end + "T00:00:00Z").toLocaleDateString("en-IN", {
               day: "numeric",
               month: "short",
               year: "numeric",
-              timeZone: "UTC",
+              timeZone: "Asia/Kolkata",
             })}{" "}
-            (UTC)
+            (IST)
           </span>
         </div>
         <div className="period-switch" aria-label="Reporting period">
@@ -196,7 +196,7 @@ export default async function Dashboard({
                     {days === 7
                       ? new Date(d.day + "T00:00:00Z").toLocaleDateString(
                           "en-IN",
-                          { weekday: "short", timeZone: "UTC" },
+                          { weekday: "short", timeZone: "Asia/Kolkata" },
                         )
                       : i % 5 === 0
                         ? d.day.slice(8)
@@ -208,7 +208,7 @@ export default async function Dashboard({
           </div>
           <div className="chart-foot">
             <span>
-              <span className="small-teal-dot" /> Shipment creation dates, UTC
+              <span className="small-teal-dot" /> Shipment creation dates, IST
             </span>
             <span>Delivered = current status</span>
           </div>
@@ -336,7 +336,7 @@ export default async function Dashboard({
                     ).toLocaleDateString("en-IN", {
                       day: "2-digit",
                       month: "short",
-                      timeZone: "UTC",
+                      timeZone: "Asia/Kolkata",
                     })}
                   </td>
                 </tr>

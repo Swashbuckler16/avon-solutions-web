@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { Download, Plus, RefreshCw, Upload } from "lucide-react";
 import type { ExternalShipment } from "@/lib/external-tracking";
 import type { Customer } from "@/lib/orders";
-import { businessDate, customerLabel } from "@/lib/order-format";
+import { businessDate, customerLabel, isoWithZone } from "@/lib/order-format";
 import {
   TRACKING_MILESTONES,
   simulatorCarriers,
@@ -146,7 +146,7 @@ export function TrackingWorkbench({
   const [scanLocation, setScanLocation] = useState("Mumbai Hub");
   const [scanReason, setScanReason] = useState("");
   const [scanNote, setScanNote] = useState("");
-  const [scanTime, setScanTime] = useState(() => new Date().toISOString());
+  const [scanTime, setScanTime] = useState(() => isoWithZone(Date.now()));
   const [bulkTrackText, setBulkTrackText] = useState("");
   const [bulkTrackRes, setBulkTrackRes] = useState<BulkTrackResult | null>(null);
   const [bulkTrackSnapshot, setBulkTrackSnapshot] = useState<Record<string, string>[] | null>(null);
@@ -190,7 +190,7 @@ export function TrackingWorkbench({
   }
 
   function downloadUpdateTemplate() {
-    const nowIso = new Date().toISOString();
+    const nowIso = isoWithZone(Date.now());
     const content = [
       "awb,carrier,account_ref,event_key,status,substatus,occurred_at,location,reason,note,customer_id",
       `EXT-BD-1001,Blue Dart,ACC-MUM,ev-pickup-1,in_transit,picked_up,${nowIso},Mumbai Hub,,Manual scan: collected by courier,`,
@@ -312,7 +312,7 @@ export function TrackingWorkbench({
       });
       setStatusMsg(res.message);
       setScanEventKey(`scan_${Date.now().toString(36)}`);
-      setScanTime(new Date().toISOString());
+      setScanTime(isoWithZone(Date.now()));
       setScanNote("");
       router.refresh();
     } catch (err) {

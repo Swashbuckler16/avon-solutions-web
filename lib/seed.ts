@@ -1,3 +1,4 @@
+import { businessDate } from "./order-format.ts";
 import { demoMode } from "./runtime.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
@@ -98,10 +99,9 @@ export async function seed(
         "info_received",
         "rto",
       ];
+      const now = Date.now();
       for (let i = 0; i < 48; i++) {
-        const date = new Date(Date.now() - Math.floor(i / 7) * 86400000)
-          .toISOString()
-          .slice(0, 10);
+        const date = businessDate(new Date(now - Math.floor(i / 7) * 86400000));
         const id = `sample-${i + 1}`;
         const status =
           i % 9 === 0 ? "new" : i % 13 === 0 ? "unprocessed" : "shipped";

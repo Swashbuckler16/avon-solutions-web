@@ -897,10 +897,11 @@ function event(
   id: string,
   action: string,
   note = "",
+  at = Date.now(),
 ) {
   db.prepare(
     "INSERT INTO order_events(order_id,user_id,action,note,created_at) VALUES (?,?,?,?,?)",
-  ).run(id, user.id, action, note, Date.now());
+  ).run(id, user.id, action, note, at);
 }
 export function requireNoPendingBooking(db: DatabaseSync, orderId: string) {
   if (db.prepare("SELECT 1 FROM booking_attempts WHERE order_id=? AND outcome='pending'").get(orderId))
@@ -1088,7 +1089,7 @@ export function saveOrder(
         data.customer_id,
         data.payment_mode,
         total,
-        new Date().toISOString().slice(0, 10),
+        businessDate(new Date(now)),
         JSON.stringify(data),
         now,
       );
@@ -1132,6 +1133,7 @@ export function saveOrder(
       (data.invoices?.length || 1) > 1
         ? `${data.invoices!.length} invoices recorded`
         : "",
+      now,
     );
     return orderId;
   });
@@ -1232,7 +1234,7 @@ function likePattern(raw: string) {
 function parseClockTime(raw: string, label: string) {
   const clean = text(raw, label, 5);
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(clean))
-    throw new InputError(`${label} must use HH:mm (24-hour UTC).`);
+    throw new InputError(`${label} must use HH:mm (24-hour IST).`);
   return clean;
 }
 
@@ -1360,13 +1362,13 @@ export function listOrders(
     throw new InputError("Start time must not follow end time on the same day.");
 
   const createdMsSql =
-    "COALESCE((SELECT MIN(oe.created_at) FROM order_events oe WHERE oe.order_id=o.id), CAST(strftime('%s', o.created_date || 'T00:00:00Z') AS INTEGER) * 1000)";
+    "COALESCE((SELECT MIN(oe.created_at) FROM order_events oe WHERE oe.order_id=o.id AND oe.action='created'), CAST(strftime('%s', o.created_date || 'T00:00:00+05:30') AS INTEGER) * 1000)";
   if (fromDate) {
     baseClauses.push("o.created_date>=?");
     baseValues.push(fromDate);
     if (fromTime) {
       baseClauses.push(`${createdMsSql}>=?`);
-      baseValues.push(Date.parse(`${fromDate}T${fromTime}:00Z`));
+      baseValues.push(Date.parse(`${fromDate}T${fromTime}:00+05:30`));
     }
   }
   if (toDate) {
@@ -1374,7 +1376,7 @@ export function listOrders(
     baseValues.push(toDate);
     if (toTime) {
       baseClauses.push(`${createdMsSql}<=?`);
-      baseValues.push(Date.parse(`${toDate}T${toTime}:59.999Z`));
+      baseValues.push(Date.parse(`${toDate}T${toTime}:59.999+05:30`));
     }
   }
 

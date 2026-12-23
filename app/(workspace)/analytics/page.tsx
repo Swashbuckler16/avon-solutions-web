@@ -205,7 +205,7 @@ export default async function Analytics({
             {filters.basis === "delivered"
               ? "Applied delivery day"
               : "Shipment creation day"}{" "}
-            · {filters.zone}. Dashboard and worklists use UTC creation dates.
+            · {filters.zone}. Dashboard and worklists use IST creation dates.
             Historical records without a timestamp keep their recorded day.
           </p>
           <section className="stage4-metrics">
@@ -315,7 +315,7 @@ export default async function Analytics({
             )}
             {!data.total && <p>No shipments match these filters.</p>}
           </section>
-          <PerformancePanels rows={data.rows} />
+          <PerformancePanels rows={data.rows} zone={filters.zone} />
         </>
       )}
       {write && data && (

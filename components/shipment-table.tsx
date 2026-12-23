@@ -50,13 +50,13 @@ const SHIPMENT_COLUMNS = [
   ["substatus", "Tracking scan"],
   ["payment_mode", "Payment"],
   ["source", "Source"],
-  ["expected_delivery", "Expected delivery"],
+  ["expected_delivery", "Expected delivery (IST)"],
   ["attempts", "Attempts"],
   ["label_status", "Label"],
   ["manifest_status", "Manifest"],
   ["pickup_status", "Pickup"],
   ["tags", "Tags"],
-  ["created_date", "Created (UTC)"],
+  ["created_date", "Created (IST)"],
   ["charge", "Charge / QA"],
 ] as const;
 
@@ -396,7 +396,7 @@ export function ShipmentTable({
                               {
                                 day: "2-digit",
                                 month: "short",
-                                timeZone: "UTC",
+                                timeZone: "Asia/Kolkata",
                               },
                             )
                           ) : (
