@@ -281,7 +281,7 @@ export function ShipmentTable({
         </p>
       )}
 
-      <div className="table-scroll">
+      <div className="table-scroll shipment-scroll" role="region" aria-label="Shipment columns" tabIndex={0}>
         <table>
           <caption className="sr-only">
             {direction === "reverse" ? "Return" : "Shipment"} worklist
@@ -303,6 +303,7 @@ export function ShipmentTable({
                 />
               </th>
               <th>Waybill / reference</th>
+              <th>Actions</th>
               {SHIPMENT_COLUMNS.filter(([key]) => !hidden.includes(key)).map(
                 ([key, label]) => (
                   <th key={key}>
@@ -314,7 +315,6 @@ export function ShipmentTable({
                   </th>
                 ),
               )}
-              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -361,98 +361,6 @@ export function ShipmentTable({
                       {r.mode === "fixture" ? "Historical sample" : "Simulator"}
                     </small>
                   </td>
-                  {SHIPMENT_COLUMNS.filter(([key]) => !hidden.includes(key)).map(
-                    ([key]) => (
-                      <td key={key}>
-                        {key === "customer" ? (
-                          r.customer
-                        ) : key === "warehouse" ? (
-                          r.effective_warehouse_name || (
-                            <span className="muted">Unknown</span>
-                          )
-                        ) : key === "carrier" ? (
-                          <>
-                            {r.carrier}
-                            <small className="sample-label">{r.service}</small>
-                          </>
-                        ) : key === "status" ? (
-                          <Badge status={r.status} label={shipmentLabel(r)} />
-                        ) : key === "substatus" ? (
-                          r.substatus ? (
-                            <span className="substatus-text">
-                              {trackingSubstatusLabel(r.substatus, r.status)}
-                            </span>
-                          ) : (
-                            <span className="muted">—</span>
-                          )
-                        ) : key === "payment_mode" ? (
-                          r.payment_mode.toUpperCase()
-                        ) : key === "source" ? (
-                          <span className="pill-subtle">{r.order_source}</span>
-                        ) : key === "expected_delivery" ? (
-                          r.expected_delivery_at ? (
-                            new Date(r.expected_delivery_at).toLocaleDateString(
-                              "en-IN",
-                              {
-                                day: "2-digit",
-                                month: "short",
-                                timeZone: "Asia/Kolkata",
-                              },
-                            )
-                          ) : (
-                            <span className="muted">Unknown</span>
-                          )
-                        ) : key === "attempts" ? (
-                          r.attempts
-                        ) : key === "label_status" ? (
-                          <span className="pill-subtle">
-                            {LABEL_STATE_TEXT[r.label_status] || r.label_status}
-                          </span>
-                        ) : key === "manifest_status" ? (
-                          r.manifest_id && r.manifest_no ? (
-                            <Link
-                              className="text-link"
-                              href={`/warehouse/manifests/${r.manifest_id}`}
-                            >
-                              {r.manifest_no} ({r.manifest_status})
-                            </Link>
-                          ) : (
-                            <span className="pill-subtle">
-                              {MANIFEST_STATE_TEXT[r.manifest_status] ||
-                                r.manifest_status}
-                            </span>
-                          )
-                        ) : key === "pickup_status" ? (
-                          r.pickup_status && r.pickup_status !== "none" ? (
-                            <span className="pill-subtle">
-                              {r.pickup_status.replaceAll("_", " ")}
-                              {r.pickup_ref ? ` · ${r.pickup_ref}` : ""}
-                            </span>
-                          ) : (
-                            <span className="muted">Not scheduled</span>
-                          )
-                        ) : key === "tags" ? (
-                          r.tags.length > 0 ? (
-                            <div className="tag-list">
-                              {r.tags.map((t) => (
-                                <span key={t} className="pill-subtle">
-                                  {t}
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="muted">—</span>
-                          )
-                        ) : key === "created_date" ? (
-                          r.created_date
-                        ) : direction === "reverse" ? (
-                          r.qa_status
-                        ) : (
-                          formatINR(Number(r.price_paise))
-                        )}
-                      </td>
-                    ),
-                  )}
                   <td>
                     <div className="row-inline-actions">
                       <button
@@ -586,6 +494,98 @@ export function ShipmentTable({
                       </details>
                     </div>
                   </td>
+                  {SHIPMENT_COLUMNS.filter(([key]) => !hidden.includes(key)).map(
+                    ([key]) => (
+                      <td key={key}>
+                        {key === "customer" ? (
+                          r.customer
+                        ) : key === "warehouse" ? (
+                          r.effective_warehouse_name || (
+                            <span className="muted">Unknown</span>
+                          )
+                        ) : key === "carrier" ? (
+                          <>
+                            {r.carrier}
+                            <small className="sample-label">{r.service}</small>
+                          </>
+                        ) : key === "status" ? (
+                          <Badge status={r.status} label={shipmentLabel(r)} />
+                        ) : key === "substatus" ? (
+                          r.substatus ? (
+                            <span className="substatus-text">
+                              {trackingSubstatusLabel(r.substatus, r.status)}
+                            </span>
+                          ) : (
+                            <span className="muted">—</span>
+                          )
+                        ) : key === "payment_mode" ? (
+                          r.payment_mode.toUpperCase()
+                        ) : key === "source" ? (
+                          <span className="pill-subtle">{r.order_source}</span>
+                        ) : key === "expected_delivery" ? (
+                          r.expected_delivery_at ? (
+                            new Date(r.expected_delivery_at).toLocaleDateString(
+                              "en-IN",
+                              {
+                                day: "2-digit",
+                                month: "short",
+                                timeZone: "Asia/Kolkata",
+                              },
+                            )
+                          ) : (
+                            <span className="muted">Unknown</span>
+                          )
+                        ) : key === "attempts" ? (
+                          r.attempts
+                        ) : key === "label_status" ? (
+                          <span className="pill-subtle">
+                            {LABEL_STATE_TEXT[r.label_status] || r.label_status}
+                          </span>
+                        ) : key === "manifest_status" ? (
+                          r.manifest_id && r.manifest_no ? (
+                            <Link
+                              className="text-link"
+                              href={`/warehouse/manifests/${r.manifest_id}`}
+                            >
+                              {r.manifest_no} ({r.manifest_status})
+                            </Link>
+                          ) : (
+                            <span className="pill-subtle">
+                              {MANIFEST_STATE_TEXT[r.manifest_status] ||
+                                r.manifest_status}
+                            </span>
+                          )
+                        ) : key === "pickup_status" ? (
+                          r.pickup_status && r.pickup_status !== "none" ? (
+                            <span className="pill-subtle">
+                              {r.pickup_status.replaceAll("_", " ")}
+                              {r.pickup_ref ? ` · ${r.pickup_ref}` : ""}
+                            </span>
+                          ) : (
+                            <span className="muted">Not scheduled</span>
+                          )
+                        ) : key === "tags" ? (
+                          r.tags.length > 0 ? (
+                            <div className="tag-list">
+                              {r.tags.map((t) => (
+                                <span key={t} className="pill-subtle">
+                                  {t}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="muted">—</span>
+                          )
+                        ) : key === "created_date" ? (
+                          r.created_date
+                        ) : direction === "reverse" ? (
+                          r.qa_status
+                        ) : (
+                          formatINR(Number(r.price_paise))
+                        )}
+                      </td>
+                    ),
+                  )}
                 </tr>
               );
             })}

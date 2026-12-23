@@ -215,7 +215,7 @@
     .login-form-side { padding: 16px 20px; }
   }
   @media (max-width: 380px) {
-    .metrics .metric .metric-icon, .topbar .breadcrumbs strong { display: none; }
+    .metrics .metric .metric-icon { display: none; }
     .breakdown .status-list { grid-template-columns: 1fr; }
     .login-story { padding: 16px; }
     .brand .brand-symbol { width: 36px; height: 40px; }
@@ -227,4 +227,54 @@
 
 @media print {
   .shipment-ring svg, .freight-scene { display: none; }
+}
+
+/* Let long waybills keep their line when the document buttons need more space. */
+.app-shell .page-heading,
+.app-shell .heading-actions {
+  flex-wrap: wrap;
+}
+.app-shell .page-heading > div {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.shipment-scroll .row-inline-actions {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.shipment-scroll .row-action-popover {
+  white-space: normal;
+  width: 240px;
+}
+@media screen and (max-width: 640px) {
+  .app-shell .breadcrumbs > span,
+  .app-shell .breadcrumbs > svg {
+    display: none;
+  }
+  .app-shell .topbar .breadcrumbs strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+  }
+  .app-shell .topbar { position: relative; }
+  .app-shell .quick-actions-wrap { position: static; }
+  .app-shell .quick-actions-menu {
+    right: 12px;
+    top: 100%;
+    max-height: 70dvh;
+    overflow-y: auto;
+  }
+  .app-shell .scope-trigger-btn span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .app-shell .scope-trigger-btn { min-height: 36px; min-width: 36px; }
+}
+@media screen and (max-width: 380px) {
+  .app-shell .quick-actions-btn { padding-inline: 6px; min-width: 36px; justify-content: center; }
+  .app-shell .quick-actions-btn svg:last-child { display: none; }
 }
