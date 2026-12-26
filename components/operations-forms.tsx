@@ -461,7 +461,7 @@ export function DirectoryEditor({
                 setLoginEmail("");
                 setLoginReason("");
                 setMessage(
-                  "Customer invitation created. Hand the one-time local setup code to the user privately (no email was sent).",
+                  "Customer invitation created. Hand the one-time setup code to the user privately (no email was sent).",
                 );
                 router.refresh();
               } catch (error) {
@@ -474,7 +474,7 @@ export function DirectoryEditor({
           >
             <h3>Invite customer user</h3>
             <p>
-              Creates a pending customer-scoped account with a one-time local
+              Creates a pending customer-scoped account with a one-time
               setup code (no direct passwords; no email sent). Customer admins
               are not permitted.
             </p>
@@ -514,12 +514,12 @@ export function DirectoryEditor({
               maxLength={200}
             />
             <button className="button button-secondary" disabled={busy}>
-              {busy ? "Creating invite…" : "Create invite & local code"}
+              {busy ? "Creating invite…" : "Create invite & code"}
             </button>
             {issuedInvite && (
               <div className="local-delivery-box" role="status">
                 <span className="delivery-pill">
-                  LOCAL TEST DELIVERY · NOT SENT
+                  ONE-TIME CODE · NOT SENT
                 </span>
                 <strong>
                   One-time setup code for {issuedInvite.name} (
@@ -1677,7 +1677,7 @@ export function OrderEditor({
             />
           </div>
           <p className="notice">
-            Preference only. Simulated services are available from Create
+            Preference only. Services are available from Create
             shipment; live services remain disconnected.
           </p>
           <Field

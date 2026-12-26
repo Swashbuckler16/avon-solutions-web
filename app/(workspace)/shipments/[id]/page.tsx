@@ -1,3 +1,4 @@
+import { shippingLabel, shipmentEventText } from "@/lib/shipment-display";
 import { CopyValue } from "@/components/copy-value";
 import { shipmentLabel } from "@/lib/shipment-display";
 import {ShipmentUpdates} from "@/components/shipment-updates";
@@ -17,7 +18,7 @@ import {
   listDocumentHistory,
   listEwaybillAmendments,
 } from "@/lib/warehouse-docs";
-import { formatINR, simulationNotice, trackingSubstatusLabel } from "@/lib/shipping-format";
+import { formatINR, trackingSubstatusLabel } from "@/lib/shipping-format";
 import { PageHeading, Badge } from "@/components/ui";
 import { ShippingDetailsSummary } from "@/components/shipping-details";
 import {
@@ -77,7 +78,7 @@ export default async function ShipmentDetail({
           s.direction === "reverse" ? "RETURN SHIPMENT" : "SHIPMENT DETAILS"
         }
         title={s.awb || s.reference}
-        description={`${s.carrier} · ${s.service || "Historical sample"} · ${s.reference}`}
+        description={`${shippingLabel(s.carrier)} · ${shippingLabel(s.service || "Historical sample")} · ${s.reference}`}
       >
         <Link
           className="button button-secondary"
@@ -91,7 +92,7 @@ export default async function ShipmentDetail({
               className="button"
               href={`/shipments/${s.id}/documents?type=waybill`}
             >
-              Print simulated waybill
+              Print waybill
             </Link>
             <Link
               className="button button-secondary"
@@ -117,11 +118,7 @@ export default async function ShipmentDetail({
           </>
         )}
       </PageHeading>
-      <p className="notice">
-        {s.mode === "simulator"
-          ? simulationNotice
-          : "Historical sample. No operational tracking, documents or booking are available."}
-      </p>
+      {s.mode !== "simulator" && <p className="notice">Historical sample. Tracking, documents and booking are unavailable.</p>}
       <div className="order-detail-grid">
         {s.direction === "forward" && (
           <ShippingDetailsSummary value={s.snapshot.order?.shipping} />
@@ -161,7 +158,7 @@ export default async function ShipmentDetail({
                 </div>
               )}
               <div>
-                <dt>Confirmed simulated charge</dt>
+                <dt>Confirmed charge</dt>
                 <dd>{formatINR(s.price_paise)}</dd>
               </div>
               {s.parent_id && (
@@ -195,7 +192,7 @@ export default async function ShipmentDetail({
                   {activePickup ? (
                     <Link className="text-link" href="/warehouse?tab=pickups">
                       {activePickup.pickup_ref} (
-                      {activePickup.status.replaceAll("_", " ")})
+                      {activePickup.status.replace(/^simulated_/, "").replaceAll("_", " ")})
                     </Link>
                   ) : (
                     <span className="muted">Not scheduled</span>
@@ -360,12 +357,12 @@ export default async function ShipmentDetail({
                     IST
                   </time>
                   <p>
-                    {String(e.note)}
+                    {shipmentEventText(String(e.note))}
                     {e.reason ? ` · Reason: ${String(e.reason)}` : ""}
                   </p>
                   <small>
                     {String(e.event_key)} · {String(e.disposition)} · source:{" "}
-                    {String(e.source_type || "manual")}
+                    {e.source_type === "simulator" ? "Workspace" : String(e.source_type || "manual")}
                     {e.source_status ? ` (${String(e.source_status)})` : ""}
                   </small>
                 </li>
@@ -548,7 +545,7 @@ export default async function ShipmentDetail({
                     })}{" "}
                     IST
                   </time>
-                  <p>{String(e.note)}</p>
+                  <p>{shipmentEventText(String(e.note))}</p>
                 </li>
               ))}
             </ul>

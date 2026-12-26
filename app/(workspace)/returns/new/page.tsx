@@ -89,7 +89,7 @@ export default async function CreateReturn({
           <section className="card op-panel" role="alert">
             <h2>Shipment not eligible for return</h2>
             <p>
-              Only delivered simulated forward shipments without an active
+              Only delivered forward shipments without an active
               return can be returned.
             </p>
             <Link className="button button-secondary" href="/returns/new">
@@ -167,8 +167,8 @@ export default async function CreateReturn({
                 <>
                   <h3>No shipments eligible for return</h3>
                   <p>
-                    Returns are available for delivered simulated forward
-                    shipments that do not already have an active return.
+                    Returns are available for delivered forward
+                    shipments booked in Cloudhandz without an active return. Historical samples are excluded.
                   </p>
                 </>
               )}

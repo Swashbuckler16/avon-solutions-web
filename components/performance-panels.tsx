@@ -68,7 +68,7 @@ export function PerformancePanels({
         Performance compares applied delivery events with the estimated {zone}
         delivery day saved at booking. Older records without estimates remain
         unknown. Overdue excludes delivered, cancelled and RTO shipments. These
-        are simulation estimates, not contracted carrier SLAs.
+        are estimates, not contracted carrier SLAs.
       </p>
       <section className="card op-panel">
         <h2>Destination distribution</h2>

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { badgeStatus, shipmentLabel, recordedMilestones } from "../lib/shipment-display.ts";
+import { shippingLabel, shipmentEventText, badgeStatus, shipmentLabel, recordedMilestones } from "../lib/shipment-display.ts";
 
 test("only simulator bookings receive booking and pickup labels", () => {
   const info = { status: "info_received", pickup_status: "requested" };
@@ -54,4 +54,14 @@ test("pickup badges respect simulator scope and cannot override later milestones
   assert.equal(badgeStatus(booked.status, shipmentLabel({ ...missed, mode: "fixture" })), "info_received");
   assert.equal(badgeStatus(booked.status, shipmentLabel({ ...missed, substatus: "out_for_pickup" })), "info_received");
   assert.equal(badgeStatus("delivered", scheduled), "delivered");
+});
+
+test("legacy booking names are formatted without rewriting custom service names or notes", () => {
+  assert.equal(shippingLabel("Local simulator"), "Other");
+  assert.equal(shippingLabel("Simulated Express"), "Express");
+  assert.equal(shippingLabel("Simulated international return"), "International return");
+  assert.equal(shippingLabel("Express Plus"), "Express Plus");
+  assert.equal(shipmentEventText("Local simulator: ABC123"), "AWB: ABC123");
+  assert.equal(shipmentEventText("Simulated booking accepted"), "Booking accepted");
+  assert.equal(shipmentEventText("Customer requested a pickup"), "Customer requested a pickup");
 });

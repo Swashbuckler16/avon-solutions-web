@@ -1,4 +1,5 @@
 "use client";
+import { shippingLabel } from "@/lib/shipment-display";
 import { shipmentLabel } from "@/lib/shipment-display";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -350,8 +351,7 @@ export function ShipmentTable({
                       {r.awb || r.reference}
                     </button>
                     <small className="sample-label">
-                      {r.reference} ·{" "}
-                      {r.mode === "fixture" ? "Historical sample" : "Simulator"}
+                      {r.reference}{r.mode === "fixture" && " · Historical sample"}
                     </small>
                   </td>
                   <td>
@@ -388,7 +388,7 @@ export function ShipmentTable({
                               2. Clone shipment to draft
                             </button>
                           ) : (
-                            <span className="menu-disabled" title="Requires operator permission on a simulator shipment">
+                            <span className="menu-disabled" title="Requires operator permission on a workspace shipment">
                               2. Clone shipment (unavailable)
                             </span>
                           )}
@@ -414,7 +414,7 @@ export function ShipmentTable({
                               </Link>
                             </>
                           ) : (
-                            <span className="menu-disabled" title="Simulated documents unavailable for historical samples">
+                            <span className="menu-disabled" title="Documents unavailable for historical samples">
                               3–5. Documents (unavailable)
                             </span>
                           )}
@@ -477,7 +477,7 @@ export function ShipmentTable({
                               title={
                                 r.manifest_status === "finalized"
                                   ? "Void or replace finalized manifest before cancelling"
-                                  : "Cancellation allowed only before pickup for simulator shipments"
+                                  : "Cancellation allowed only before pickup for workspace shipments"
                               }
                             >
                               10. Cancel (ineligible)
@@ -498,8 +498,8 @@ export function ShipmentTable({
                           )
                         ) : key === "carrier" ? (
                           <>
-                            {r.carrier}
-                            <small className="sample-label">{r.service}</small>
+                            {shippingLabel(r.carrier)}
+                            <small className="sample-label">{shippingLabel(r.service)}</small>
                           </>
                         ) : key === "status" ? (
                           <Badge status={r.status} label={shipmentLabel(r)} />
@@ -551,7 +551,7 @@ export function ShipmentTable({
                         ) : key === "pickup_status" ? (
                           r.pickup_status && r.pickup_status !== "none" ? (
                             <span className="pill-subtle">
-                              {r.pickup_status.replaceAll("_", " ")}
+                              {r.pickup_status.replace(/^simulated_/, "").replaceAll("_", " ")}
                               {r.pickup_ref ? ` · ${r.pickup_ref}` : ""}
                             </span>
                           ) : (

@@ -1,3 +1,4 @@
+import { shippingLabel, shipmentEventText } from "@/lib/shipment-display";
 import { CopyValue } from "@/components/copy-value";
 import { shipmentLabel } from "@/lib/shipment-display";
 import { pendingBookingForOrder } from "@/lib/shipping";
@@ -67,7 +68,7 @@ export default async function Detail({
       <PageHeading
         eyebrow="ORDER DETAILS"
         title={order.reference}
-        description={`${order.customer} · ${order.created_date} IST · ${order.synthetic ? "Sample order" : "Local order"}`}
+        description={`${order.customer} · ${order.created_date} IST · ${order.synthetic ? "Sample order" : "Order"}`}
       >
         <Link className="button button-secondary" href="/orders">
           Back to orders
@@ -100,7 +101,7 @@ export default async function Detail({
             Compare services & book
           </Link>
           <span>
-            Generate a unique simulated tracking number & printable waybill, or
+            Generate a Cloudhandz tracking number and draft waybill, or
             compare services first.
           </span>
         </div>
@@ -110,7 +111,7 @@ export default async function Detail({
           <strong>
             {activeShipment.mode === "fixture"
               ? "Historical sample · No printable waybill"
-              : `Tracking No (AWB): ${activeShipment.awb || "Pending"} · ${activeShipment.carrier} ${activeShipment.service || ""}`}
+              : `Tracking No (AWB): ${activeShipment.awb || "Pending"} · ${shippingLabel(activeShipment.carrier)} ${shippingLabel(activeShipment.service || "")}`}
           </strong>
           {activeShipment.mode === "simulator" && (
             <Link
@@ -271,7 +272,7 @@ export default async function Detail({
               This sample is missing its delivery address, products and package details.
               {editable && (unbooked
                 ? " Complete the order details before booking."
-                : " Create a new order to try simulated shipping.")}
+                : " Create a new order to try shipping.")}
             </p>
           )}
         </section>
@@ -291,7 +292,7 @@ export default async function Detail({
                     })}{" "}
                     IST
                   </time>
-                  <p>{String(e.note)}</p>
+                  <p>{shipmentEventText(String(e.note))}</p>
                 </li>
               ))}
             </ul>

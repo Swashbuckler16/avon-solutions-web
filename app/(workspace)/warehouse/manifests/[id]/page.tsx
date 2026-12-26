@@ -1,3 +1,4 @@
+import { shippingLabel } from "@/lib/shipment-display";
 import { Brand } from "@/components/ui";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -55,7 +56,7 @@ export default async function ManifestDetailPage({
         <div className="waybill-top">
           <div>
             <p className="waybill-carrier">
-              <strong>{manifest.manifest_no}</strong> · {manifest.carrier}
+              <strong>{manifest.manifest_no}</strong> · {shippingLabel(manifest.carrier)}
             </p>
             <p className="waybill-tags">
               <span>{manifest.direction.toUpperCase()}</span>
@@ -182,11 +183,11 @@ export default async function ManifestDetailPage({
         </section>
 
         <footer>
-          Local handover manifest {manifest.manifest_no} · Created{" "}
+          Handover manifest {manifest.manifest_no} · Created{" "}
           {new Date(manifest.created_at).toLocaleString("en-IN", {
             timeZone: "Asia/Kolkata",
           })}{" "}
-          IST · Simulated handover record only
+          IST
         </footer>
       </article>
     </>

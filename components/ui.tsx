@@ -14,7 +14,7 @@ export function Badge({ status, label }: { status: string; label?: string }) {
   return (
     <span className={`badge badge-${badgeStatus(status, label)}`}>
       <span className="badge-dot" />
-      {label ?? (status === "shipped" ? "Shipment created" : status.replaceAll("_", " "))}
+      {label ?? (status === "shipped" ? "Shipment created" : status.replace(/^simulated_/, "").replaceAll("_", " "))}
     </span>
   );
 }

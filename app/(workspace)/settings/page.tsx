@@ -40,7 +40,7 @@ export default async function Settings({
       <PageHeading
         eyebrow="MAKE YOURSELF AT HOME"
         title="Workspace settings"
-        description="Manage your profile and check local workspace information."
+        description="Manage your profile and check workspace information."
       />
       {params.saved && (
         <div className="alert alert-success" role="status">
@@ -92,9 +92,6 @@ export default async function Settings({
           <div className="card-heading">
             <div>
               <h2>Workspace details</h2>
-              <p className="muted">
-                Persistent local data and simulated shipping
-              </p>
             </div>
             <span className="settings-icon">
               <Database size={21} />
@@ -106,18 +103,10 @@ export default async function Settings({
               <dd>Cloudhandz Logistics Solutions Pvt Ltd</dd>
             </div>
             <div>
-              <dt>Environment</dt>
-              <dd>Local development</dd>
-            </div>
-            <div>
-              <dt>Data source</dt>
-              <dd>Persistent local records</dd>
-            </div>
-            <div>
               <dt>Carrier connections</dt>
               <dd>
                 {carriers.activeCount > 0
-                  ? `${carriers.activeCount} configured (${carriers.activeNames.join(", ")} · local vault)`
+                  ? `${carriers.activeCount} configured (${carriers.activeNames.join(", ")} · vault)`
                   : "None configured"}{" "}
                 ·{" "}
                 <Link href="/integrations" className="text-link">
@@ -131,7 +120,7 @@ export default async function Settings({
             </div>
             <div>
               <dt>Environment</dt>
-              <dd>{demoMode() ? "Local demo" : "Release"}</dd>
+              <dd>{demoMode() ? "Demo" : "Release"}</dd>
             </div>
             {quoteDiag && (
               <div>
@@ -186,7 +175,7 @@ export default async function Settings({
           <div>
             <h2>Team, customer accounts & access history</h2>
             <p className="muted">
-              Invite workspace or customer users with one-time local setup
+              Invite workspace or customer users with one-time setup
               codes, change roles, issue recovery resets, enable/disable
               accounts, and inspect access audit history.
             </p>

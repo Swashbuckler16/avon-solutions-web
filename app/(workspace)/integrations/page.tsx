@@ -22,7 +22,7 @@ export default async function Integrations() {
   const fields = (c?: (typeof list)[number]): FormField[] => [
     {
       name: "name",
-      label: "Local channel name",
+      label: "Channel name",
       value: c ? String(c.name) : "",
     },
     {
@@ -42,7 +42,7 @@ export default async function Integrations() {
     },
     {
       name: "callbacks",
-      label: "Authenticated local event replay",
+      label: "Authenticated event replay",
       value: c ? String(c.callbacks) : "1",
       options: [
         { value: "1", label: "Enabled" },
@@ -55,7 +55,7 @@ export default async function Integrations() {
       <PageHeading
         eyebrow="SETTINGS · INTEGRATION"
         title="Carrier & Channel Integrations"
-        description="Configure Blue Dart and multi-carrier accounts with encrypted local credential storage, or replay local store channel events."
+        description="Configure Blue Dart and multi-carrier accounts with encrypted credential storage, or replay store channel events."
       >
         <Link className="button button-secondary" href="/orders/import">
           Import Excel / CSV
@@ -76,9 +76,9 @@ export default async function Integrations() {
 
       <details className="channel-replay-section" open={list.length > 0}>
         <summary className="channel-replay-summary">
-          <strong>Local Store Channel Replay</strong>
+          <strong>Store Channel Replay</strong>
           <span className="muted">
-            {list.length} configured local channel{list.length === 1 ? "" : "s"}{" "}
+            {list.length} configured channel{list.length === 1 ? "" : "s"}{" "}
             · Test idempotent order sync without external store webhooks
           </span>
         </summary>
@@ -86,7 +86,7 @@ export default async function Integrations() {
           {staff && cs.length > 0 && (
             <OperationForm
               action="channel_save"
-              title="Create local channel"
+              title="Create channel"
               fields={fields()}
             />
           )}
@@ -98,7 +98,7 @@ export default async function Integrations() {
                   {String(c.name)} · {String(c.customer)}
                 </h2>
                 <p>
-                  {c.active ? "Enabled" : "Disabled"} · Local callback replay{" "}
+                  {c.active ? "Enabled" : "Disabled"} · Callback replay{" "}
                   {c.callbacks ? "enabled" : "disabled"}
                 </p>
                 {staff && (
@@ -116,7 +116,7 @@ export default async function Integrations() {
                 {user.role !== "viewer" && choices.length > 0 && (
                   <OperationForm
                     action="channel_replay"
-                    title="Replay one local order event"
+                    title="Replay one order event"
                     data={{ channel_id: c.id }}
                     fields={[
                       {
@@ -130,13 +130,13 @@ export default async function Integrations() {
                       { name: "reference", label: "New order reference" },
                       { name: "event_key", label: "Unique channel event key" },
                     ]}
-                    button="Replay local event"
+                    button="Replay event"
                   />
                 )}
                 <details>
                   <summary>Advanced batch replay (1–100 events)</summary>
                   <p>
-                    For local integration testing, submit a JSON array of{" "}
+                    For integration testing, submit a JSON array of{" "}
                     <code>
                       {
                         '{"event_key":"unique-key","order":{...complete order fields...}}'
@@ -153,7 +153,7 @@ export default async function Integrations() {
                       fields={[
                         {
                           name: "events",
-                          label: "Local order events JSON",
+                          label: "Order events JSON",
                           type: "json",
                           value: "[]",
                         },

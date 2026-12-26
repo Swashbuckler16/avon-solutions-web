@@ -31,10 +31,6 @@ export default async function AccountSetupPage() {
         <ParcelScene />
       </section>
       <section className="login-form-side">
-        <div className="login-environment">
-          <span className="live-dot" />{" "}
-          {local ? "Local workspace · NO EMAIL SENT" : "RELEASE MODE"}
-        </div>
         <div className="login-form-wrap">
           <span className="eyebrow">INVITATION & RECOVERY</span>
           <h2>Set your account password.</h2>

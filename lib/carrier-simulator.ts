@@ -34,7 +34,7 @@ export function simulatedServices(
       ),
       available: !unavailable,
       reason: unavailable
-        ? "Simulator limit: PIN 999999 or chargeable weight above 100 kg."
+        ? "Service limit: PIN 999999 or chargeable weight above 100 kg."
         : "Fictional domestic test service",
     })),
   );

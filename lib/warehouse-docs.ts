@@ -687,7 +687,7 @@ export function recordDocumentEvent(
     for (const s of shipments) {
       if (s.mode !== "simulator" || !s.awb) {
         throw new InputError(
-          `Shipment ${s.awb || s.reference} is not eligible for simulated Cloudhandz documents (fixtures and external tracking-only records cannot generate simulated labels).`,
+          `Shipment ${s.awb || s.reference} is not eligible for Cloudhandz documents (fixtures and external tracking-only records cannot generate labels).`,
           400,
         );
       }
@@ -738,7 +738,7 @@ export function recordDocumentEvent(
         simulated: true,
         disclaimer:
           targetType === "label"
-            ? "SIMULATED — NOT VALID FOR ACTUAL CARRIER DISPATCH"
+            ? "NOT VALID FOR ACTUAL CARRIER DISPATCH"
             : "Local operational summary — not a legally issued tax invoice.",
       };
       db.prepare(
@@ -871,7 +871,7 @@ export function createDeclaration(
       notes,
       signed: false,
       disclaimer:
-        "LOCAL DRAFT / SIMULATED DECLARATION — NOT LEGALLY, CUSTOMS, GOVERNMENT OR CARRIER APPROVED.",
+        "DRAFT DECLARATION — NOT LEGALLY, CUSTOMS, GOVERNMENT OR CARRIER APPROVED.",
     };
 
     db.prepare(
@@ -929,7 +929,7 @@ export function batchDocumentsData(
       if (s.mode !== "simulator" || !s.awb) {
         skipped.push({
           id,
-          reason: "Not an operational simulator shipment (fixtures and external AWBs excluded).",
+          reason: "Not an operational shipment (fixtures and external AWBs excluded).",
         });
         continue;
       }

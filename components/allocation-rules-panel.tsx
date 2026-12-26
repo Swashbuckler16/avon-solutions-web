@@ -1,4 +1,5 @@
 "use client";
+import { shippingLabel } from "@/lib/shipment-display";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type {
@@ -647,15 +648,15 @@ export function AllocationRulesPanel({
               {preview.proposed.recommended_quote && (
                 <p>
                   <strong>Recommended estimate:</strong>{" "}
-                  {preview.proposed.recommended_quote.carrier} ·{" "}
-                  {preview.proposed.recommended_quote.service} ·{" "}
+                  {shippingLabel(preview.proposed.recommended_quote.carrier)} ·{" "}
+                  {shippingLabel(preview.proposed.recommended_quote.service)} ·{" "}
                   {formatINR(preview.proposed.recommended_quote.price_paise)} ·{" "}
                   {preview.proposed.recommended_quote.eta_days}d ·{" "}
                   <span className="pill-subtle">
                     {preview.proposed.recommended_quote.provenance ===
                     "manual_rate_card"
                       ? "Manual rate card (not carrier quote)"
-                      : "Local simulator (fictional test rate)"}
+                      : "Estimated rate"}
                   </span>
                 </p>
               )}

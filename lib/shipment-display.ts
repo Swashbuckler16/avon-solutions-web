@@ -64,3 +64,23 @@ export function recordedMilestones(state: ShipmentState, events: Scan[]) {
   }
   return recorded;
 }
+
+// Keep stored carrier and service identifiers intact for rate matching and retries.
+export function shippingLabel(value: string | null | undefined) {
+  switch (value) {
+    case "Local simulator": return "Other";
+    case "Simulated Surface": return "Surface";
+    case "Simulated Express": return "Express";
+    case "Simulated international": return "International";
+    case "Simulated international return": return "International return";
+    default: return value;
+  }
+}
+
+export function shipmentEventText(note: string) {
+  if (note === "Local simulator") return "Workspace booking";
+  if (note === "Simulated booking accepted") return "Booking accepted";
+  return note.replace(/^Local simulator: /, "AWB: ")
+    .replace(/^Simulated pickup acknowledged +\(/, "Pickup marked as accepted (")
+    .replace(/^Collected under simulated pickup /, "Collected under pickup ");
+}

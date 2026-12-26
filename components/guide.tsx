@@ -51,10 +51,6 @@ export function WorkspaceGuide() {
             Admins can inspect team roles and access.
           </li>
         </ul>
-        <div className="notice">
-          Imports and order preparation work locally. Simulated booking and tracking work locally. No live
-          carrier is connected and no real shipments are created here.
-        </div>
         <button className="button" onClick={() => dialog.current?.close()}>
           Got it <ArrowRight size={16} />
         </button>

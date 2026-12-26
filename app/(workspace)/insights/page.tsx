@@ -28,10 +28,6 @@ export default async function Insights({
           View summaries
         </Link>
       </PageHeading>
-      <p className="notice">
-        No payments, settlement, carrier invoices, refunds or customer surveys
-        are sent. Simulator prices are not real quotations.
-      </p>
       <form className="card op-panel">
         <label className="op-field">
           Order reference or waybill
@@ -42,7 +38,7 @@ export default async function Insights({
       {staff && <ReconciliationFile kind="freight" />}
       {user.role !== "viewer" && <ReconciliationFile kind="feedback" />}
       <p>
-        Showing up to 50 matching simulator shipments. Narrow the search to
+        Showing up to 50 matching workspace shipments. Narrow the search to
         locate older records.
       </p>
       {rows.map((r) => (
@@ -173,8 +169,8 @@ export default async function Insights({
       ))}
       {!rows.length && (
         <EmptyResults
-          title={q ? "No shipments match your search" : "No simulated shipments yet"}
-          hint="Insights use simulator bookings in your workspace."
+          title={q ? "No shipments match your search" : "No shipments yet"}
+          hint="Book a shipment to see insights here."
           href={q ? "/insights" : "/shipments"}
           action={q ? "Clear search" : "View shipments"}
         />

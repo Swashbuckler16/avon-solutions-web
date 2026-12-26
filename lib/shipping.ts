@@ -277,7 +277,7 @@ export function quoteShipment(
 }
 export function requireSimulator(v: Record<string, unknown>) {
   if (v.mode !== undefined && v.mode !== "simulator")
-    throw new InputError("Live shipping is unavailable. Only simulator mode is supported.", 503);
+    throw new InputError("Live shipping is unavailable. No carrier is connected.", 503);
 }
 
 export function pendingBookingForOrder(db: DatabaseSync, user: User, orderId: string) {
@@ -329,7 +329,7 @@ function status(db: DatabaseSync, user: User, attempt?: Attempt): BookingResult 
   if (attempt?.shipment_id) {
     const s = getShipment(db, user, attempt.shipment_id);
     return { state: "booked", booking_ref, id: s.id, awb: s.awb, price_paise: s.price_paise,
-      message: "Existing simulated booking recovered. No duplicate created." };
+      message: "Existing Cloudhandz booking recovered. No duplicate created." };
   }
   if (!attempt || attempt.outcome === "retryable")
     return { state: "retryable", booking_ref, message: "No booking recorded for this request. Check the order before retrying." };
@@ -410,7 +410,7 @@ function settle(db: DatabaseSync, user: User, attempt: Attempt, result: Decision
       "UPDATE booking_attempts SET outcome='booked',shipment_id=? WHERE booking_ref=?",
     ).run(id, ref);
     return { state: "booked", booking_ref: ref, id, awb, price_paise: result.price_paise,
-      message: "Simulated shipment booked. No real pickup or charge." };
+      message: "Booking saved in Cloudhandz. No pickup or charge initiated." };
   });
 }
 
@@ -471,11 +471,11 @@ export function bookShipment(
   if (db.isTransaction) throw new InputError("Booking needs its own committed intent.", 409);
   const quoteId = text(v.quote_id, "Quote ID"),
     key = text(v.request_key, "Request key", 80),
-    scenario = text(v.scenario ?? "success", "Simulation scenario", 40);
+    scenario = text(v.scenario ?? "success", "Booking scenario", 40);
   if (!/^[a-zA-Z0-9_-]{8,80}$/.test(key))
     throw new InputError("Use a stable request key of 8–80 letters, digits, _ or -.");
   if (!["success", "fail_once", "timeout_after_booking"].includes(scenario))
-    throw new InputError("Unknown simulation scenario.");
+    throw new InputError("Unknown booking scenario.");
   const intent = transaction(db, () => {
     const quote = loadQuote(db, quoteId);
     getOrder(db, user, quote.order_id);
@@ -575,7 +575,7 @@ export function generateWaybill(
       service: existing.service,
       reference: order.reference,
       parcel_reference: order.parcel_reference || "",
-      message: "Existing simulated waybill ready.",
+      message: "Existing draft waybill ready.",
     };
   }
   const pending = pendingBookingForOrder(db, user, orderId);
@@ -606,7 +606,7 @@ export function generateWaybill(
     const available = quoted.quotes.filter((q) => q.available && q.id);
     if (!available.length)
       throw new InputError(
-        "No simulated service is available for this order's route or weight.",
+        "No service is available for this order's route or weight.",
         409,
       );
     const preferredCarrier = quoted.snapshot.order.carrier;
@@ -637,7 +637,7 @@ export function generateWaybill(
     reference: order.reference,
     parcel_reference: order.parcel_reference || "",
     message:
-      "Simulated waybill generated with unique tracking number. No real pickup or charge.",
+      "Draft waybill generated with a Cloudhandz tracking number.",
   };
 }
 export function cancelShipment(db: DatabaseSync, user: User, input: unknown) {
@@ -654,7 +654,7 @@ export function cancelShipment(db: DatabaseSync, user: User, input: unknown) {
       throw new InputError("Shipment changed. Reload before cancelling.", 409);
     if (s.status !== "info_received")
       throw new InputError(
-        "Simulator cancellation is supported only before pickup.",
+        "Cancellation is supported only before pickup.",
         409,
       );
     const activeManifest = db
@@ -739,7 +739,7 @@ export function cancelShipment(db: DatabaseSync, user: User, input: unknown) {
     return {
       id,
       message:
-        "Simulated shipment cancelled. Forward orders can be edited and rebooked.",
+        "Shipment cancelled. Forward orders can be edited and rebooked.",
     };
   });
 }
@@ -962,7 +962,7 @@ export function replayTracking(
         caseId,
         id,
         exceptionKind,
-        reason || note || "Simulated tracking exception",
+        reason || note || "Tracking exception",
         now,
       );
       db.prepare(

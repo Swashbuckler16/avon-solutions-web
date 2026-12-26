@@ -82,11 +82,6 @@ export default async function Exceptions({
             : "NDR tracks delivery failures; NPR tracks pickup failures. Case closure does not change shipment tracking."
         }
       />
-      <p className="notice">
-        Local simulation only. Requests, contact notes and resolutions are
-        stored here; no carrier receives them. Applied tracking exceptions open
-        cases automatically.
-      </p>
       <section className="card op-panel">
         <form action="/exceptions" className="order-filters">
           <label>
@@ -195,7 +190,7 @@ export default async function Exceptions({
       </section>
       {staff && shipments.length > 0 && (
         <OperationForm
-          title="Open a local exception"
+          title="Open an exception"
           action="exception_open"
           fields={[
             {

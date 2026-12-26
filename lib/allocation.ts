@@ -1,3 +1,4 @@
+import { shippingLabel } from "./shipment-display.ts";
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { User } from "./auth-core.ts";
@@ -741,7 +742,7 @@ export function evaluateAllocation(
       const avail = allQuotes.filter((q) => q.available && q.id);
       if (avail.length === 0) {
         carWarnings.push(
-          "No available simulated or manual rate-card service for this lane/weight.",
+          "No available or manual rate-card service for this lane/weight.",
         );
       } else {
         const strategy: CarrierStrategy =
@@ -853,7 +854,7 @@ export function evaluateAllocation(
       : carWinner
         ? `Matched "${carWinner.name}" (priority ${carWinner.priority}, strategy: ${carWinner.action.strategy || "preferred"}) → ${proposedCarrier}.`
         : recommendedQuote
-          ? `No carrier rule matched; recommended ${recommendedQuote.carrier} (${recommendedQuote.service}) via ${recommendedQuote.provenance === "manual_rate_card" ? "manual rate card" : "local simulator"}.`
+          ? `No carrier rule matched; recommended ${shippingLabel(recommendedQuote.carrier)} (${shippingLabel(recommendedQuote.service)}) via ${recommendedQuote.provenance === "manual_rate_card" ? "manual rate card" : "estimated rates"}.`
           : `No carrier rule matched; keeping order preference "${data.carrier}".`,
     conflicts: carConflicts,
     warnings: carWarnings,

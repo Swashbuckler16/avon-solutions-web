@@ -1,4 +1,5 @@
 "use client";
+import { shippingLabel } from "@/lib/shipment-display";
 import { storedPhone } from "@/lib/locations";
 import { OperationNotice } from "./operation-notice";
 import { useRef, useState } from "react";
@@ -7,7 +8,6 @@ import { useRouter } from "next/navigation";
 import { operation, Field, AddressFields } from "./operations-forms";
 import {
   formatINR,
-  simulationNotice,
   trackingSubstatuses,
   TRACKING_MILESTONES,
   trackingEventTime,
@@ -77,9 +77,9 @@ export function PendingBookingNotice({
     >
       <div>
         <span className="delivery-pill">PENDING RECONCILIATION</span>
-        <h3>Booking status unconfirmed · {pending.carrier} ({pending.service})</h3>
+        <h3>Booking status unconfirmed · {shippingLabel(pending.carrier)} ({shippingLabel(pending.service)})</h3>
         <p className="muted">
-          Booking ref <code>{pending.booking_ref}</code> · Estimated simulated
+          Booking ref <code>{pending.booking_ref}</code> · Estimated
           charge {formatINR(pending.price_paise)}. New bookings, waybills, and
           order edits are paused until status is confirmed. Refreshing never
           submits a second booking.
@@ -103,14 +103,14 @@ export function PendingBookingNotice({
               className="button button-secondary"
               href={`/shipments/${result.id}/documents?type=waybill`}
             >
-              Print simulated waybill
+              Print waybill
             </Link>
           </>
         )}
       </div>
       {result?.state === "booked" && typeof result.price_paise === "number" && (
         <p className="reconcile-confirmed">
-          Confirmed simulated charge:{" "}
+          Confirmed charge:{" "}
           <strong>{formatINR(result.price_paise)}</strong>
         </p>
       )}
@@ -269,19 +269,9 @@ export function BookingPanel({
 
   return (
     <section className="card op-panel">
-      <div className="shipping-mode-bar">
-        <span className="import-badge is-ready">Mode: Local Simulator</span>
-        <span className="muted">
-          Live carrier booking is unavailable. No pickup or payment will be
-          made.
-        </span>
-      </div>
-      <p className="notice">{simulationNotice}</p>
       <h2>{parentId ? "Book a full return" : "Choose a delivery service"}</h2>
       <p>
-        All packages travel together. Prices shown before confirmation are
-        fictional test <strong>estimates</strong>; the final confirmed simulated
-        charge is returned upon booking acceptance.
+        All packages travel together. Review the estimated price before confirming.
       </p>
 
       {isUnknownLocked && (
@@ -326,7 +316,7 @@ export function BookingPanel({
           aria-label="Booking confirmed"
         >
           <span className="import-badge is-imported">
-            Simulated Booking Confirmed
+            Booking confirmed
           </span>
           <dl className="manual-review-grid">
             <div>
@@ -358,7 +348,7 @@ export function BookingPanel({
               className="button button-secondary"
               href={`/shipments/${booking.id}/documents?type=waybill`}
             >
-              Print simulated waybill
+              Print waybill
             </Link>
           </div>
         </section>
@@ -422,7 +412,7 @@ export function BookingPanel({
           }
           onClick={fetchQuotes}
         >
-          {busy && !result ? "Fetching estimates…" : "Fetch simulated services"}
+          {busy && !result ? "Fetching estimates…" : "Fetch services"}
         </button>
       </div>
 
@@ -478,11 +468,11 @@ export function BookingPanel({
                 />
                 <span>
                   <strong>
-                    {q.carrier} · {q.service}
+                    {shippingLabel(q.carrier)} · {shippingLabel(q.service)}
                   </strong>
                   <small>
                     {q.available
-                      ? `${q.chargeable_kg} kg chargeable · ${q.eta_days} simulated days · Estimate`
+                      ? `${q.chargeable_kg} kg chargeable · ${q.eta_days} days · Estimate`
                       : q.reason}
                   </small>
                 </span>
@@ -509,12 +499,12 @@ export function BookingPanel({
                 <div>
                   <dt>Selected Service</dt>
                   <dd>
-                    {chosenQuote.carrier} · {chosenQuote.service} (
+                    {shippingLabel(chosenQuote.carrier)} · {shippingLabel(chosenQuote.service)} (
                     {chosenQuote.eta_days} est. days)
                   </dd>
                 </div>
                 <div>
-                  <dt>Estimated Simulated Charge</dt>
+                  <dt>Estimated charge</dt>
                   <dd>
                     <strong>{formatINR(chosenQuote.price_paise)}</strong>{" "}
                     <small className="muted">
@@ -531,7 +521,7 @@ export function BookingPanel({
           )}
 
           <label className="op-field">
-            Test booking behavior (simulator only)
+            Booking scenario
             <select
               disabled={busy || !!attempt || isUnknownLocked || isBooked}
               value={scenario}
@@ -546,10 +536,6 @@ export function BookingPanel({
               </option>
             </select>
           </label>
-          <p className="field-help">
-            Blue Dart is the planned first real integration. No carrier
-            credentials or external APIs are used here.
-          </p>
           <div className="op-actions">
             {!!selected && !isUnknownLocked && !isBooked && (
               <button
@@ -562,7 +548,7 @@ export function BookingPanel({
                   ? "Processing…"
                   : attempt && booking?.state === "retryable"
                     ? "Retry same booking safely"
-                    : "Confirm simulated booking"}
+                    : "Confirm booking"}
               </button>
             )}
             {attempt && !isBooked && !isUnknownLocked && (
@@ -636,7 +622,7 @@ export function ShipmentCancel({ shipment }: { shipment: Shipment }) {
       />
       <label className="check-label">
         <input type="checkbox" required />
-        Confirm cancellation of this simulated shipment
+        Confirm cancellation of this shipment
       </label>
       <button className="button button-secondary" disabled={busy}>
         Cancel shipment
@@ -691,9 +677,9 @@ export function TrackingReplay({ shipment }: { shipment: Shipment }) {
         }
       }}
     >
-      <h2>Replay a simulator event</h2>
+      <h2>Replay a tracking event</h2>
       <p>
-        Staff-only local test tool. Event IDs prevent duplicates; late events
+        Event IDs prevent duplicates; late events
         remain in the timeline without moving the shipment backwards. After an exception, recovery must reach the previous milestone or a later one.
       </p>
       <Field

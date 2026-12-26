@@ -725,7 +725,7 @@ export function Shell({
                         <Truck size={15} aria-hidden="true" />
                         <span>
                           <strong>Create / batch shipments</strong>
-                          <small>Create multiple simulated shipments</small>
+                          <small>Create multiple shipments</small>
                         </span>
                       </Link>
                       <Link
@@ -749,7 +749,7 @@ export function Shell({
                         <Building2 size={15} aria-hidden="true" />
                         <span>
                           <strong>Warehouse handover</strong>
-                          <small>Pick lists, manifests &amp; simulated pickups</small>
+                          <small>Pick lists, manifests &amp; pickups</small>
                         </span>
                       </Link>
                       <Link
@@ -918,10 +918,6 @@ export function Shell({
                 Read only
               </span>
             )}
-            <span className="environment">
-              <span />
-              {access.local ? "Local workspace" : "Release mode"}
-            </span>
             <Link
               className="icon-button help-link"
               href="/settings"
@@ -1104,10 +1100,6 @@ export function Shell({
         </main>
         <footer className="app-footer">
           <Link href="/about" className="text-link">About Cloudhandz</Link>
-          <span>
-            Made for smoother operations <span className="footer-dot">•</span>{" "}
-            Local preview
-          </span>
         </footer>
       </div>
     </div>

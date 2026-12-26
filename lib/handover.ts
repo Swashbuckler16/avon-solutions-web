@@ -172,7 +172,7 @@ function validateManifestCandidate(
 ) {
   if (s.mode !== "simulator" || !s.awb) {
     throw new InputError(
-      `Shipment ${s.awb || s.reference} cannot be manifested (only confirmed simulator shipments are eligible; external tracking-only records and fixtures are excluded).`,
+      `Shipment ${s.awb || s.reference} cannot be manifested (only confirmed shipments are eligible; external tracking-only records and fixtures are excluded).`,
       400,
     );
   }
@@ -440,7 +440,7 @@ export function createManifest(
         invoices: effectiveShipmentInvoices(db, user, s.id).map((inv) => inv.invoice_number),
       })),
       disclaimer:
-        "LOCAL HANDOVER MANIFEST (SIMULATED) — NOT CONFIRMED BY AN INTEGRATED CARRIER.",
+        "HANDOVER MANIFEST — NOT CONFIRMED BY AN INTEGRATED CARRIER.",
     };
 
     db.prepare(
@@ -1124,7 +1124,7 @@ export function createPickupRequest(
       replayed: false,
       pickup: getPickupRequest(db, user, id),
       message: submitNow
-        ? `Local pickup request ${pickupRef} submitted (awaiting simulated acknowledgement; parcels not yet collected).`
+        ? `Pickup request ${pickupRef} saved in Cloudhandz. Carrier pickup is unconfirmed.`
         : `Pickup draft ${pickupRef} saved.`,
     };
   });

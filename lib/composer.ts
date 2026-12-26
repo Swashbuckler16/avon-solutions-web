@@ -111,7 +111,7 @@ export function inspectOrderForComposer(
     : { actualKg: 0, volumetricKg: 0, chargeableKg: 0 };
 
   let eligibility: ComposerCardEligibility = "ready";
-  let reason = "Ready for quoting and simulated booking.";
+  let reason = "Ready for quoting and booking.";
 
   if (existingShp) {
     eligibility = "already_booked";
@@ -453,7 +453,7 @@ export function composerQuoteBatch(
           eligibility: "invalid" as const,
           status: "error",
           message:
-            allocation.warnings[0] || "No available simulated service for this order.",
+            allocation.warnings[0] || "No available service for this order.",
           request_key: null,
           allocation,
           selected_quote_id: null,
@@ -545,7 +545,7 @@ export function composerBookBatch(
       orderId = text(r.order_id, "Order ID", 80);
       quoteId = text(r.quote_id, "Quote ID", 80);
       requestKey = text(r.request_key, "Request key", 80);
-      const scenario = text(r.scenario ?? "success", "Simulation scenario", 40);
+      const scenario = text(r.scenario ?? "success", "Booking scenario", 40);
       const order = getOrder(db, user, orderId);
       reference = order.reference;
       const quoteRow = db
@@ -600,7 +600,7 @@ export function composerBookBatch(
       error: results.filter((r) => r.status === "error").length,
     },
     message:
-      "Simulated batch processed. Successful bookings are preserved; reconcile unknown outcomes and requote expired estimates before retrying.",
+      "Batch processed. Successful bookings are preserved; reconcile unknown outcomes and requote expired estimates before retrying.",
   };
 }
 
@@ -635,6 +635,6 @@ export function composerRequoteRow(
   return {
     ...row,
     request_key: row.request_key,
-    message: "Fresh simulated estimate generated. Review the updated price before confirming.",
+    message: "Fresh estimate generated. Review the updated price before confirming.",
   };
 }

@@ -53,7 +53,7 @@ export default async function CreateShipment({
         <PageHeading
           eyebrow="ORDER TO SHIPMENT"
           title={"Ship " + order.reference}
-          description="Review addresses and packages, compare simulated services, then confirm booking."
+          description="Review addresses and packages, compare services, then confirm booking."
         >
           <Link className="button button-secondary" href="/shipments/new">
             Create multiple shipments
@@ -114,7 +114,7 @@ export default async function CreateShipment({
       <PageHeading
         eyebrow="BULK SHIPPING"
         title="Create shipments in one pass."
-        description="Load selected orders or trips, release held orders, apply bulk updates, run Ship with Rules or Custom Ship, and confirm simulated bookings safely."
+        description="Load selected orders or trips, release held orders, apply bulk updates, run Ship with Rules or Custom Ship, and confirm bookings safely."
       >
         <Link className="button button-secondary" href="/orders">
           Orders worklist

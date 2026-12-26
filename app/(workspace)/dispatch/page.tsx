@@ -236,7 +236,7 @@ export default async function Dispatch({
       <PageHeading
         eyebrow="DISPATCH PLANNING"
         title="Prepare together. Ship with confidence."
-        description="Manual estimates, SKU packing, split/merge and bulk simulated bookings. No carrier connection required."
+        description="Manual estimates, SKU packing, split/merge and bulk bookings. No carrier connection required."
       >
         <Link href="/orders/new" className="button">
           Create order

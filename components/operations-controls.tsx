@@ -1,4 +1,5 @@
 "use client";
+import { shippingLabel } from "@/lib/shipment-display";
 import { OperationNotice } from "./operation-notice";
 import Link from "next/link";
 import { useRef, useState } from "react";
@@ -216,7 +217,7 @@ export function ExceptionQueue({
             ) : (
               <a href={"/shipments/" + r.shipment_id}>{r.awb}</a>
             )}{" "}
-            · {r.carrier}
+            · {shippingLabel(r.carrier)}
           </p>
           <p>{r.reason}</p>
           <p className="field-help">
@@ -232,7 +233,7 @@ export function ExceptionQueue({
                 {r.request_kind.replaceAll("_", " ")} ·{" "}
                 {r.response === "pending"
                   ? "Awaiting review"
-                  : "Simulated " + r.response}
+                  : "Response: " + r.response}
               </strong>
             </p>
           )}
@@ -272,7 +273,7 @@ export function ExceptionQueue({
             !["delivered", "rto", "cancelled"].includes(r.shipment_status) && (
               <OperationForm
                 key={r.revision}
-                title="Review pending request (simulation)"
+                title="Review pending request"
                 action="exception_action"
                 data={{ cases: [{ id: r.id, revision: r.revision }] }}
                 fields={[
@@ -281,8 +282,8 @@ export function ExceptionQueue({
                     label: "Decision",
                     options: [
                       { value: "", label: "Choose decision" },
-                      { value: "accept", label: "Simulate acceptance" },
-                      { value: "refuse", label: "Simulate refusal" },
+                      { value: "accept", label: "Record acceptance" },
+                      { value: "refuse", label: "Record refusal" },
                     ],
                   },
                   { name: "note", label: "Decision reason" },
@@ -291,7 +292,7 @@ export function ExceptionQueue({
               />
             )}
           {r.follow_up_date && (
-            <p>Requested follow-up: {r.follow_up_date} · local reminder only</p>
+            <p>Requested follow-up: {r.follow_up_date} · reminder only</p>
           )}
           <details open={staff && r.response === "pending"}>
             <summary>Case history ({r.history.length})</summary>
@@ -331,7 +332,7 @@ export function ExceptionQueue({
             },
             {
               name: "action",
-              label: "Local action",
+              label: "Action",
               options: [
                 { value: "reattempt", label: "Request reattempt" },
                 { value: "contact", label: "Request customer contact" },
@@ -346,7 +347,7 @@ export function ExceptionQueue({
             },
             { name: "note", label: "Reason / response", type: "textarea" },
           ]}
-          button="Record local action"
+          button="Record action"
         />
       )}
     </>
@@ -467,7 +468,7 @@ export function RuleApplyControl({
           >
             {busy
               ? "Applying…"
-              : `Apply ${preview.rule_name} (${preview.carrier})`}
+              : `Apply ${preview.rule_name} (${shippingLabel(preview.carrier)})`}
           </button>
         )}
       </div>
@@ -476,7 +477,7 @@ export function RuleApplyControl({
           <strong>
             Reviewed match: {preview.rule_name} (rev {preview.rule_revision})
           </strong>{" "}
-          · Carrier: {preview.carrier} · Pickup: {preview.pickup_name} ·
+          · Carrier: {shippingLabel(preview.carrier)} · Pickup: {preview.pickup_name} ·
           Dimensions: {preview.dimensions}
         </div>
       )}

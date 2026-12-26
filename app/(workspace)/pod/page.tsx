@@ -73,7 +73,7 @@ export default async function Proofs({
                     <td>
                       {String(s.awb)}
                       <small className="sample-label">
-                        {String(s.reference)} · simulator
+                        {String(s.reference)}
                       </small>
                     </td>
                     <td>{String(s.customer)}</td>
@@ -96,7 +96,7 @@ export default async function Proofs({
                   <td colSpan={4}>
                     <EmptyResults
                       title={q ? "No deliveries match your search" : "No deliveries to review"}
-                      hint="Proof upload is available after a simulated delivery."
+                      hint="Proof upload is available after a delivery."
                       href={q ? `/pod?direction=${direction}` : direction === "reverse" ? "/returns" : "/shipments"}
                       action={q ? "Clear search" : direction === "reverse" ? "View returns" : "View shipments"}
                     />

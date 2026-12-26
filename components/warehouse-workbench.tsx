@@ -1,4 +1,5 @@
 "use client";
+import { shippingLabel } from "@/lib/shipment-display";
 import { PhoneInput } from "./contact-fields";
 import { OperationNotice } from "./operation-notice";
 import { useState } from "react";
@@ -20,7 +21,7 @@ import type { PickListResult, ShipmentDocumentRecord } from "@/lib/warehouse-doc
 import type { Customer, Warehouse } from "@/lib/orders";
 import type { TripSummary } from "@/lib/trips";
 import { businessDate, customerLabel } from "@/lib/order-format";
-import { formatINR, simulationNotice } from "@/lib/shipping-format";
+import { formatINR } from "@/lib/shipping-format";
 import { operation } from "./operations-forms";
 import { Badge } from "./ui";
 
@@ -213,7 +214,7 @@ export function WarehouseWorkbench({
   async function runCreatePickup(e: React.FormEvent) {
     e.preventDefault();
     if (!pkuManifestId) {
-      setError("Choose a finalized manifest to schedule a simulated pickup.");
+      setError("Choose a finalized manifest to schedule a pickup.");
       return;
     }
     setBusy(true);
@@ -253,7 +254,7 @@ export function WarehouseWorkbench({
     nextStatus: string,
   ) {
     if (nextStatus === "cancelled" &&
-        !window.confirm(`Cancel pickup ${pickup.pickup_ref}? This ends the simulated pickup request.`)) return;
+        !window.confirm(`Cancel pickup ${pickup.pickup_ref}? This ends the pickup request.`)) return;
     if (nextStatus === "missed" &&
         !window.confirm(`Record pickup ${pickup.pickup_ref} as missed and open a pickup exception?`)) return;
     setBusy(true);
@@ -282,7 +283,6 @@ export function WarehouseWorkbench({
 
   return (
     <div className="drawer-section-stack">
-      <p className="notice">{simulationNotice}</p>
 
       <div className="mode-switch-bar" role="tablist" aria-label="Warehouse handover modules">
         <button
@@ -459,7 +459,7 @@ export function WarehouseWorkbench({
                             </td>
                             <td>{s.customer}</td>
                             <td>{s.effective_warehouse_name || s.effective_warehouse_id}</td>
-                            <td>{s.carrier}</td>
+                            <td>{shippingLabel(s.carrier)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -607,7 +607,7 @@ export function WarehouseWorkbench({
             <section className="card op-panel" aria-label="Create handover manifest">
               <h2>Create handover manifest</h2>
               <p className="muted">
-                Group confirmed unmanifested simulator shipments sharing the same
+                Group confirmed unmanifested workspace shipments sharing the same
                 customer, effective pickup warehouse, and carrier. A shipment can
                 belong to at most one active manifest.
               </p>
@@ -717,14 +717,14 @@ export function WarehouseWorkbench({
                         <td>{s.reference}</td>
                         <td>{s.customer}</td>
                         <td>{s.effective_warehouse_name || s.effective_warehouse_id}</td>
-                        <td>{s.carrier}</td>
+                        <td>{shippingLabel(s.carrier)}</td>
                         <td>{s.payment_mode.toUpperCase()}</td>
                       </tr>
                     ))}
                     {unmanifestedShipments.length === 0 && (
                       <tr>
                         <td colSpan={7} className="muted">
-                          No unmanifested eligible simulator shipments match these filters.
+                          No unmanifested eligible workspace shipments match these filters.
                         </td>
                       </tr>
                     )}
@@ -760,7 +760,7 @@ export function WarehouseWorkbench({
                 <article key={m.id} className="trip-card">
                   <div className="trip-card-top">
                     <div>
-                      <strong>{m.manifest_no}</strong> · {m.carrier}
+                      <strong>{m.manifest_no}</strong> · {shippingLabel(m.carrier)}
                       <div className="muted">
                         {m.customer_name} · {m.warehouse_name} ({m.warehouse_code}) · Pickup {m.pickup_date}
                       </div>
@@ -844,8 +844,8 @@ export function WarehouseWorkbench({
       {tab === "pickups" && (
         <div className="drawer-section-stack">
           {editable && (
-            <section className="card op-panel" aria-label="Schedule local pickup">
-              <h2>Schedule local courier pickup (Simulated)</h2>
+            <section className="card op-panel" aria-label="Schedule pickup">
+              <h2>Schedule courier pickup</h2>
               <p className="muted">
                 Pickup scheduling requests courier collection from your pickup
                 warehouse (distinct from recipient appointment delivery).
@@ -863,7 +863,7 @@ export function WarehouseWorkbench({
                       <option value="">Choose finalized manifest…</option>
                       {finalizedManifests.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.manifest_no} · {m.carrier} · {m.warehouse_name} ({m.shipment_count} shipments)
+                          {m.manifest_no} · {shippingLabel(m.carrier)} · {m.warehouse_name} ({m.shipment_count} shipments)
                         </option>
                       ))}
                     </select>
@@ -919,7 +919,7 @@ export function WarehouseWorkbench({
                 </label>
                 <div className="op-actions">
                   <button className="button" disabled={busy || !pkuManifestId}>
-                    {busy ? "Submitting…" : "Submit local pickup request"}
+                    {busy ? "Submitting…" : "Submit pickup request"}
                   </button>
                 </div>
               </form>
@@ -933,7 +933,7 @@ export function WarehouseWorkbench({
                 <article key={p.id} className="trip-card">
                   <div className="trip-card-top">
                     <div>
-                      <strong>{p.pickup_ref}</strong> · {p.carrier}
+                      <strong>{p.pickup_ref}</strong> · {shippingLabel(p.carrier)}
                       <div className="muted">
                         {p.customer_name} · {p.warehouse_name}
                         {p.manifest_no ? ` · Manifest ${p.manifest_no}` : ""}
@@ -992,7 +992,7 @@ export function WarehouseWorkbench({
                               disabled={busy}
                               onClick={() => void runPickupTransition(p, "simulated_accepted")}
                             >
-                              Simulate Accepted
+                              Mark accepted
                             </button>
                             <button
                               type="button"
@@ -1000,7 +1000,7 @@ export function WarehouseWorkbench({
                               disabled={busy}
                               onClick={() => void runPickupTransition(p, "simulated_rejected")}
                             >
-                              Simulate Rejected
+                              Mark rejected
                             </button>
                           </>
                         )}
@@ -1051,7 +1051,7 @@ export function WarehouseWorkbench({
                     <ul>
                       {p.history.map((h) => (
                         <li key={h.id}>
-                          <strong>{h.status.replaceAll("_", " ")}</strong> · {h.note} · {h.user_name}
+                          <strong>{h.status.replace(/^simulated_/, "").replaceAll("_", " ")}</strong> · {h.note} · {h.user_name}
                         </li>
                       ))}
                     </ul>
@@ -1059,7 +1059,7 @@ export function WarehouseWorkbench({
                 </article>
               ))}
               {pickups.length === 0 && (
-                <p className="muted">No local pickup requests scheduled yet.</p>
+                <p className="muted">No pickup requests scheduled yet.</p>
               )}
             </div>
           </section>

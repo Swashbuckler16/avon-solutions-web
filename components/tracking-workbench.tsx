@@ -1,4 +1,5 @@
 "use client";
+import { shippingLabel } from "@/lib/shipment-display";
 import { OperationNotice } from "./operation-notice";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -436,7 +437,7 @@ export function TrackingWorkbench({
           <p className="notice">
             <strong>Upload Tracking</strong> registers externally booked AWBs
             for tracking visibility only. It never creates a Cloudhandz booking,
-            charge, receipt, simulated waybill label, or manifest entry.
+            charge, receipt, waybill label, or manifest entry.
           </p>
 
           {editable && (
@@ -676,7 +677,7 @@ export function TrackingWorkbench({
                       <strong>{s.awb}</strong>{" "}
                       <span className="pill-subtle">External tracking-only</span>
                       <div className="muted">
-                        {s.carrier}
+                        {shippingLabel(s.carrier)}
                         {s.account_ref ? ` (${s.account_ref})` : ""} · {s.customer_name}
                         {s.order_reference ? ` · Ref ${s.order_reference}` : ""}
                       </div>
@@ -706,7 +707,7 @@ export function TrackingWorkbench({
         <div className="drawer-section-stack">
           <p className="notice">
             <strong>Update Tracking</strong> records manual scan events on known
-            simulated shipments or enrolled external AWBs. Manual events are
+            shipments or enrolled external AWBs. Manual events are
             explicitly labelled as manual and never claimed as automated carrier
             callbacks.
           </p>
@@ -735,7 +736,7 @@ export function TrackingWorkbench({
                       </option>
                       {isStaff && (
                         <option value="simulator">
-                          Simulated Cloudhandz shipments ({simShipments.length})
+                          Cloudhandz shipments ({simShipments.length})
                         </option>
                       )}
                     </select>
@@ -751,12 +752,12 @@ export function TrackingWorkbench({
                       {targetKind === "external"
                         ? externalShipments.map((e) => (
                             <option key={e.id} value={e.id}>
-                              {e.awb} · {e.carrier} · {e.customer_name} ({trackingSubstatusLabel(e.substatus, e.status)})
+                              {e.awb} · {shippingLabel(e.carrier)} · {e.customer_name} ({trackingSubstatusLabel(e.substatus, e.status)})
                             </option>
                           ))
                         : simShipments.map((s) => (
                             <option key={s.id} value={s.id}>
-                              {s.awb} · {s.carrier} · {s.reference} ({trackingSubstatusLabel(s.substatus, s.status)})
+                              {s.awb} · {shippingLabel(s.carrier)} · {s.reference} ({trackingSubstatusLabel(s.substatus, s.status)})
                             </option>
                           ))}
                     </select>
@@ -848,7 +849,7 @@ export function TrackingWorkbench({
                     </button>
                   </div>
                   <p className="muted">
-                    Supports both simulated shipments and external AWBs. Include{" "}
+                    Supports both shipments and external AWBs. Include{" "}
                     <code>carrier</code>, <code>account_ref</code>, and optional{" "}
                     <code>customer_id</code> when the same AWB exists across carriers,
                     accounts, or customers. Preview rolls back completely.

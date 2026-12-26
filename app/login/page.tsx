@@ -38,9 +38,6 @@ export default async function Login({
         <ParcelScene />
       </section>
       <section className="login-form-side">
-        <div className="login-environment">
-          <span className="live-dot" /> {local ? "Local workspace" : "Operations workspace"}
-        </div>
         <div className="login-form-wrap">
           <h2>Sign in to Cloudhandz</h2>
           <p className="muted">Use your work email to access your workspace.</p>

@@ -1,3 +1,4 @@
+import { shippingLabel } from "@/lib/shipment-display";
 import { WorklistShortcuts } from "@/components/worklist-shortcuts";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
@@ -8,7 +9,7 @@ import { customers, warehouses, InputError } from "@/lib/orders";
 import { tableColumnPreferences } from "@/lib/workspace";
 import { PageHeading, Badge } from "./ui";
 import { ShipmentTable } from "./shipment-table";
-import { simulationNotice, simulatorCarriers, PICKUP_STATUSES } from "@/lib/shipping-format";
+import { simulatorCarriers, PICKUP_STATUSES } from "@/lib/shipping-format";
 import { customerLabel } from "@/lib/order-format";
 
 const SHIPMENT_ADV_KEYS = [
@@ -161,7 +162,12 @@ export async function ShipmentWorklist({
     const display =
       key === "awbs"
         ? `${data.awbSummary?.unique_count ?? 0} pasted`
-        : key === "status" && val === "info_received" ? "Awaiting pickup" : val.replaceAll("_", " ");
+        : key === "status" && val === "info_received" ? "Awaiting pickup"
+        : key === "mode" && val === "simulator" ? "Workspace bookings"
+        : key === "pickup_status" ? val.replace(/^simulated_/, "").replaceAll("_", " ")
+        : key === "carrier" || key === "service" ? shippingLabel(val) ?? val
+        : ["status", "substatus", "label_status", "manifest_status"].includes(key) ? val.replaceAll("_", " ")
+        : val;
     activeChips.push({
       key,
       label: `${label}: ${display}`,
@@ -209,7 +215,6 @@ export async function ShipmentWorklist({
           </Link>
         )}
       </PageHeading>
-      <p className="notice">{simulationNotice}</p>
       <section className="card">
         {!externalMode && (
           <>
@@ -275,14 +280,14 @@ export async function ShipmentWorklist({
                     {c}
                   </option>
                 ))}
-                <option value="Local simulator">Local simulator</option>
+                <option value="Local simulator">Other</option>
               </select>
             </label>
             <label>
               Data type
               <select name="mode" defaultValue={query.get("mode") || ""}>
                 <option value="">All Cloudhandz shipments</option>
-                <option value="simulator">Simulator bookings</option>
+                <option value="simulator">Workspace bookings</option>
                 {!user.hideSamples && <option value="fixture">Historical samples</option>}
                 {direction === "forward" && (
                   <option value="external">External tracking-only ({externalList.length})</option>
@@ -459,7 +464,7 @@ export async function ShipmentWorklist({
                     <option value="not_generated">Ready (not printed)</option>
                     <option value="generated">Generated</option>
                     <option value="reprinted">Reprinted</option>
-                    <option value="available">Any simulator waybill</option>
+                    <option value="available">Any waybill</option>
                     <option value="unavailable">Unavailable for samples</option>
                   </select>
                 </label>
@@ -487,7 +492,7 @@ export async function ShipmentWorklist({
                     <option value="none">Not scheduled</option>
                     {PICKUP_STATUSES.map((ps) => (
                       <option key={ps} value={ps}>
-                        {ps.replaceAll("_", " ")}
+                        {ps.replace(/^simulated_/, "").replaceAll("_", " ")}
                       </option>
                     ))}
                   </select>
@@ -626,12 +631,12 @@ export async function ShipmentWorklist({
                 {externalList.map((e) => (
                   <tr key={e.id}>
                     <td><strong>{e.awb}</strong></td>
-                    <td>{e.carrier}{e.account_ref ? ` · ${e.account_ref}` : ""}</td>
+                    <td>{shippingLabel(e.carrier)}{e.account_ref ? ` · ${e.account_ref}` : ""}</td>
                     <td>{e.customer_name}</td>
                     <td>{e.order_reference || "—"}</td>
                     <td>
                       <Badge status={e.status} />{" "}
-                      <span className="pill-subtle">{e.substatus.replaceAll("_", " ")}</span>
+                      <span className="pill-subtle">{e.substatus.replace(/^simulated_/, "").replaceAll("_", " ")}</span>
                     </td>
                     <td>{e.shipment_date}</td>
                     <td><span className="pill-subtle">External tracking-only</span></td>

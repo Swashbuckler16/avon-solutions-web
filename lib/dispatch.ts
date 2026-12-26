@@ -605,7 +605,7 @@ export function bulkQuotes(db: DatabaseSync, user: User, input: unknown) {
       const result = quoteShipment(db, user, { order_id: id }),
         choices = result.quotes.filter((q) => q.available && q.id);
       if (!choices.length)
-        throw new InputError("No available simulated service.");
+        throw new InputError("No available service.");
       const minPrice = Math.max(
           1,
           Math.min(...choices.map((q) => q.price_paise)),

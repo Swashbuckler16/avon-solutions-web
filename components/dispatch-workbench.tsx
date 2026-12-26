@@ -1,4 +1,5 @@
 "use client";
+import { shippingLabel } from "@/lib/shipment-display";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -436,7 +437,7 @@ export function DispatchWorkbench({
             </form>
           </details>
           <details open>
-            <summary>Allocate and book simulated shipments</summary>
+            <summary>Allocate and book shipments</summary>
             <p>
               Cost and delivery times are estimates. Matching manual rate cards
               replace fictional default services. Balanced gives equal weight to
@@ -460,7 +461,7 @@ export function DispatchWorkbench({
                 </select>
               </label>
               <label className="op-field">
-                Simulator booking behavior
+                Booking scenario
                 <select
                   value={bulkScenario}
                   onChange={(e) => {
@@ -522,7 +523,7 @@ export function DispatchWorkbench({
                 <div className="table-scroll">
                   <table>
                     <caption className="sr-only">
-                      Prepared simulated booking estimates
+                      Prepared booking estimates
                     </caption>
                     <thead>
                       <tr>
@@ -541,7 +542,7 @@ export function DispatchWorkbench({
                           </td>
                           <td>
                             {r.quote
-                              ? `${r.quote.carrier} · ${r.quote.service}`
+                              ? `${shippingLabel(r.quote.carrier)} · ${shippingLabel(r.quote.service)}`
                               : "—"}
                           </td>
                           <td>
@@ -607,7 +608,7 @@ export function DispatchWorkbench({
                       })
                     }
                   >
-                    Confirm {attempts.length} simulated booking
+                    Confirm {attempts.length} booking
                     {attempts.length === 1 ? "" : "s"}
                   </button>
                 </div>
@@ -634,7 +635,7 @@ export function DispatchWorkbench({
                         <td>
                           <strong>{row.attempt.reference}</strong>
                           <div className="muted">
-                            {row.attempt.carrier} · {row.attempt.service}
+                            {shippingLabel(row.attempt.carrier)} · {shippingLabel(row.attempt.service)}
                           </div>
                         </td>
                         <td>
@@ -821,12 +822,12 @@ export function TrackingFile() {
   }
   return (
     <section className="card op-panel">
-      <h2>Import local tracking events</h2>
+      <h2>Import tracking events</h2>
       <p>
         CSV/TSV, up to 1 MB and 1,000 rows. Headers:
         awb,event_key,status,occurred_at,location,note. Use ISO timestamps with
         Z or an offset. Unique event keys make repeat imports safe. Only
-        simulator shipments are accepted.
+        workspace shipments are accepted.
       </p>
       <a
         download="tracking-template.csv"

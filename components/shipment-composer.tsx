@@ -1,4 +1,5 @@
 "use client";
+import { shippingLabel } from "@/lib/shipment-display";
 import { LocationFields, PhoneInput } from "./contact-fields";
 import { batchContractStorageKey, forgetBookedOrders } from "@/lib/order-selection";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +22,6 @@ import type { TripSummary } from "@/lib/trips";
 import { businessDate, carriers, customerOptions, packageWeights } from "@/lib/order-format";
 import {
   formatINR,
-  simulationNotice,
   simulatorCarriers,
 } from "@/lib/shipping-format";
 import { operation } from "./operations-forms";
@@ -839,7 +839,7 @@ export function ShipmentComposer({
   return (
     <div className="drawer-section-stack">
       <p className="notice">
-        {simulationNotice} Scope: <strong>{scopeLabel}</strong>. Every shipment
+        Scope: <strong>{scopeLabel}</strong>. Every shipment
         card is backed by an underlying order record — no orphaned shipments.
       </p>
 
@@ -1481,7 +1481,7 @@ export function ShipmentComposer({
                       {qRow.status === "quoted" && qRow.quotes.length > 0 ? (
                         <>
                           <label className="op-field">
-                            <span>Selected simulated / manual service</span>
+                            <span>Selected service</span>
                             <select
                               value={qRow.selected_quote_id || ""}
                               disabled={bRes?.status === "booked"}
@@ -1501,12 +1501,12 @@ export function ShipmentComposer({
                                 .filter((opt) => opt.available && opt.id)
                                 .map((opt) => (
                                   <option key={opt.id!} value={opt.id!}>
-                                    {opt.carrier} · {opt.service} ·{" "}
+                                    {shippingLabel(opt.carrier)} · {shippingLabel(opt.service)} ·{" "}
                                     {formatINR(opt.price_paise)} ·{" "}
                                     {opt.eta_days}d ·{" "}
                                     {opt.provenance === "manual_rate_card"
                                       ? "Manual rate card"
-                                      : "Local simulator"}
+                                      : "Estimated rate"}
                                   </option>
                                 ))}
                             </select>
@@ -1549,7 +1549,7 @@ export function ShipmentComposer({
                               className="button"
                               href={`/shipments/${bRes.shipment_id}/documents?type=waybill`}
                             >
-                              Simulated waybill
+                              Waybill
                             </Link>
                           </>
                         )}
@@ -1824,8 +1824,8 @@ export function ShipmentComposer({
 
       {/* 3. QUOTE (SHIP WITH RULES / CUSTOM SHIP) & BATCH CONFIRMATION */}
       {cards.length > 0 && (
-        <section className="card op-panel" aria-label="Quote and confirm simulated bookings">
-          <h2>3. Quote & confirm simulated batch</h2>
+        <section className="card op-panel" aria-label="Quote and confirm bookings">
+          <h2>3. Quote & confirm batch</h2>
           <div className="order-filters">
             <button
               type="button"
@@ -1899,7 +1899,7 @@ export function ShipmentComposer({
                   <dt>Estimated charges & Carriers</dt>
                   <dd>
                     <strong>{formatINR(liveSummary.estimated_paise)}</strong>{" "}
-                    (simulated/manual estimates) ·{" "}
+                    (estimates) ·{" "}
                     {liveSummary.carriers.join(", ") || "None"}
                   </dd>
                 </div>
@@ -1920,7 +1920,7 @@ export function ShipmentComposer({
               )}
               <div className="order-filters">
                 <label>
-                  Local simulation scenario
+                  Booking scenario
                   <select
                     value={scenario}
                     onChange={(e) => setScenario(e.target.value)}
@@ -1942,7 +1942,7 @@ export function ShipmentComposer({
                   onChange={(e) => setConfirmBook(e.target.checked)}
                 />
                 <span>
-                  I confirm simulated booking for {quotedSelectedCount} quoted
+                  I confirm booking for {quotedSelectedCount} quoted
                   shipment(s) under {scopeLabel}. No real carrier booking or
                   charge will occur.
                 </span>
@@ -1956,7 +1956,7 @@ export function ShipmentComposer({
                 >
                   {busy
                     ? "Booking…"
-                    : `Confirm ${quotedSelectedCount} simulated booking(s)`}
+                    : `Confirm ${quotedSelectedCount} booking(s)`}
                 </button>
               </div>
             </div>

@@ -18,7 +18,7 @@ export function AccountRedeemForm({ localMode }: { localMode: boolean }) {
       <div className="alert alert-error" role="alert">
         <ShieldAlert size={18} />
         <div>
-          <strong>Local setup is unavailable in release mode.</strong>
+          <strong>Setup codes are unavailable in this environment.</strong>
           <p>
             No external email or self-service recovery provider is configured.
             Contact your workspace administrator for account provisioning.
@@ -75,7 +75,7 @@ export function AccountRedeemForm({ localMode }: { localMode: boolean }) {
           {error}
         </div>
       )}
-      <label htmlFor="setup-code">One-time local setup or recovery code</label>
+      <label htmlFor="setup-code">One-time setup or recovery code</label>
       <input
         id="setup-code"
         name="code"

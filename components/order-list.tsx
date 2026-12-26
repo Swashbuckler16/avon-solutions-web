@@ -494,7 +494,7 @@ export function OrderList({
         {waybill && (
           <>
             <div className="dialog-header">
-              <span className="eyebrow">Simulated booking</span>
+              <span className="eyebrow">Booking</span>
               <button type="button" className="text-link" onClick={() => waybillDialog.current?.close()}>
                 Close
               </button>

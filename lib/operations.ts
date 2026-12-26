@@ -71,7 +71,7 @@ export function openException(db: DatabaseSync, user: User, input: unknown) {
       s.mode !== "simulator" ||
       ["delivered", "rto", "cancelled"].includes(s.status)
     )
-      throw new InputError("Choose an active simulated shipment.");
+      throw new InputError("Choose an active shipment booked in Cloudhandz. Historical samples are excluded.");
     if (
       (kind === "npr") !==
       (s.status === "info_received" ||
@@ -95,7 +95,7 @@ export function openException(db: DatabaseSync, user: User, input: unknown) {
     db.prepare(
       "INSERT INTO exception_history(case_id,user_id,action,note,created_at) VALUES (?,?,'opened',?,?)",
     ).run(caseId, user.id, reason, Date.now());
-    return { message: "Local exception case opened.", id: caseId };
+    return { message: "Exception case opened.", id: caseId };
   });
 }
 export type ExceptionCaseRow = {
@@ -461,7 +461,7 @@ export function caseFile(
           cases: [{ id, revision: r.revision }],
         }).results[0];
         return !commit && result.status === "saved"
-          ? { id, status: "valid", message: "Ready for local request" }
+          ? { id, status: "valid", message: "Ready to submit" }
           : result;
       } catch (error) {
         if (!(error instanceof InputError)) throw error;
@@ -735,7 +735,7 @@ export function saveChannel(db: DatabaseSync, user: User, input: unknown) {
     audit(db, user, "local_channel_saved:" + id);
     return {
       message:
-        "Local channel configured. External sync and public webhooks are disabled.",
+        "Channel configured. External sync and public webhooks are disabled.",
       id,
     };
   });
@@ -821,7 +821,7 @@ export function syncChannel(db: DatabaseSync, user: User, input: unknown) {
     });
   });
   return {
-    message: "Local replay complete. No external service contacted.",
+    message: "Replay complete. No external service contacted.",
     results,
   };
 }
@@ -836,7 +836,7 @@ export function saveFreight(db: DatabaseSync, user: User, input: unknown) {
   return transaction(db, () => {
     const s = getShipment(db, user, id);
     if (s.mode !== "simulator")
-      throw new InputError("Choose a simulator shipment.");
+      throw new InputError("Choose a workspace shipment.");
     const old = db
       .prepare(
         "SELECT revision,quoted_paise,invoiced_paise,invoice_ref FROM freight_entries WHERE shipment_id=?",
@@ -877,7 +877,7 @@ export function saveFeedback(db: DatabaseSync, user: User, input: unknown) {
       s.mode !== "simulator"
     )
       throw new InputError(
-        "Feedback requires a delivered forward simulator shipment.",
+        "Feedback requires a delivered forward shipment booked in Cloudhandz. Historical samples are excluded.",
       );
     const old = db
       .prepare("SELECT revision FROM shipment_feedback WHERE shipment_id=?")

@@ -40,7 +40,6 @@ export default function Track() {
   return (
     <main className="public-tracking">
       <Brand />
-      <p className="eyebrow">Local simulation</p>
       <h1>Track your shipment</h1>
       {error ? (
         <p role="alert">{error}</p>

@@ -148,7 +148,7 @@ export function AccessManager({
       setInviteRole("operator");
       setInviteReason("");
       setStatus(
-        "Pending account created. Hand the local setup code below to the user privately (no email was sent).",
+        "Pending account created. Hand the setup code below to the user privately (no email was sent).",
       );
       await refreshAll();
     } catch (err) {
@@ -186,7 +186,7 @@ export function AccessManager({
           purpose: "reset",
         });
         setStatus(
-          `Password and active sessions invalidated for ${account.email}. Hand the new local recovery code below to the user privately.`,
+          `Password and active sessions invalidated for ${account.email}. Hand the new recovery code below to the user privately.`,
         );
       } else if (kind === "role") {
         setStatus(
@@ -246,12 +246,12 @@ export function AccessManager({
         <section
           className="local-delivery-box"
           role="region"
-          aria-label="Local test delivery code"
+          aria-label="One-time code"
         >
           <div className="local-delivery-head">
             <div>
               <span className="delivery-pill">
-                LOCAL TEST DELIVERY · NOT SENT
+                ONE-TIME CODE · NOT SENT
               </span>
               <h3>
                 One-time {issued.purpose === "invite" ? "setup" : "recovery"}{" "}
@@ -306,7 +306,7 @@ export function AccessManager({
             <UserPlus size={17} /> Invite workspace or customer account
           </h3>
           <p className="muted">
-            Creates a pending account with a one-time local setup code instead
+            Creates a pending account with a one-time setup code instead
             of setting a direct password. Customer-bound admins are forbidden.
           </p>
         </div>
@@ -387,7 +387,7 @@ export function AccessManager({
         <div className="op-actions">
           <button className="button" disabled={busy}>
             <UserPlus size={15} />
-            {busy ? "Issuing code…" : "Create invite & local code"}
+            {busy ? "Issuing code…" : "Create invite & code"}
           </button>
           <button
             type="button"

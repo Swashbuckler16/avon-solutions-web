@@ -373,7 +373,7 @@ export function saveReport(db: DatabaseSync, user: User, input: unknown) {
     );
     return {
       id,
-      message: "Report saved. Scheduled output stays in the local outbox.",
+      message: "Report saved. Scheduled output stays in the outbox.",
     };
   });
 }
@@ -392,7 +392,7 @@ export function runReport(
     let content = "",
       workbook = "",
       status = "ready",
-      message = "CSV generated in local outbox. No email sent.";
+      message = "CSV generated in the outbox. No email sent.";
     try {
       content = reportCsv(db, user, JSON.parse(String(definition.filters)),now);
       if (definition.format === "xlsx")
@@ -579,7 +579,7 @@ export function reportWorkbook(
           `Created ${f.zone}`,
           `Estimated delivery ${f.zone}`,
           `Actual delivery ${f.zone}`,
-          "Simulated INR",
+          "INR",
           "Invoice INR",
           "Variance INR",
           "Resolution",

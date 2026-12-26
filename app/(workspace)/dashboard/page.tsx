@@ -9,7 +9,6 @@ import {
   CheckCheck,
   ChevronRight,
   Clock,
-  FlaskConical,
   Search,
   ShieldAlert,
   Truck,
@@ -51,16 +50,6 @@ export default async function Dashboard({
           View activity <ArrowDown size={16} />
         </a>
       </PageHeading>
-      <div className="sample-banner">
-        <span>
-          <FlaskConical size={17} />
-          <strong>Local workspace</strong>
-          <span className="banner-detail">
-            {user.hideSamples ? "Historical samples hidden." : "Historical samples included."} All carrier activity is simulated.
-          </span>
-        </span>
-        <span className="sample-tag">Local model</span>
-      </div>
       <div className="section-toolbar">
         <div className="section-title">
           <h2>At a glance</h2>

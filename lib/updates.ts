@@ -68,7 +68,7 @@ export function changeUpdates(
   return transaction(db, () => {
     const s = getShipment(db, user, id);
     if (s.mode !== "simulator" || !s.awb)
-      throw new InputError("Select a simulated booking.");
+      throw new InputError("Select a booking.");
     db.prepare(
       "INSERT INTO shipment_updates(shipment_id) VALUES (?) ON CONFLICT DO NOTHING",
     ).run(id);

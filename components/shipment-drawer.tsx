@@ -1,4 +1,5 @@
 "use client";
+import { shippingLabel, shipmentEventText } from "@/lib/shipment-display";
 import { shipmentLabel } from "@/lib/shipment-display";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -16,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import type { Shipment } from "@/lib/shipping";
-import { formatINR, simulationNotice, trackingSubstatusLabel } from "@/lib/shipping-format";
+import { formatINR, trackingSubstatusLabel } from "@/lib/shipping-format";
 import { Badge } from "./ui";
 import { operation } from "./operations-forms";
 import { TrackingProgress } from "./tracking-progress";
@@ -259,10 +260,7 @@ export function ShipmentDrawer({
                   pickup_status: data?.activePickup?.status,
                 })} />
                 <span>
-                  {s.carrier} · {s.service || "Historical sample"}
-                </span>
-                <span className="pill-subtle">
-                  {s.mode === "simulator" ? "Local simulator" : "Historical sample"}
+                  {shippingLabel(s.carrier)} · {shippingLabel(s.service || "Historical sample")}
                 </span>
               </div>
             )}
@@ -366,11 +364,7 @@ export function ShipmentDrawer({
               aria-labelledby="drawer-tab-details"
               className="drawer-section-stack"
             >
-              <p className="notice">
-                {s.mode === "simulator"
-                  ? simulationNotice
-                  : "Historical sample. Operational documents and carrier tracking are unavailable."}
-              </p>
+              {s.mode !== "simulator" && <p className="notice">Historical sample. Documents and tracking are unavailable.</p>}
 
               <div className="drawer-doc-actions">
                 <Link
@@ -385,7 +379,7 @@ export function ShipmentDrawer({
                       href={`/shipments/${s.id}/documents?type=waybill`}
                       className="button"
                     >
-                      <Printer size={14} aria-hidden="true" /> Simulated waybill
+                      <Printer size={14} aria-hidden="true" /> Waybill
                     </Link>
                     <Link
                       href={`/shipments/${s.id}/documents?type=invoice`}
@@ -423,7 +417,7 @@ export function ShipmentDrawer({
                     <dd>{s.customer}</dd>
                   </div>
                   <div>
-                    <dt>Confirmed simulated charge</dt>
+                    <dt>Confirmed charge</dt>
                     <dd>{formatINR(s.price_paise)}</dd>
                   </div>
                   <div>
@@ -606,7 +600,7 @@ export function ShipmentDrawer({
                     {data.activeManifest.manifest_no} ({data.activeManifest.status})
                   </Link>
                   {data.activePickup && (
-                    <> · Pickup {data.activePickup.pickup_ref} ({data.activePickup.status.replaceAll("_", " ")})</>
+                    <> · Pickup {data.activePickup.pickup_ref} ({data.activePickup.status.replace(/^simulated_/, "").replaceAll("_", " ")})</>
                   )}
                 </p>
               )}
@@ -620,7 +614,7 @@ export function ShipmentDrawer({
                   {data.events.map((ev) => (
                     <li key={ev.id}>
                       <Badge status={ev.status} label={trackingSubstatusLabel(ev.substatus || "", ev.status)} />{" "}
-                      <strong>{ev.location || "Local hub"}</strong>
+                      <strong>{shippingLabel(ev.location || "Hub")}</strong>
                       <time>
                         Occurred{" "}
                         {new Date(Number(ev.occurred_at)).toLocaleString(
@@ -637,7 +631,7 @@ export function ShipmentDrawer({
                         )}{" "}
                         IST
                       </time>
-                      <p>{ev.note}</p>
+                      <p>{ev.note && shipmentEventText(ev.note)}</p>
                       <small>
                         {ev.event_key} · {ev.disposition}
                       </small>

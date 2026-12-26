@@ -1,3 +1,4 @@
+import { shippingLabel } from "@/lib/shipment-display";
 import { Brand } from "@/components/ui";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -165,7 +166,7 @@ export default async function Documents({
           <ShippingDetailsSummary value={d.order.shipping} />
         )}
         <div className="print-warning">
-          {simulatedLabelWarning} · SIMULATION ONLY ·{" "}
+          {simulatedLabelWarning} ·{" "}
           {s.status === "cancelled" ? "CANCELLED · " : ""}NOT VALID FOR CARRIER
           HANDOVER
         </div>
@@ -175,7 +176,7 @@ export default async function Documents({
             {kind === "waybill"
               ? `Shipping Waybill & Dispatch Label (${size.toUpperCase()})`
               : kind === "declaration"
-                ? `Local Shipment Declaration Draft${latestDeclaration ? ` (${latestDeclaration.ref_code} v${latestDeclaration.version})` : ""}`
+                ? `Shipment Declaration Draft${latestDeclaration ? ` (${latestDeclaration.ref_code} v${latestDeclaration.version})` : ""}`
                 : "Order Invoice Summary (Not a Legal Tax Invoice)"}
           </span>
         </header>
@@ -185,7 +186,7 @@ export default async function Documents({
             <div className="waybill-top">
               <div>
                 <p className="waybill-carrier">
-                  <strong>{s.carrier}</strong> · {s.service}
+                  <strong>{shippingLabel(s.carrier)}</strong> · {shippingLabel(s.service)}
                 </p>
                 <p className="waybill-tags">
                   <span>{s.direction === "reverse" ? "RETURN" : "FORWARD"}</span>
@@ -283,7 +284,7 @@ export default async function Documents({
           <>
             <h1>{s.awb}</h1>
             <p>
-              {s.carrier} · {s.service} ·{" "}
+              {shippingLabel(s.carrier)} · {shippingLabel(s.service)} ·{" "}
               {s.direction === "reverse" ? "RETURN" : "FORWARD"}
             </p>
             <p>
@@ -409,7 +410,7 @@ export default async function Documents({
                     </td>
                     <td>
                       {inv.amended
-                        ? `Local amendment v${inv.amendment_version}`
+                        ? `Amendment v${inv.amendment_version}`
                         : "Original snapshot"}
                     </td>
                   </tr>
@@ -449,9 +450,9 @@ export default async function Documents({
 
         {kind === "declaration" && (
           <>
-            <h2>Shipment Declaration Summary (Local Draft)</h2>
+            <h2>Shipment Declaration Summary (Draft)</h2>
             <p className="print-warning">
-              LOCAL DRAFT DECLARATION ONLY — NOT APPROVED BY CUSTOMS, GOVERNMENT, OR ANY CARRIER.
+              DRAFT DECLARATION ONLY — NOT APPROVED BY CUSTOMS, GOVERNMENT, OR ANY CARRIER.
             </p>
             <div className="waybill-meta-grid">
               <div>
@@ -540,7 +541,7 @@ export default async function Documents({
         )}
 
         <footer>
-          Original Cloudhandz local test document · Created{" "}
+          Cloudhandz document · Created{" "}
           {new Date(s.created_at).toLocaleString("en-IN", {
             timeZone: "Asia/Kolkata",
           })}{" "}

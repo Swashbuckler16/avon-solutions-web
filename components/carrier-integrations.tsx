@@ -982,13 +982,10 @@ export function CarrierIntegrations({
                   </div>
                   <ul>
                     <li>
-                      Cloudhandz encrypts secret fields in the local database. Live access is unverified.
+                      Cloudhandz encrypts secret fields in the database. Live access is unverified.
                     </li>
                     <li>
-                      Shipments remain in local simulation mode until the
-                      official {spec.name} API adapter is connected and
-                      authorized — no external courier charges are triggered by
-                      saving this setup.
+                      Saving this setup does not activate carrier bookings or incur charges.
                     </li>
                   </ul>
                 </div>
@@ -1129,7 +1126,7 @@ export function CarrierIntegrations({
             <div>
               <h3>
                 {readiness.ready_for_adapter
-                  ? "Local profile complete · disconnected"
+                  ? "Profile complete · disconnected"
                   : readiness.key_mismatch
                     ? "Encryption key required"
                     : "Configuration incomplete"}{" "}

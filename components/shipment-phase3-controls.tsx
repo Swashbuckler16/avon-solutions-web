@@ -174,10 +174,10 @@ export function EwaybillAmendmentPanel({
   return (
     <section className="card op-panel" id="ewaybill" aria-label="Invoices and e-waybill amendments">
       <h2>
-        <FileEdit size={16} aria-hidden="true" /> Invoices &amp; local e-waybill amendments ({invoices.length})
+        <FileEdit size={16} aria-hidden="true" /> Invoices &amp; e-waybill amendments ({invoices.length})
       </h2>
       <p className="muted">
-        Original booking snapshot invoices remain immutable. Local amendments
+        Original booking snapshot invoices remain immutable. Amendments
         are stored with version history and are not GST portal or carrier
         submissions.
       </p>
@@ -212,7 +212,7 @@ export function EwaybillAmendmentPanel({
                 <td>
                   <span className="pill-subtle">
                     {inv.amended
-                      ? `Local amendment v${inv.amendment_version}`
+                      ? `Amendment v${inv.amendment_version}`
                       : "Original snapshot"}
                   </span>
                 </td>
@@ -279,7 +279,7 @@ export function EwaybillAmendmentPanel({
           {error && <p role="alert" className="export-error">{error}</p>}
           {message && <p role="status" className="op-message">{message}</p>}
           <button className="button button-secondary" disabled={busy}>
-            {busy ? "Recording…" : "Record local e-waybill amendment"}
+            {busy ? "Recording…" : "Record e-waybill amendment"}
           </button>
         </form>
       )}
@@ -355,7 +355,7 @@ export function DeclarationPanel({
         </Link>
       </div>
       <p className="muted">
-        Local draft declarations only — never claim customs, legal, government,
+        Draft declarations only — never claim customs, legal, government,
         or carrier approval.
       </p>
       {editable && (

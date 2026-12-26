@@ -1,3 +1,4 @@
+import { shippingLabel } from "@/lib/shipment-display";
 import { Brand } from "@/components/ui";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
@@ -99,11 +100,11 @@ export default async function BatchDocumentsPage({
 
       {eligible.length === 0 ? (
         <section className="card op-panel">
-          <h1>No eligible simulated shipments selected</h1>
+          <h1>No eligible shipments selected</h1>
           <p className="muted">
-            Select one or more confirmed simulator shipments from the Shipments
+            Select one or more confirmed workspace shipments from the Shipments
             worklist to print batch labels or invoice summaries. Historical
-            samples and external tracking-only records cannot produce simulated
+            samples and external tracking-only records cannot produce
             labels.
           </p>
         </section>
@@ -135,7 +136,7 @@ export default async function BatchDocumentsPage({
                   <Brand />
                   <span>
                     {type === "label"
-                      ? `Simulated Dispatch Label (${size.toUpperCase()})`
+                      ? `Dispatch Label (${size.toUpperCase()})`
                       : "Batch Order Invoice Summary (Not a Tax Invoice)"}
                   </span>
                 </header>
@@ -145,7 +146,7 @@ export default async function BatchDocumentsPage({
                     <div className="waybill-top">
                       <div>
                         <p className="waybill-carrier">
-                          <strong>{s.carrier}</strong> · {s.service}
+                          <strong>{shippingLabel(s.carrier)}</strong> · {shippingLabel(s.service)}
                         </p>
                         <p className="waybill-tags">
                           <span>{s.direction.toUpperCase()}</span>
@@ -162,7 +163,7 @@ export default async function BatchDocumentsPage({
 
                     {s.awb && (
                       <section className="waybill-primary-barcode">
-                        <small>SIMULATED AWB</small>
+                        <small>AWB</small>
                         <BarcodeSvg value={s.awb} label={`AWB ${s.awb}`} height={60} />
                       </section>
                     )}
@@ -242,7 +243,7 @@ export default async function BatchDocumentsPage({
                             </td>
                             <td>
                               {inv.amended
-                                ? `Local amendment v${inv.amendment_version}`
+                                ? `Amendment v${inv.amendment_version}`
                                 : "Original snapshot"}
                             </td>
                           </tr>
@@ -278,7 +279,7 @@ export default async function BatchDocumentsPage({
                 )}
 
                 <footer>
-                  Simulated local document · {s.awb} · Not valid for carrier dispatch or tax filing
+                  {s.awb} · Not valid for carrier dispatch or tax filing
                 </footer>
               </article>
             );

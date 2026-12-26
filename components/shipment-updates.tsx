@@ -42,7 +42,7 @@ export function ShipmentUpdates({
             ? "Link revoked."
             : action === "preferences"
               ? "Preferences saved."
-              : "Local queue processed.",
+              : "Queue processed.",
       );
     } catch (e) {
       setMessage((e as Error).message);
@@ -54,7 +54,7 @@ export function ShipmentUpdates({
     <section className="card op-panel update-panel">
       <h2>Customer updates</h2>
       <p>
-        Local simulation only. A link shows milestones on this computer.
+        A link shows milestones on this computer.
         Creating another replaces it.
       </p>
       {data.expires > 0 && (
@@ -115,7 +115,7 @@ export function ShipmentUpdates({
             {data.events.length ? data.events.length + " events" : "Opted out"}
           </summary>
           <p>
-            Each new matching scan queues one local message. Clear all events
+            Each new matching scan queues one message. Clear all events
             and save to opt out and cancel pending messages.
           </p>
           {[...trackingStatuses, "cancelled"].map((k) => (
@@ -167,14 +167,14 @@ export function ShipmentUpdates({
             </button>
           </div>
         </details>
-        <h3>Local outbox</h3>
-        <p>The scheduler can simulate delivery. Nothing is sent.</p>
+        <h3>Outbox</h3>
+        <p>Queued messages stay in the outbox. No messages are sent.</p>
         {data.history.some((h) => h.state === "queued") && (
           <button
             className="button button-secondary"
             onClick={() => run("simulate")}
           >
-            Simulate delivery
+            Process queue
           </button>
         )}
         {data.history.length ? (

@@ -34,7 +34,7 @@ export default async function WarehousePage({
     limit: 25,
   });
 
-  // Load up to 200 active simulator shipments eligible for warehouse handover (not capped by page-1 20 rows).
+  // Load up to 200 active workspace shipments eligible for warehouse handover (not capped by page-1 20 rows).
   const simRows = db
     .prepare(
       `SELECT s.id, s.awb, s.carrier, s.service, s.status, s.created_date,
@@ -82,8 +82,8 @@ export default async function WarehousePage({
     <>
       <PageHeading
         eyebrow="WAREHOUSE HANDOVER"
-        title="Pick lists, manifests & simulated pickups."
-        description="Generate pickup-scoped SKU pick lists, freeze courier handover manifests, and manage local simulated pickup lifecycles."
+        title="Pick lists, manifests & pickups."
+        description="Generate pickup-scoped SKU pick lists, freeze courier handover manifests, and manage pickup requests."
       >
         <Link className="button button-secondary" href="/shipments">
           Shipments worklist

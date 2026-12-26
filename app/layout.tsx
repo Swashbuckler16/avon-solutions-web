@@ -7,7 +7,7 @@ import "./cloudhandz.css";
 export const metadata: Metadata = {
   title: "Cloudhandz | Operations workspace",
   description:
-    "A clearer way to manage your shipping operations. Local development workspace.",
+    "A clearer way to manage your shipping operations. Development workspace.",
 };
 export default function RootLayout({
   children,

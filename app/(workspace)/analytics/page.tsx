@@ -1,3 +1,4 @@
+import { shippingLabel } from "@/lib/shipment-display";
 import chart from "@/components/report-chart.module.css";
 import { customerLabel } from "@/lib/order-format";
 import Link from "next/link";
@@ -162,7 +163,7 @@ export default async function Analytics({
           <select name="carrier" defaultValue={filters.carrier}>
             <option value="">All</option>
             {[...simulatorCarriers, "Local simulator"].map((c) => (
-              <option key={c}>{c}</option>
+              <option key={c} value={c}>{c === "Local simulator" ? "Other" : c}</option>
             ))}
           </select>
         </label>
@@ -180,7 +181,7 @@ export default async function Analytics({
         <label className="op-field">
           Data type
           <select name="mode" defaultValue={filters.mode}>
-            <option value="simulator">Simulator bookings</option>
+            <option value="simulator">Workspace bookings</option>
             {!user.hideSamples && <option value="fixture">Historical samples</option>}
             {!user.hideSamples && <option value="all">All</option>}
           </select>
@@ -287,7 +288,7 @@ export default async function Analytics({
                             })
                           }
                         >
-                          {c.carrier}
+                          {shippingLabel(c.carrier)}
                         </Link>
                       </td>
                       <td>{c.total}</td>
@@ -296,7 +297,7 @@ export default async function Analytics({
                           {c.delivered}
                           {c.total > 0 && (
                             <>
-                              <progress value={c.delivered} max={c.total} aria-label={`${c.carrier} delivered`} />
+                              <progress value={c.delivered} max={c.total} aria-label={`${shippingLabel(c.carrier)} delivered`} />
                               {Math.round(100 * c.delivered / c.total)}%
                             </>
                           )}
@@ -327,7 +328,7 @@ export default async function Analytics({
             </details>
             {write && (
               <p>
-                Local email preview · To {user.email} · {data.total} shipment
+                Email preview · To {user.email} · {data.total} shipment
                 rows. Saved reports use the owner's address. No email is sent.
               </p>
             )}
@@ -383,7 +384,7 @@ export default async function Analytics({
         </div>
         <p>
           Only you can view your definitions and generated files. Scheduled
-          output is addressed to your account email in the local outbox; nothing
+          output is addressed to your account email in the outbox; nothing
           is emailed. Run <code>npm run scheduler -- --watch</code> locally for
           minute-by-minute processing while this computer is on. Missed
           intervals coalesce into one run. Failed schedules retry up to 3
@@ -471,10 +472,9 @@ export default async function Analytics({
         />
       )}
       <section className="card op-panel">
-        <h2>Local outbox &amp; retry history</h2>
+        <h2>Outbox &amp; retry history</h2>
         <p>
-          Showing latest {runs.length} of up to 100 runs in this scope. Local
-          only — no messages sent.
+          Showing latest {runs.length} of up to 100 runs in this scope. No messages sent.
         </p>
         {!runs.length && <p className="muted">No report runs recorded yet.</p>}
         {runs.map((r) => {
