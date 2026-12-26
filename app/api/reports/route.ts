@@ -31,7 +31,7 @@ export async function GET(request: Request) {
         headers: {
           "Content-Type":
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          "Content-Disposition": "attachment; filename=avon-report.xlsx",
+          "Content-Disposition": "attachment; filename=cloudhandz-report.xlsx",
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
         },
@@ -44,7 +44,7 @@ export async function GET(request: Request) {
     return new Response(content, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": "attachment; filename=avon-shipment-report.csv",
+        "Content-Disposition": "attachment; filename=cloudhandz-shipment-report.csv",
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
       },

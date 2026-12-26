@@ -293,10 +293,10 @@ export const CARRIER_CATALOG: CarrierSpec[] = [
   },
   {
     slug: "inhouse",
-    name: "Avon In-House Fleet",
-    shortLabel: "AVON FLEET",
+    name: "Cloudhandz In-House Fleet",
+    shortLabel: "CLOUDHANDZ FLEET",
     summary:
-      "Internal Avon drivers & vans using Avon-issued Code 128B waybills with no external courier API required.",
+      "Internal Cloudhandz drivers & vans using Cloudhandz-issued Code 128B waybills with no external courier API required.",
     authMode: "Internal Dispatch Hub Code (No External API Key Needed)",
     services: [
       { code: "SameDay", label: "Same-Day Van" },
@@ -321,8 +321,8 @@ export const CARRIER_CATALOG: CarrierSpec[] = [
       },
     ],
     defaultEndpoints: {
-      sandbox: "Internal Avon Dispatch Engine",
-      production: "Internal Avon Dispatch Engine",
+      sandbox: "Internal Cloudhandz Dispatch Engine",
+      production: "Internal Cloudhandz Dispatch Engine",
     },
   },
 ];

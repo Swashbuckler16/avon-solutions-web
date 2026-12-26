@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
@@ -169,7 +170,7 @@ export default async function Documents({
           HANDOVER
         </div>
         <header>
-          <strong className="print-brand">avon.</strong>
+          <Brand />
           <span>
             {kind === "waybill"
               ? `Shipping Waybill & Dispatch Label (${size.toUpperCase()})`
@@ -539,7 +540,7 @@ export default async function Documents({
         )}
 
         <footer>
-          Original Avon local test document · Created{" "}
+          Original Cloudhandz local test document · Created{" "}
           {new Date(s.created_at).toLocaleString("en-IN", {
             timeZone: "Asia/Kolkata",
           })}{" "}

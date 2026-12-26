@@ -1,20 +1,15 @@
 import { badgeStatus } from "@/lib/shipment-display";
 import Link from "next/link";
-import { ArrowUpRight, PackageCheck } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 
-export function Brand({ light = false }: { light?: boolean }) {
+export function Brand({ compact = false }: { compact?: boolean }) {
   return (
-    <div className={`brand ${light ? "brand-light" : ""}`}>
-      <span className="brand-symbol">
-        <PackageCheck size={23} />
-      </span>
-      <span>
-        avon<span className="brand-dot">.</span>
-        <small>Solutions & Logistics</small>
-      </span>
-    </div>
+    <span className={compact ? "cloud-logo compact-logo" : "cloud-logo"}>
+      <img src={compact ? "/icon.svg" : "/cloudhandz.png"} alt="Cloudhandz" width={compact ? 40 : 144} height={compact ? 40 : 64} />
+    </span>
   );
 }
+
 export function Badge({ status, label }: { status: string; label?: string }) {
   return (
     <span className={`badge badge-${badgeStatus(status, label)}`}>

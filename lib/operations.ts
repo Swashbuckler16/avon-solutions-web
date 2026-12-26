@@ -21,7 +21,7 @@ import { simulatorCarriers } from "./shipping-format.ts";
 export function staffOnly(user: User) {
   writable(user);
   if (user.customer_id)
-    throw new InputError("Only Avon staff can perform this action.", 403);
+    throw new InputError("Only Cloudhandz staff can perform this action.", 403);
 }
 function customerAccess(db: DatabaseSync, user: User, id: string) {
   if (
@@ -708,7 +708,7 @@ export function saveChannel(db: DatabaseSync, user: User, input: unknown) {
   staffOnly(user);
   if (user.role !== "admin")
     throw new InputError(
-      "Only Avon administrators can configure channels.",
+      "Only Cloudhandz administrators can configure channels.",
       403,
     );
   const v = record(input),

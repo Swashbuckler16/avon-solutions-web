@@ -1,0 +1,136 @@
+/* Cloudhandz · midnight blue and orange */
+:root {
+  --navy: #112349;
+  --orange: #ff9b52;
+  --ink: #152341;
+  --muted: #53627a;
+  --line: #dce1ed;
+  --page: #f3f5fb;
+  --surface: #fff;
+  --link: #254896;
+  --outline: #3458bf;
+  --field-edge: #94a2bc;
+  --mint: #e9eeff;
+  --teal: #293f86;
+  --teal-dark: #112349;
+  --night: #101c3b;
+  --mist: #eef2ff;
+  --ridge: #e9782f;
+  --grove: #34466f;
+  --shadow: 0 2px 6px #11234908;
+}
+.cloud-logo { display: inline-block; width: 142px; position: relative; flex: none; vertical-align: middle; }
+.cloud-logo img { display: block; width: 100%; height: auto; }
+.cloud-logo.compact-logo { width: 36px; }
+@media screen {
+  /* Only the wordmark needs a white counterpart on midnight surfaces. */
+  :is(.sidebar, .story-head) .cloud-logo:not(.compact-logo)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: url(/cloudhandz.png) center / contain no-repeat;
+    clip-path: inset(31% 0 0 48%);
+    filter: brightness(0) invert(1);
+  }
+  .sidebar .cloud-logo:not(.compact-logo) { width: min(142px, 100%); }
+  .app-shell .sidebar { background: var(--night); color: #e5eafa; }
+  .sidebar .nav-link.active { background: #324672; color: white; box-shadow: inset 3px 0 var(--orange); }
+  .sidebar .nav-sublink.active { background: var(--orange); color: #17223e; font-weight: 800; }
+  .sidebar .nav-sublink.active::before { background: var(--orange); }
+  .sidebar .sample-toggle { background: #26365a; border-color: #485a80; color: #f5f7ff; }
+  .sidebar .sample-toggle[aria-pressed=true] { background: #ffdfc2; color: #122044; }
+  .app-shell[data-dark] {
+    --ink: #f1f4ff;
+    --muted: #bbc6df;
+    --page: #0c1428;
+    --surface: #182440;
+    --mint: #283b65;
+    --link: #ffc18f;
+    --line: #354768;
+    --field-edge: #7585a5;
+    --outline: #ffbd85;
+    --tint: #223152;
+    --teal: #415dae;
+    --teal-dark: #e9edff;
+  }
+  .app-shell[data-dark] .eyebrow { color: var(--link); }
+  .app-shell .theme-switch .theme-switch-thumb { background: var(--orange); }
+  .app-shell .sidebar .sidebar-edge-toggle { background: var(--orange); color: var(--night); }
+  .app-shell .mode-pill.active, .button.login-submit {
+    background: var(--orange);
+    color: var(--navy);
+    border-color: transparent;
+    font-weight: 800;
+  }
+  .button.login-submit:hover, .app-shell .mode-pill.active:hover { background: #ffac70; color: var(--night); }
+  .app-shell .quick-actions-btn { background: var(--navy); color: white; border-color: var(--navy); }
+  .app-shell .quick-actions-btn:hover { color: white; background: #304785; }
+  .app-shell .badge:is(.badge-delivered, .badge-verified, .badge-accepted) { --status: #23844e; }
+  .app-shell .order-editor h2 { font-family: var(--title); }
+  .app-shell .order-editor > section { border-top: 3px solid var(--line); }
+  .app-shell .order-editor > section:focus-within { border-top-color: var(--orange); }
+
+  .login-page .login-story {
+    background: radial-gradient(ellipse at 72% 72%, #213f7b 0%, transparent 58%), #101e40;
+    color: white;
+    display: flex;
+    justify-content: space-between;
+    padding: clamp(26px, 5vh, 56px) 0 clamp(20px, 4vh, 50px);
+    gap: 18px;
+  }
+  .story-head, .login-page .login-story-body { margin: 0 9%; padding: 0; }
+  .story-head, .company-page header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .story-head a, .company-page header a { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; }
+  .story-head a:hover, .company-page a:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .story-head a span { color: var(--orange); font-size: 19px; }
+  .login-page .login-story h1 { color: white; font-size: clamp(44px, min(5.2vw,8.5vh), 88px); letter-spacing: -.05em; line-height: 1.06; }
+  .login-story em { color: var(--orange); font-style: normal; }
+  .login-page .login-story-body > p { max-width: 39ch; font-size: clamp(16px,1.32vw,20px); color: #d1dcf8; line-height: 1.48; margin-top: 18px; }
+  .login-form-side { color: var(--ink); background: #fffcf8; }
+  .login-page .login-environment { color: var(--muted); align-self: flex-end; }
+  .login-page .login-environment .live-dot { display: block; background: #e87b32; box-shadow: none; }
+  .login-page .login-form-wrap h2 { font: 800 clamp(26px,2.5vw,36px)/1.18 var(--title); letter-spacing: -.04em; }
+  .login-form-wrap .login-form input { background: #fff; border: 1px solid #a3adc3; border-radius: 9px; }
+  .login-page .login-help, .login-page .login-setup p { color: var(--muted); font-size: 13px; }
+  .login-page .login-setup strong { font-size: 15px; }
+  .login-page .login-copyright { color: var(--muted); justify-content: center; }
+  .parcel-scene { display: grid; justify-items: center; align-self: center; width: 100%; min-width: 0; padding: 0; color: white; }
+  .parcel-scene:focus-visible { outline-offset: -4px; outline-color: var(--orange); }
+  .parcel-scene > svg { width: 100%; max-height: min(38vh,440px); overflow: visible; }
+  .parcel-steps { display: flex; align-items: center; gap: 14px; min-width: 248px; border: 1px solid #9cb5e580; border-radius: 40px; padding: 10px 17px; font-weight: 600; background: #112349; }
+  .parcel-steps svg { margin-left: auto; color: var(--orange); }
+  .parcel-index { font-size: 12px; font-variant-numeric: tabular-nums; color: #ffb47a; }
+  .parcel-scene:hover .parcel-steps { border-color: var(--orange); }
+  @media (prefers-reduced-motion: no-preference) {
+    .parcel { transition: transform .45s cubic-bezier(.23,.94,.35,1.32); }
+    .active-parcel { transform: translateY(-14px); }
+    .parcel-scene:hover .active-parcel { transform: translateY(-22px); }
+    .parcel-stamp { animation: stamp .32s ease-out; }
+    @keyframes stamp { from { opacity: 0; } to { opacity: 1; } }
+  }
+  .company-page { min-height: 100svh; padding: 34px max(6%, (100vw - 980px)/2); background: #fffcf8; }
+  .company-page article { max-width: 690px; margin: 7vh auto; }
+  .company-page h1 { font: 800 clamp(32px,4vw,52px)/1.1 var(--title); letter-spacing: -.045em; }
+  .company-page article > p { font-size: 19px; margin: 18px 0 32px; }
+  .company-page section { display: flex; gap: 20px; padding: 22px 0; border-top: 1px solid var(--line); }
+  .company-page section svg { color: #be520c; margin-top: 2px; }
+  .company-page section p { font-size: 16px; color: var(--muted); margin-top: 6px; }
+  .company-page a { color: var(--link); font-weight: 700; }
+  @media (max-width:850px) {
+    .login-page .login-story { padding: 18px 0; gap: 0; }
+    .story-head { margin: 0 6%; }
+    .story-head .cloud-logo, .company-page .cloud-logo { width: 108px; }
+    .login-page .login-story-body { display: none; }
+    .parcel-scene { display: flex; justify-content: center; align-items: center; gap: 3%; margin: 4px auto 0; }
+    .parcel-scene > svg { width: 43%; max-height: 125px; }
+    .parcel-steps { min-width: 0; gap: 7px; padding: 8px 12px; font-size: 13px; }
+    .parcel-index { display: none; }
+    .login-page .login-form-side { padding: 20px 6%; }
+    .login-page .login-form-wrap { padding-block: 16px 26px; }
+    .login-page .login-form-wrap > .muted { margin-bottom: 22px; }
+  }
+}
+@media print {
+  .cloud-logo { width: 27mm; }
+  .is-size-4x6 .cloud-logo { width: 16mm; }
+}

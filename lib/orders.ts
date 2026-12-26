@@ -349,7 +349,7 @@ function customerAccess(db: DatabaseSync, user: User, id: string) {
 export function saveCustomer(db: DatabaseSync, user: User, input: unknown) {
   writable(user);
   if (user.customer_id)
-    throw new InputError("Avon staff manage customer accounts.", 403);
+    throw new InputError("Cloudhandz staff manage customer accounts.", 403);
   const v = record(input),
     a = address(v),
     email = text(v.email, "Email", 160).toLowerCase();

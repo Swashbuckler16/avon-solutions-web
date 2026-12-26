@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -131,7 +132,7 @@ export default async function BatchDocumentsPage({
                   {s.status === "cancelled" ? " · CANCELLED" : ""}
                 </div>
                 <header>
-                  <strong className="print-brand">avon.</strong>
+                  <Brand />
                   <span>
                     {type === "label"
                       ? `Simulated Dispatch Label (${size.toUpperCase()})`

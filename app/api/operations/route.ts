@@ -500,7 +500,7 @@ export async function POST(request: Request) {
         if (!demoMode()) throw new InputError("Direct password provisioning is disabled.", 403);
         if (user.customer_id || user.role !== "admin")
           throw new InputError(
-            "Only Avon administrators can create customer logins.",
+            "Only Cloudhandz administrators can create customer logins.",
             403,
           );
         const v = record(data),

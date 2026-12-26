@@ -346,7 +346,7 @@ export function OrderImport({
             <a
               className="button button-secondary"
               href="/api/orders/template"
-              download="avon-bulk-order-template.xlsx"
+              download="cloudhandz-bulk-order-template.xlsx"
             >
               <Download size={16} />
               Download Excel Template (.xlsx)
@@ -357,7 +357,7 @@ export function OrderImport({
               className="button button-secondary"
               onClick={() =>
                 download(
-                  "avon-import-template.csv",
+                  "cloudhandz-import-template.csv",
                   csv([
                     Array.from(importFields),
                     [
@@ -458,10 +458,10 @@ export function OrderImport({
                 onChange={(e) => applyTemplateChoice(e.target.value)}
               >
                 <option value={PRESET_EXCEL}>
-                  Avon / eShipz Bulk Excel Template (71 columns)
+                  Cloudhandz Bulk Excel Template (71 columns)
                 </option>
                 <option value={PRESET_COMPACT}>
-                  Avon Compact CSV Template (20 columns)
+                  Cloudhandz Compact CSV Template (20 columns)
                 </option>
                 {mappings.map((m) => (
                   <option key={m.name} value={"saved:" + m.name}>
@@ -995,7 +995,7 @@ export function OrderImport({
                   disabled={busy}
                   onClick={() =>
                     download(
-                      "avon-import-corrections.csv",
+                      "cloudhandz-import-corrections.csv",
                       buildCorrectionsCsv(headers, sourceRows, resultsByIndex),
                     )
                   }
@@ -1023,7 +1023,7 @@ export function OrderImport({
               disabled={busy}
               onClick={() =>
                 download(
-                  "avon-import-results.csv",
+                  "cloudhandz-import-results.csv",
                   csv([
                     ["Row", "Reference", "Status", "Order ID", "Details"],
                     ...results.map((r) => [

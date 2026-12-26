@@ -78,7 +78,7 @@ export default async function Analytics({
         {data && (
           <ExportAction
             url={"/api/reports?" + query + "&format=xlsx"}
-            filename="avon-report.xlsx"
+            filename="cloudhandz-report.xlsx"
             label={`Download Excel${activeCustomer ? ` (${activeCustomer.name})` : " workbook"}`}
             scopeCustomer={scopeCustomer}
             variant="secondary"
@@ -87,7 +87,7 @@ export default async function Analytics({
         {data && (
           <ExportAction
             url={"/api/reports?" + query}
-            filename="avon-shipment-report.csv"
+            filename="cloudhandz-shipment-report.csv"
             label={`Download CSV${activeCustomer ? ` (${activeCustomer.name})` : ""}`}
             scopeCustomer={scopeCustomer}
             variant="primary"
@@ -520,7 +520,7 @@ export default async function Analytics({
               {r.status === "ready" && (
                 <ExportAction
                   url={"/api/reports?run=" + r.id + "&format=" + r.format}
-                  filename={`avon-report-${String(r.id).slice(0, 8)}.${String(r.format)}`}
+                  filename={`cloudhandz-report-${String(r.id).slice(0, 8)}.${String(r.format)}`}
                   label={`Download generated ${String(r.format).toUpperCase()}`}
                   scopeCustomer={scopeCustomer}
                   variant="link"

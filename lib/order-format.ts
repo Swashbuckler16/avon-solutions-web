@@ -225,7 +225,7 @@ export const templateReferenceCurrencies = [...declaredCurrencies, "TRUE", "FALS
 
 export function bulkTemplateSampleRow(today = businessDate()): (string | number)[] {
   return [
-    "Avon Store",
+    "Cloudhandz Store",
     "AVN-1001",
     "PROD-01",
     "SHIRT-01",
@@ -258,8 +258,8 @@ export function bulkTemplateSampleRow(today = businessDate()): (string | number)
     "",
     "new",
     "Operations",
-    "Avon",
-    "Avon Solutions",
+    "Cloudhandz",
+    "Cloudhandz Logistics Solutions",
     "12 Warehouse Road",
     "",
     "",

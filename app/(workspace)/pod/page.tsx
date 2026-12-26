@@ -30,7 +30,7 @@ export default async function Proofs({
       <PageHeading
         eyebrow="PROOF OF DELIVERY"
         title="Evidence you can review."
-        description="Upload private delivery images from a delivered shipment. Avon staff verify or reject each proof manually."
+        description="Upload private delivery images from a delivered shipment. Cloudhandz staff verify or reject each proof manually."
       />
       <section className="card">
         <form className="order-filters" action="/pod">

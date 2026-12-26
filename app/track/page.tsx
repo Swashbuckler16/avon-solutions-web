@@ -1,4 +1,5 @@
 "use client";
+import { Brand } from "@/components/ui";
 import { useEffect, useState } from "react";
 import { trackingSubstatusLabel } from "@/lib/shipping-format";
 
@@ -38,7 +39,8 @@ export default function Track() {
   }, []);
   return (
     <main className="public-tracking">
-      <p className="eyebrow">Avon Solutions · Local simulation</p>
+      <Brand />
+      <p className="eyebrow">Local simulation</p>
       <h1>Track your shipment</h1>
       {error ? (
         <p role="alert">{error}</p>

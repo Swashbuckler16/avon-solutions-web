@@ -158,7 +158,7 @@ function maskSecret(value: string): string {
 function requireAdmin(user: User) {
   if (user.customer_id || user.role !== "admin")
     throw new InputError(
-      "Only Avon workspace administrators can configure carrier integrations.",
+      "Only Cloudhandz workspace administrators can configure carrier integrations.",
       403,
     );
 }

@@ -281,7 +281,7 @@ export async function ShipmentWorklist({
             <label>
               Data type
               <select name="mode" defaultValue={query.get("mode") || ""}>
-                <option value="">All Avon shipments</option>
+                <option value="">All Cloudhandz shipments</option>
                 <option value="simulator">Simulator bookings</option>
                 {!user.hideSamples && <option value="fixture">Historical samples</option>}
                 {direction === "forward" && (

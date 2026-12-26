@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
@@ -47,7 +48,7 @@ export default async function ManifestDetailPage({
         </div>
 
         <header>
-          <strong className="print-brand">avon.</strong>
+          <Brand />
           <span>Courier Handover Manifest</span>
         </header>
 

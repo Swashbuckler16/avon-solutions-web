@@ -9,6 +9,8 @@ export async function currentUser() {
   const jar = await cookies();
   const user = sessionUser(getDb(), jar.get(COOKIE)?.value);
   if (!user) return null;
+  if (/^(admin|operator|viewer)@avon\.local$/.test(user.email) && /^Avon (Admin|Operator|Viewer)$/.test(user.name))
+    user.name = user.name.replace("Avon ", "Cloudhandz ");
   const preference = jar.get(`avon_samples_${process.env.AVON_PORT || "3000"}_${user.id}`)?.value;
   return { ...user, hideSamples: preference ? preference === "hide" : process.env.AVON_HIDE_SAMPLES === "1" };
 }

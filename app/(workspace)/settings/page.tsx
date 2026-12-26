@@ -103,7 +103,7 @@ export default async function Settings({
           <dl className="details-list">
             <div>
               <dt>Organization</dt>
-              <dd>Avon Solutions & Logistics</dd>
+              <dd>Cloudhandz Logistics Solutions Pvt Ltd</dd>
             </div>
             <div>
               <dt>Environment</dt>

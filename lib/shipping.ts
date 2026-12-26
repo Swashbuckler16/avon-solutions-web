@@ -121,7 +121,7 @@ function audit(
 function staff(user: User) {
   writable(user);
   if (user.customer_id)
-    throw new InputError("Avon staff access is required for this action.", 403);
+    throw new InputError("Cloudhandz staff access is required for this action.", 403);
 }
 function eligibility(
   db: DatabaseSync,
@@ -1260,7 +1260,7 @@ export function expiredUnusedQuotesReport(
 }
 
 // Bounded quote maintenance defaults to dry-run. Production deletion remains
-// disabled until Avon approves a retention grace period.
+// disabled until Cloudhandz approves a retention grace period.
 export function pruneExpiredUnusedQuotes(
   db: DatabaseSync,
   options?: { now?: number; graceMs?: number; limit?: number; dryRun?: boolean },

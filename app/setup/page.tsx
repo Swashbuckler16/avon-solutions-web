@@ -1,6 +1,6 @@
-import { FreightScene } from "@/components/freight-scene";
+import { ParcelScene } from "@/components/parcel-scene";
 import { redirect } from "next/navigation";
-import { ShieldCheck, KeyRound, Lock } from "lucide-react";
+import Link from "next/link";
 import { currentUser } from "@/lib/auth";
 import { demoMode } from "@/lib/runtime";
 import { Brand } from "@/components/ui";
@@ -20,41 +20,15 @@ export default async function AccountSetupPage() {
   return (
     <main className="login-page setup-page">
       <section className="login-story">
-        <Brand />
+        <div className="story-head">
+          <Brand />
+          <Link href="/about">About us <span aria-hidden="true">↗</span></Link>
+        </div>
         <div className="login-story-body">
-          <span className="login-kicker">ACCOUNT SETUP & RECOVERY</span>
-          <h1>
-            Verify once.
-            <br />
-            Choose your password.
-          </h1>
-          <p>
-            One-time local setup and recovery codes are issued directly by an
-            authorized Avon administrator and expire after 30 minutes.
-          </p>
-          <div className="route-art" aria-hidden="true">
-            <span className="route-node">
-              <ShieldCheck size={28} />
-            </span>
-            <span className="route-line" />
-            <span className="route-node route-node-middle">
-              <KeyRound size={28} />
-            </span>
-            <span className="route-line" />
-            <span className="route-node route-node-end">
-              <Lock size={28} />
-            </span>
-          </div>
-          <div className="route-labels" aria-hidden="true">
-            <span>Admin verifies</span>
-            <span>Redeem once</span>
-            <span>Sign in</span>
-          </div>
+          <h1>Get back to <em>shipping.</em></h1>
+          <p>Your administrator can issue a one-time setup or recovery code. It expires in 30 minutes.</p>
         </div>
-        <FreightScene />
-        <div className="login-story-footer">
-          PURPOSE-BUILT FOR AVON <span>LOCAL TEST DELIVERY</span>
-        </div>
+        <ParcelScene />
       </section>
       <section className="login-form-side">
         <div className="login-environment">
@@ -78,9 +52,7 @@ export default async function AccountSetupPage() {
             </p>
           </div>
         </div>
-        <p className="login-copyright">
-          Avon Solutions & Logistics <span>Admin-assisted local recovery.</span>
-        </p>
+        <p className="login-copyright">Cloudhandz Logistics Solutions Pvt Ltd</p>
       </section>
     </main>
   );

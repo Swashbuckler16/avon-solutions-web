@@ -65,19 +65,16 @@ export function tableColumnPreferences(
 }
 
 export function workspace(db: DatabaseSync, user: User) {
+  const brand = db.prepare(
+    "SELECT name,initials,accent,revision FROM workspace_brand WHERE id=1",
+  ).get() as { name: string; initials: string; accent: string; revision: number };
+  // Resolve the original installation default without overwriting custom branding.
+  if (brand.name === "Avon Solutions & Logistics" && brand.initials === "A") {
+    brand.name = "Cloudhandz";
+    brand.initials = "CH";
+  }
   return {
-    brand: {
-      ...db
-        .prepare(
-          "SELECT name,initials,accent,revision FROM workspace_brand WHERE id=1",
-        )
-        .get(),
-    } as {
-      name: string;
-      initials: string;
-      accent: string;
-      revision: number;
-    },
+    brand: { ...brand },
     preferences: {
       ...(db
         .prepare(

@@ -12,7 +12,7 @@ export default async function Customers() {
       <PageHeading
         eyebrow="CUSTOMER RELATIONSHIPS"
         title={user.customer_id ? "Your business" : "Customers"}
-        description="The businesses shipping with Avon. Delivery is fulfilled by carrier partners."
+        description="The businesses shipping with Cloudhandz. Delivery is fulfilled by carrier partners."
       />
       <DirectoryEditor
         kind="customer"

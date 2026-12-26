@@ -39,10 +39,10 @@ export async function seed(
           role,
           email,
           role === "admin"
-            ? "Avon Admin"
+            ? "Cloudhandz Admin"
             : role === "operator"
-              ? "Avon Operator"
-              : "Avon Viewer",
+              ? "Cloudhandz Operator"
+              : "Cloudhandz Viewer",
           role,
           hash,
           Date.now(),

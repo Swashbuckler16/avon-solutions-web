@@ -1,12 +1,10 @@
-import { FreightScene } from "@/components/freight-scene";
+import { ParcelScene } from "@/components/parcel-scene";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   ArrowRight,
   Check,
   ShieldCheck,
-  Route,
-  PackageCheck,
 } from "lucide-react";
 import { currentUser } from "@/lib/auth";
 import { demoMode } from "@/lib/runtime";
@@ -29,49 +27,22 @@ export default async function Login({
   return (
     <main className="login-page">
       <section className="login-story">
-        <Brand />
+        <div className="story-head">
+          <Brand />
+          <Link href="/about">About us <span aria-hidden="true">↗</span></Link>
+        </div>
         <div className="login-story-body">
-          <span className="login-kicker">Your operations, connected</span>
-          <h1>
-            Shipping,
-            <br />
-            simplified.
-          </h1>
-          <p>
-            One workspace for the people
-            <br className="desktop-only" /> keeping your shipments moving.
-          </p>
-          <div className="route-art" aria-hidden="true">
-            <span className="route-node">
-              <PackageCheck size={28} />
-            </span>
-            <span className="route-line" />
-            <span className="route-node route-node-middle">
-              <Route size={28} />
-            </span>
-            <span className="route-line" />
-            <span className="route-node route-node-end">
-              <Check size={28} />
-            </span>
-          </div>
-          <div className="route-labels" aria-hidden="true">
-            <span>Organize</span>
-            <span>Move</span>
-            <span>Deliver</span>
-          </div>
+          <h1>Every parcel.<br /><em>One place.</em></h1>
+          <p>Book pickups, track deliveries and manage returns across your courier partners.</p>
         </div>
-        <FreightScene />
-        <div className="login-story-footer">
-          PURPOSE-BUILT FOR AVON <span>01 — FOUNDATION</span>
-        </div>
+        <ParcelScene />
       </section>
       <section className="login-form-side">
         <div className="login-environment">
-          <span className="live-dot" /> Local workspace
+          <span className="live-dot" /> {local ? "Local workspace" : "Operations workspace"}
         </div>
         <div className="login-form-wrap">
-          <span className="eyebrow">WELCOME TO AVON</span>
-          <h2>Sign in to Avon</h2>
+          <h2>Sign in to Cloudhandz</h2>
           <p className="muted">Use your work email to access your workspace.</p>
           {setup === "1" && (
             <div className="alert alert-success" role="status">
@@ -94,7 +65,7 @@ export default async function Login({
               id="email"
               name="email"
               type="email"
-              placeholder="you@avon.local"
+              placeholder="name@company.com"
               autoComplete="username"
               required
               maxLength={254}
@@ -114,28 +85,23 @@ export default async function Login({
             </button>
           </form>
           <p className="login-help">
-            <ShieldCheck size={17} /> Access is limited to your local workspace
-            accounts.
+            <ShieldCheck size={17} /> For authorized customers and staff.
           </p>
           <div className="login-setup">
             <strong>Invited or locked out?</strong>
             <p>
-              Recovery is admin-assisted: contact an authorized workspace
-              administrator to verify your identity and receive a one-time setup
-              or reset code. No email is sent in local mode.
+              Ask your administrator for a one-time setup or recovery code.
             </p>
             {local && (
               <p className="login-setup-action">
                 <Link href="/setup" className="text-link">
-                  Redeem a local setup or recovery code
+                  Use a setup or recovery code
                 </Link>
               </p>
             )}
           </div>
         </div>
-        <p className="login-copyright">
-          Avon Solutions & Logistics <span>Designed to keep you moving.</span>
-        </p>
+        <p className="login-copyright">Cloudhandz Logistics Solutions Pvt Ltd</p>
       </section>
     </main>
   );

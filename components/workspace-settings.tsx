@@ -90,7 +90,7 @@ export function WorkspaceSettings({
             <label className="op-field">
               Accent palette
               <select name="accent" defaultValue={settings.brand.accent}>
-                <option value="teal">Teal</option>
+                <option value="teal">Midnight & orange</option>
                 <option value="blue">Blue</option>
                 <option value="violet">Violet</option>
               </select>

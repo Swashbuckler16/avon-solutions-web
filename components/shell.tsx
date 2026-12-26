@@ -1,4 +1,5 @@
 "use client";
+import { Brand } from "./ui";
 import { advanceField } from "./advance-field";
 import Link from "next/link";
 import { detailNavigation } from "@/lib/detail-navigation";
@@ -538,10 +539,12 @@ export function Shell({
             title={isCompact ? settings.brand.name : undefined}
             onClick={() => setMobileOpen(false)}
           >
-            <span className="brand-emblem" aria-hidden="true">
-              {settings.brand.initials}
-            </span>
-            <span className="custom-brand">{settings.brand.name}</span>
+            {settings.brand.name === "Cloudhandz" ? <Brand compact={isCompact} /> : (
+              <>
+                <span className="brand-emblem" aria-hidden="true">{settings.brand.initials}</span>
+                <span className="custom-brand">{settings.brand.name}</span>
+              </>
+            )}
           </Link>
           <button
             type="button"
@@ -684,7 +687,7 @@ export function Shell({
                     <small>
                       {activeCustomerName
                         ? `Scope: ${activeCustomerName}`
-                        : "Scope: Avon Workspace"}
+                        : "Scope: Cloudhandz Workspace"}
                     </small>
                   </div>
                   {user.role !== "viewer" ? (
@@ -1017,7 +1020,7 @@ export function Shell({
             >
               {user.switched ? (
                 <div className="scope-switcher-copy">
-                  <strong>Return to Avon Workspace</strong>
+                  <strong>Return to Cloudhandz Workspace</strong>
                   <span className="muted">
                     Leaving {activeCustomerName} clears pending selections,
                     drafts, and filters and opens the workspace dashboard.
@@ -1100,7 +1103,7 @@ export function Shell({
           {children}
         </main>
         <footer className="app-footer">
-          <span>{settings.brand.name}</span>
+          <Link href="/about" className="text-link">About Cloudhandz</Link>
           <span>
             Made for smoother operations <span className="footer-dot">•</span>{" "}
             Local preview

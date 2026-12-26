@@ -1,4 +1,4 @@
-/* Hallmark · Avon · modern-minimal · scope: app · redesign: full · theme: project · material: product · signature: freight landscape */
+/* Hallmark · Cloudhandz · modern-minimal · scope: app · redesign: full · theme: project · material: product · signature: interactive parcel journey */
 /* Hallmark · pre-emit critique: P5 H4 E4 S3 R4 V4 · weakest: S, small status text. Give the breakdown a labelled ring and a numerical key. */
 :root {
   --page: #f3f6f8;
@@ -57,8 +57,6 @@
   .login-story h1 { font: 800 68px/1.04 var(--title); letter-spacing: -3px; margin: 0; }
   .setup-page .login-form-wrap h2 { font-size: 26px; }
   .login-story-body > p { font-size: 18px; line-height: 1.5; color: var(--grove); max-width: 46ch; margin-top: 20px; }
-  .freight-scene { display: block; flex: none; width: 100%; margin-top: auto; }
-  .truck-wordmark { font: 800 58px var(--title); fill: var(--teal-dark); letter-spacing: -3px; }
   .login-form-side { padding: 40px 8% 28px; }
   .login-environment, .login-copyright { font-size: 12px; color: var(--muted); letter-spacing: normal; }
   .login-form-wrap { max-width: 408px; padding: 40px 0; }
@@ -194,13 +192,11 @@
   @media (max-width: 850px) {
     .login-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
     .login-story { display: block; padding: 24px; }
-    .setup-page .freight-scene { display: none; }
     .login-story .brand { margin: 0; }
     .login-story-body { padding: 24px 0 0; margin: 0; max-width: 100%; }
     .login-story h1 { font-size: 28px; letter-spacing: -1px; }
     .login-story-body > p { font-size: 14px; }
     .login-page:not(.setup-page) .login-story-body { display: none; }
-    .freight-scene { position: absolute; width: min(48%, 240px); right: 0; bottom: -8%; mask-image: linear-gradient(to right, var(--empty), var(--night) 18%); }
     .login-form-side { padding: 24px; }
     .login-form-wrap { padding: 24px 0; }
     .login-form-wrap h2 { font-size: 26px; }
@@ -229,12 +225,11 @@
     .brand .brand-symbol { width: 36px; height: 40px; }
     .brand small { font-size: 10px; }
     .login-story .brand { font-size: 24px; }
-    .freight-scene { width: 46%; }
   }
 }
 
 @media print {
-  .shipment-ring svg, .freight-scene { display: none; }
+  .shipment-ring svg { display: none; }
 }
 
 /* Let long waybills keep their line when the document buttons need more space. */

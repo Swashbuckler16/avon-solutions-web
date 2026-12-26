@@ -771,7 +771,7 @@ export function CarrierIntegrations({
                     <input
                       value={wizard.label_settings.footer_note}
                       maxLength={160}
-                      placeholder="e.g. If undelivered, return to Avon Mumbai Central Hub"
+                      placeholder="e.g. If undelivered, return to Cloudhandz Mumbai Central Hub"
                       onChange={(e) =>
                         setWizard({
                           ...wizard,
@@ -982,7 +982,7 @@ export function CarrierIntegrations({
                   </div>
                   <ul>
                     <li>
-                      Avon encrypts secret fields in the local database. Live access is unverified.
+                      Cloudhandz encrypts secret fields in the local database. Live access is unverified.
                     </li>
                     <li>
                       Shipments remain in local simulation mode until the

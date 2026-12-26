@@ -185,7 +185,7 @@ export function TrackingWorkbench({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "avon-upload-tracking-template.csv";
+    a.download = "cloudhandz-upload-tracking-template.csv";
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -201,7 +201,7 @@ export function TrackingWorkbench({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "avon-update-tracking-template.csv";
+    a.download = "cloudhandz-update-tracking-template.csv";
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -435,7 +435,7 @@ export function TrackingWorkbench({
         <div className="drawer-section-stack">
           <p className="notice">
             <strong>Upload Tracking</strong> registers externally booked AWBs
-            for tracking visibility only. It never creates an Avon booking,
+            for tracking visibility only. It never creates a Cloudhandz booking,
             charge, receipt, simulated waybill label, or manifest entry.
           </p>
 
@@ -689,7 +689,7 @@ export function TrackingWorkbench({
                     events={s.applied_events}
                   />
                   <small className="muted">
-                    Enrolled {s.shipment_date} · No Avon booking, charge or label issued
+                    Enrolled {s.shipment_date} · No Cloudhandz booking, charge or label issued
                   </small>
                 </article>
               ))}
@@ -735,7 +735,7 @@ export function TrackingWorkbench({
                       </option>
                       {isStaff && (
                         <option value="simulator">
-                          Simulated Avon shipments ({simShipments.length})
+                          Simulated Cloudhandz shipments ({simShipments.length})
                         </option>
                       )}
                     </select>

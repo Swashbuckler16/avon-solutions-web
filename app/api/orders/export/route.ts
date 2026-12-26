@@ -93,7 +93,7 @@ export async function GET(request: Request) {
       {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": "attachment; filename=avon-orders.csv",
+          "Content-Disposition": "attachment; filename=cloudhandz-orders.csv",
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
         },

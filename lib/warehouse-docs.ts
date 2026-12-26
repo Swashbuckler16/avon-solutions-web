@@ -687,7 +687,7 @@ export function recordDocumentEvent(
     for (const s of shipments) {
       if (s.mode !== "simulator" || !s.awb) {
         throw new InputError(
-          `Shipment ${s.awb || s.reference} is not eligible for simulated Avon documents (fixtures and external tracking-only records cannot generate simulated labels).`,
+          `Shipment ${s.awb || s.reference} is not eligible for simulated Cloudhandz documents (fixtures and external tracking-only records cannot generate simulated labels).`,
           400,
         );
       }
@@ -800,7 +800,7 @@ export function createDeclaration(
   return transaction(db, () => {
     const s = getShipment(db, user, shipmentId);
     if (s.mode !== "simulator" || !s.awb) {
-      throw new InputError("Declarations require an operational Avon shipment.", 400);
+      throw new InputError("Declarations require an operational Cloudhandz shipment.", 400);
     }
     const custId = shipmentCustomerId(db, s);
     const snap = s.snapshot;

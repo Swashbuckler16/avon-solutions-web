@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import "./avon.css";
+import "./workspace.css";
 import "./dark-workspace.css";
+import "./cloudhandz.css";
 
 export const metadata: Metadata = {
-  title: "Avon | Operations workspace",
+  title: "Cloudhandz | Operations workspace",
   description:
     "A clearer way to manage your shipping operations. Local development workspace.",
 };

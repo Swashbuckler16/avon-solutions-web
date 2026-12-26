@@ -307,7 +307,7 @@ export function DirectoryEditor({
         <h2>{kind === "customer" ? "Customers" : "Pickup locations"}</h2>
         <p className="muted">
           {kind === "customer"
-            ? "Businesses sending with Avon."
+            ? "Businesses sending with Cloudhandz."
             : "Complete pickup addresses, grouped by customer."}
         </p>
         <div className="directory-list">

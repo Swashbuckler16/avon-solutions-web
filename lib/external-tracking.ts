@@ -367,7 +367,7 @@ export function enrollExternalTracking(
       };
     }
 
-    // Also guard against colliding with an existing Avon simulator AWB on the exact same carrier + customer!
+    // Also guard against colliding with an existing Cloudhandz simulator AWB on the exact same carrier + customer!
     const simCollision = db
       .prepare(
         `SELECT s.id, s.awb FROM shipments s JOIN orders o ON o.id=s.order_id
@@ -376,7 +376,7 @@ export function enrollExternalTracking(
       .get(awb, carrier, customer.id);
     if (simCollision) {
       throw new InputError(
-        `AWB ${awb} already exists as a booked Avon shipment under ${carrier}. Use Update Tracking instead.`,
+        `AWB ${awb} already exists as a booked Cloudhandz shipment under ${carrier}. Use Update Tracking instead.`,
         409,
       );
     }
@@ -415,7 +415,7 @@ export function enrollExternalTracking(
       id,
       status: "enrolled" as const,
       shipment: getExternalShipment(db, user, id),
-      message: `Enrolled external tracking-only AWB ${awb} (${carrier}). No Avon booking, charge, or label created.`,
+      message: `Enrolled external tracking-only AWB ${awb} (${carrier}). No Cloudhandz booking, charge, or label created.`,
     };
   });
 }

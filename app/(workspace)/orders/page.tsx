@@ -208,7 +208,7 @@ export default async function Orders({
       >
         <ExportAction
           url={"/api/orders/export?" + params.toString()}
-          filename="avon-orders.csv"
+          filename="cloudhandz-orders.csv"
           label={`Export CSV (${data.total} matching)`}
           scopeCustomer={scopeCustomer}
           variant="secondary"

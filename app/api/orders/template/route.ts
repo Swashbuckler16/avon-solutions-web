@@ -27,7 +27,7 @@ export async function GET() {
       "Content-Type":
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "Content-Disposition":
-        'attachment; filename="avon-bulk-order-template.xlsx"',
+        'attachment; filename="cloudhandz-bulk-order-template.xlsx"',
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
     },
