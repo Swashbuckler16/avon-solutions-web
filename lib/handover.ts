@@ -1,3 +1,4 @@
+import { storedPhone } from "./locations.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { User } from "./auth-core.ts";
@@ -1054,13 +1055,12 @@ export function createPickupRequest(
       80,
     );
     const contactPhone = text(
-      v.contact_phone ?? whDetails.phone ?? "",
+      v.contact_phone ?? storedPhone(whDetails.phone ?? ""),
       "Pickup contact phone",
       16,
     );
-    if (!/^\+?[0-9]{10,15}$/.test(contactPhone)) {
-      throw new InputError("Pickup contact phone must contain 10–15 digits.");
-    }
+    if (!/^[0-9]{10}$/.test(contactPhone))
+      throw new InputError("Pickup contact phone must contain exactly 10 digits.");
 
     const id = randomUUID();
     const pickupRef = genCode("PKU");

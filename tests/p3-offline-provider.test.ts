@@ -312,16 +312,15 @@ test("P3 offline fake: rejected PIN, quote boundary expiry, lost response, delay
         (err: unknown) => (err as { status?: number }).status === 503,
       );
 
-      // 2. Rejected PIN 999999 (both app quote and independent fake serviceability/rates)
-      const badPinOrder = saveOrder(fx.db, fx.user, fx.makeOrder("P3-BAD-PIN", "999999"));
-      const badQuote = quoteShipment(fx.db, fx.user, { order_id: badPinOrder }, now);
-      assert.ok(badQuote.quotes.every((q) => !q.available && q.id === null));
-      assert.equal(fake.serviceability(badQuote.snapshot).available, false);
-      assert.equal(fake.rates(badQuote.snapshot)[0].available, false);
+      // Invalid PINs are rejected before a carrier request can be made.
+      assert.throws(() => saveOrder(fx.db, fx.user, fx.makeOrder("P3-BAD-PIN", "999999")), /PIN code/);
 
       // 3. Exact quote expiry boundary (15 min = 900,000 ms)
       const expOrder = saveOrder(fx.db, fx.user, fx.makeOrder("P3-EXPIRY"));
       const expQ = quoteShipment(fx.db, fx.user, { order_id: expOrder }, now);
+      const badSnapshot = { ...expQ.snapshot, recipient: { ...expQ.snapshot.recipient, pincode: "999999" } };
+      assert.equal(fake.serviceability(badSnapshot).available, false);
+      assert.equal(fake.rates(badSnapshot)[0].available, false);
       const quoteId = expQ.quotes[0].id!;
       assert.equal(expQ.quotes[0].expires_at, now + 900_000);
       assert.throws(

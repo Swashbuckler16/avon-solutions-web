@@ -359,7 +359,7 @@ function parseMappedRow(
     warehouse_id: warehouseId,
     recipient: {
       name: recipientName,
-      phone: normalizePhone(get("phone")),
+      phone: country === "IN" ? get("phone") : normalizePhone(get("phone")),
       address: recipientAddress,
       city: get("city"),
       state: get("state"),

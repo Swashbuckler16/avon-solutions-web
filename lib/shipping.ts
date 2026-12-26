@@ -13,6 +13,8 @@ import {
   getOrder,
   requireNoPendingBooking,
   validateOrder,
+  warehouseAddress,
+  storedOrder,
   address,
   date,
   moneyTotal,
@@ -190,7 +192,7 @@ export function quoteShipment(
       user,
       original
         ? {
-            ...original.order,
+            ...storedOrder(original.order),
             payment_mode: "prepaid",
             cod_amount: undefined,
             warehouse_id: v.return_warehouse_id || original.order.warehouse_id,
@@ -206,7 +208,7 @@ export function quoteShipment(
     const warehouse = db
       .prepare("SELECT details,revision FROM warehouses WHERE id=?")
       .get(data.warehouse_id)!;
-    let pickup = address(JSON.parse(String(warehouse.details))),
+    let pickup = address(warehouseAddress(String(warehouse.details))),
       recipient = data.recipient;
     const rto = data.rto_address || pickup;
     if (parentId) {

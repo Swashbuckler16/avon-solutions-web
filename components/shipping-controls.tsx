@@ -1,4 +1,5 @@
 "use client";
+import { storedPhone } from "@/lib/locations";
 import { OperationNotice } from "./operation-notice";
 import { useRef, useState } from "react";
 import Link from "next/link";
@@ -154,7 +155,9 @@ export function BookingPanel({
       scenario: string;
     } | null>(null),
     [booking, setBooking] = useState<BookingResult | null>(null);
-  const [draftPickup,setDraftPickup]=useState(returnPickup);
+  const [draftPickup, setDraftPickup] = useState(() => returnPickup && ({
+    ...returnPickup, phone: storedPhone(returnPickup.phone, returnCountry),
+  }));
   const [returnWarehouse, setReturnWarehouse] = useState(
     returnWarehouses.some((w) => w.id === originalWarehouseId)
       ? originalWarehouseId
@@ -362,7 +365,7 @@ export function BookingPanel({
       )}
 
       {parentId && draftPickup && (
-        <fieldset
+        <fieldset data-entry
           className="op-panel"
           disabled={busy || !!attempt || isUnknownLocked || isBooked}
         >

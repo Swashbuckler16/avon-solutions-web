@@ -1,4 +1,6 @@
 "use client";
+import { CountryField, LocationFields, PhoneInput } from "./contact-fields";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { SavedAddress } from "@/lib/catalogs";
@@ -268,7 +270,7 @@ export function AddressBookManager({
         </div>
 
         {editable && (
-          <form className="card op-panel" onSubmit={handleSubmit}>
+          <form data-entry className="card op-panel" onSubmit={handleSubmit}>
             <h3>{form.id ? `Edit "${form.label}"` : "Add saved address"}</h3>
             <div className="op-grid">
               <label className="op-field">
@@ -375,54 +377,13 @@ export function AddressBookManager({
                   onChange={(e) => setForm({ ...form, line3: e.target.value })}
                 />
               </label>
-              <label className="op-field">
-                Country (ISO-2) *
-                <input
-                  required
-                  maxLength={2}
-                  value={form.country}
-                  onChange={(e) =>
-                    setForm({ ...form, country: e.target.value.toUpperCase() })
-                  }
-                />
-              </label>
-              <label className="op-field">
-                City *
-                <input
-                  required
-                  maxLength={80}
-                  value={form.city}
-                  onChange={(e) => setForm({ ...form, city: e.target.value })}
-                />
-              </label>
-              <label className="op-field">
-                State *
-                <input
-                  required
-                  maxLength={80}
-                  value={form.state}
-                  onChange={(e) => setForm({ ...form, state: e.target.value })}
-                />
-              </label>
-              <label className="op-field">
-                {form.country === "IN" ? "PIN code *" : "Postal code *"}
-                <input
-                  required
-                  maxLength={form.country === "IN" ? 6 : 16}
-                  value={form.pincode}
-                  onChange={(e) =>
-                    setForm({ ...form, pincode: e.target.value })
-                  }
-                />
-              </label>
-              <label className="op-field">
-                Phone *
-                <input
-                  required
-                  maxLength={16}
-                  value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                />
+              <CountryField value={form.country} onChange={country =>
+                setForm({...form,country,state:"",city:"",pincode:"",phone:""})} />
+              <LocationFields international={form.country !== "IN"} value={form}
+                onChange={location => setForm({...form,...location})} />
+              <label className="op-field">Phone *
+                <PhoneInput international={form.country !== "IN"} value={form.phone}
+                  onChange={phone => setForm({...form,phone})} />
               </label>
               <label className="op-field">
                 Email

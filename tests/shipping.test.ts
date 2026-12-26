@@ -124,6 +124,7 @@ function setup() {
       ...pickup,
       name: "Test Recipient",
       city: "Bengaluru",
+      state: "Karnataka",
       pincode: "560001",
     },
     items: [
@@ -250,21 +251,11 @@ test("quote expiration, stale order/pickup revisions and unserviceable test PIN"
         ),
       /changed/,
     );
-    saveOrder(
-      x.db,
-      x.user,
-      {
-        ...x.data,
-        recipient: { ...x.data.recipient, pincode: "999999" },
-        revision: 2,
-      },
-      x.order,
-    );
-    assert.ok(
-      quoteShipment(x.db, x.user, { order_id: x.order }, x.now).quotes.every(
-        (q) => !q.available,
-      ),
-    );
+    const invalid = { ...x.data.recipient, pincode: "999999" };
+    assert.throws(() => saveOrder(x.db, x.user, {
+      ...x.data, recipient: invalid, revision: 2,
+    }, x.order), /PIN code/);
+    assert.ok(simulatedServices(x.data.recipient, invalid, x.data.packages).every(q => !q.available));
   } finally {
     x.db.close();
   }

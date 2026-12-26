@@ -1,3 +1,4 @@
+import { contactError, countries, storedPhone } from "./locations.ts";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { User } from "./auth-core.ts";
@@ -96,12 +97,7 @@ function requireActiveCustomer(db: DatabaseSync, user: User, customerId: string)
 
 function validateCountryCode(raw: unknown): string {
   const country = text(raw ?? "IN", "Country", 2).toUpperCase();
-  if (
-    !/^[A-Z]{2}$/.test(country) ||
-    !new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }).of(
-      country,
-    )
-  )
+  if (!countries.includes(country))
     throw new InputError("Use a recognized two-letter ISO country code.");
   return country;
 }
@@ -206,7 +202,7 @@ export function listAddresses(
        LIMIT 300`,
     )
     .all(...values)
-    .map((r) => ({ ...r })) as unknown as SavedAddress[];
+    .map((r) => ({ ...r, phone: storedPhone(String(r.phone), String(r.country)) })) as unknown as SavedAddress[];
 }
 
 export function getAddress(
@@ -222,7 +218,7 @@ export function getAddress(
     )
     .get(id, ...(user.customer_id ? [user.customer_id] : []));
   if (!row) throw new InputError("Saved address not found.", 404);
-  return { ...row } as unknown as SavedAddress;
+  return { ...row, phone: storedPhone(String(row.phone), String(row.country)) } as unknown as SavedAddress;
 }
 
 export function saveAddress(db: DatabaseSync, user: User, input: unknown) {
@@ -249,17 +245,9 @@ export function saveAddress(db: DatabaseSync, user: User, input: unknown) {
   const state = text(v.state, "State", 80);
   const city = text(v.city, "City", 80);
   const pincode = text(v.pincode, "Postal code", country === "IN" ? 6 : 16);
-  if (country === "IN" && !/^[1-9][0-9]{5}$/.test(pincode))
-    throw new InputError("Enter a six-digit Indian PIN code.");
-  if (country !== "IN" && !/^[\w -]{1,16}$/.test(pincode))
-    throw new InputError("Enter a valid international postal code.");
   const phone = text(v.phone, "Phone", 16);
-  if (
-    !(country === "IN" ? /^\+?[0-9]{10,15}$/ : /^\+?[0-9]{7,15}$/).test(phone)
-  )
-    throw new InputError(
-      `Phone must contain ${country === "IN" ? "10" : "7"}–15 digits, optionally starting with +.`,
-    );
+  const error = contactError(country, phone, state, city, pincode);
+  if (error) throw new InputError(error);
   const email = text(v.email ?? "", "Email", 160, false).toLowerCase();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     throw new InputError("Enter a valid email address.");

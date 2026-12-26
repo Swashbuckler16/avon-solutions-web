@@ -85,7 +85,7 @@ function baseOrder(
     payment_mode: "prepaid",
     recipient: {
       name: "Meera Nair",
-      phone: "+919876543210",
+      phone: "9876543210",
       address: "18 Linking Road",
       city: "Mumbai",
       state: "Maharashtra",
@@ -134,7 +134,7 @@ async function setupShops() {
   const shopA = saveCustomer(db, admin, {
     name: "Alpha Apparel",
     email: "ops@alpha.test",
-    phone: "+919810000001",
+    phone: "9810000001",
     address: "11 Textile Park",
     city: "Bengaluru",
     state: "Karnataka",
@@ -144,7 +144,7 @@ async function setupShops() {
     customer_id: shopA,
     name: "Alpha BLR Primary",
     code: "ALPHA-BLR",
-    phone: "+919810000001",
+    phone: "9810000001",
     address: "11 Textile Park",
     city: "Bengaluru",
     state: "Karnataka",
@@ -154,7 +154,7 @@ async function setupShops() {
     customer_id: shopA,
     name: "Alpha MUM West",
     code: "ALPHA-MUM",
-    phone: "+919810000002",
+    phone: "9810000002",
     address: "22 MIDC",
     city: "Mumbai",
     state: "Maharashtra",
@@ -164,7 +164,7 @@ async function setupShops() {
   const shopB = saveCustomer(db, admin, {
     name: "Beta Home",
     email: "ops@beta.test",
-    phone: "+919820000001",
+    phone: "9820000001",
     address: "55 Industrial Area",
     city: "Delhi",
     state: "Delhi",
@@ -174,7 +174,7 @@ async function setupShops() {
     customer_id: shopB,
     name: "Beta DEL Hub",
     code: "BETA-DEL",
-    phone: "+919820000001",
+    phone: "9820000001",
     address: "55 Industrial Area",
     city: "Delhi",
     state: "Delhi",
@@ -267,7 +267,7 @@ test("Tests 1–6: domestic prepaid, COD, multiple invoices, package catalog sna
       city: "Bengaluru",
       state: "Karnataka",
       pincode: "560048",
-      phone: "+919810000099",
+      phone: "9810000099",
       tax_id: "29ABCDE1234F1Z5",
     });
     const delSaved = saveAddress(db, opA, {
@@ -280,7 +280,7 @@ test("Tests 1–6: domestic prepaid, COD, multiple invoices, package catalog sna
       city: "Mumbai",
       state: "Maharashtra",
       pincode: "400050",
-      phone: "+919820000050",
+      phone: "9820000050",
     });
     assert.equal(listAddresses(db, opB).length, 0); // Customer B cannot see A's addresses
 
@@ -417,7 +417,7 @@ test("Tests 1–6: domestic prepaid, COD, multiple invoices, package catalog sna
       city: "Pune",
       state: "Maharashtra",
       pincode: "411001",
-      phone: "+919810000099",
+      phone: "9810000099",
       active: 0,
     });
 
@@ -632,7 +632,7 @@ test("Tests 9 & 20: bulk multi-invoice import with SKU conflict warning & manual
       city: "Bengaluru",
       state: "Karnataka",
       pincode: "560001",
-      phone: "+919810000011",
+      phone: "9810000011",
     });
 
     const today = businessDate();
@@ -663,7 +663,7 @@ test("Tests 9 & 20: bulk multi-invoice import with SKU conflict warning & manual
       {
         "Order ID": "IMP-PARITY-1",
         Receiver: "Kiran Rao",
-        Phone: "+919876543210",
+        Phone: "9876543210",
         Address: "10 Main Rd",
         City: "Mumbai",
         State: "Maharashtra",
@@ -685,7 +685,7 @@ test("Tests 9 & 20: bulk multi-invoice import with SKU conflict warning & manual
       {
         "Order ID": "IMP-PARITY-1",
         Receiver: "Kiran Rao",
-        Phone: "+919876543210",
+        Phone: "9876543210",
         Address: "10 Main Rd",
         City: "Mumbai",
         State: "Maharashtra",
@@ -760,7 +760,7 @@ test("Tests 9 & 20: bulk multi-invoice import with SKU conflict warning & manual
       payment_mode: "prepaid",
       recipient: {
         name: "Kiran Rao",
-        phone: "+919876543210",
+        phone: "9876543210",
         address: "10 Main Rd",
         city: "Mumbai",
         state: "Maharashtra",
@@ -1083,7 +1083,7 @@ test("Test 16: upgrade disposable Phase 1 (v15) DB to Phase 2 (v16), backfill in
       const shop = saveCustomer(pre, admin, {
         name: "PreMig Shop",
         email: "pre@mig.test",
-        phone: "+919844444444",
+        phone: "9844444444",
         address: "1 Old Rd",
         city: "Jaipur",
         state: "Rajasthan",
@@ -1093,7 +1093,7 @@ test("Test 16: upgrade disposable Phase 1 (v15) DB to Phase 2 (v16), backfill in
         customer_id: shop,
         name: "Jaipur Hub",
         code: "JAI-1",
-        phone: "+919844444444",
+        phone: "9844444444",
         address: "1 Old Rd",
         city: "Jaipur",
         state: "Rajasthan",
@@ -1170,7 +1170,7 @@ test("CodeRabbit Phase 2 regressions: inactive ref bypass, partial dims, tag syn
       city: "Bengaluru",
       state: "Karnataka",
       pincode: "560001",
-      phone: "+919800001111",
+      phone: "9800001111",
     });
     saveAddress(db, opA, {
       id: rto.id,
@@ -1183,7 +1183,7 @@ test("CodeRabbit Phase 2 regressions: inactive ref bypass, partial dims, tag syn
       city: "Bengaluru",
       state: "Karnataka",
       pincode: "560001",
-      phone: "+919800001111",
+      phone: "9800001111",
       active: 0,
     });
     assert.throws(
@@ -1225,7 +1225,7 @@ test("CodeRabbit Phase 2 regressions: inactive ref bypass, partial dims, tag syn
         {
           reference: "IMP-PARTIAL-DIM",
           recipient_name: "A",
-          phone: "+919800001111",
+          phone: "9800001111",
           address: "1 Rd",
           city: "Mumbai",
           state: "Maharashtra",
@@ -1436,7 +1436,7 @@ test("CodeRabbit Phase 2 regressions: inactive ref bypass, partial dims, tag syn
       city: "Mumbai",
       state: "Maharashtra",
       pincode: "400001",
-      phone: "+919800002222",
+      phone: "9800002222",
     });
     const rtoOrd = saveOrder(db, opA, baseOrder(shopA, whA1, { reference: "RTO-DEACT-1" }));
     const rtoQuote = quoteShipment(db, opA, {
@@ -1455,7 +1455,7 @@ test("CodeRabbit Phase 2 regressions: inactive ref bypass, partial dims, tag syn
       city: "Mumbai",
       state: "Maharashtra",
       pincode: "400001",
-      phone: "+919800002222",
+      phone: "9800002222",
       active: 0,
     });
     const rtoBookRes = composerBookBatch(db, opA, {

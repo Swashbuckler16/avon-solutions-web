@@ -1,4 +1,6 @@
 "use client";
+import { CountryField, LocationFields, PhoneInput } from "./contact-fields";
+
 import { OperationNotice } from "./operation-notice";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -105,34 +107,12 @@ export function AddressFields({
 }) {
   return (
     <div className="op-grid">
-      {(
-        [
-          ["name", "Contact name"],
-          ["phone", "Phone"],
-          ["address", "Street address"],
-          ["city", "City"],
-          ["state", "State"],
-          ["pincode", "PIN code"],
-        ] as const
-      ).map(([key, label]) => (
-        <Field
-          key={key}
-          label={key === "pincode" && international ? "Postal code" : label}
-          value={value[key]}
-          onChange={(s) => onChange({ ...value, [key]: s })}
-          maxLength={
-            key === "address"
-              ? 250
-              : key === "phone"
-                ? 16
-                : key === "pincode"
-                  ? international
-                    ? 16
-                    : 6
-                  : 80
-          }
-        />
-      ))}
+      <Field label="Contact name" value={value.name} onChange={name => onChange({...value,name})} maxLength={80} />
+      <label className="op-field">Phone *
+        <PhoneInput international={international} value={value.phone} onChange={phone => onChange({...value,phone})} />
+      </label>
+      <Field label="Street address" value={value.address} onChange={address => onChange({...value,address})} maxLength={250} />
+      <LocationFields international={international} value={value} onChange={location => onChange({...value,...location})} />
     </div>
   );
 }
@@ -158,17 +138,7 @@ function ShippingFields({
     onChange({ ...d, [key]: v });
   return (
     <>
-      <Field
-        label="Destination country (two-letter code)"
-        value={d.country}
-        maxLength={2}
-        onChange={(v) => set("country", v.toUpperCase())}
-      />
-      <p className="field-help">
-        IN = India, US = United States, GB = United Kingdom. International
-        entries are preparation records, not customs filings. Order accounting
-        remains INR.
-      </p>
+      <CountryField value={d.country} onChange={v => set("country",v)} />
       {d.country !== "IN" && (
         <div className="op-grid">
           <label className="op-field">
@@ -380,7 +350,7 @@ export function DirectoryEditor({
           {kind === "customer" ? "customer" : "pickup location"}
         </h2>
         <p className="muted">Required fields are marked *. Country: India.</p>
-        <form
+        <form data-entry
           onSubmit={async (e) => {
             e.preventDefault();
             setBusy(true);
@@ -807,7 +777,7 @@ export function OrderEditor({
 
   return (
     <form
-      className="order-editor"
+      className="order-editor" data-entry
       onSubmit={async (e) => {
         e.preventDefault();
         if (generating) return;
@@ -864,8 +834,7 @@ export function OrderEditor({
         <section className="card op-panel">
           <h2>1. Customer & pickup</h2>
           <p className="muted">
-            Avon coordinates the shipment. Your selected carrier will handle
-            delivery.
+            Press Enter to move to the next field. Use Tab to leave a multi-line field.
           </p>
           <div className="op-grid">
             <label className="op-field">
@@ -1159,7 +1128,11 @@ export function OrderEditor({
           )}
           <ShippingFields
             value={value.shipping}
-            onChange={(v) => set("shipping", v)}
+            onChange={shipping => updateValue(old => ({
+              ...old, shipping,
+              recipient: (old.shipping?.country ?? "IN") === shipping.country ? old.recipient :
+                {...old.recipient, state: "", city: "", pincode: "", phone: ""},
+            }))}
           />
           <AddressFields
             international={Boolean(

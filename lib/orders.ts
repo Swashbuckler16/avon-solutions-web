@@ -1,3 +1,4 @@
+import { contactError, countries, storedPhone } from "./locations.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { can, type User } from "./auth-core.ts";
@@ -121,12 +122,7 @@ export function shippingDetails(input: unknown): ShippingDetails {
     "Destination country",
     2,
   ).toUpperCase();
-  if (
-    !/^[A-Z]{2}$/.test(country) ||
-    !new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }).of(
-      country,
-    )
-  )
+  if (!countries.includes(country))
     throw new InputError(
       "Use a recognized two-letter destination country code.",
     );
@@ -256,18 +252,8 @@ export function address(value: unknown, country = "IN"): Address {
     ...(email ? { email } : {}),
     ...(tax_id ? { tax_id } : {}),
   };
-  if (
-    !(country === "IN" ? /^\+?[0-9]{10,15}$/ : /^\+?[0-9]{7,15}$/).test(
-      result.phone,
-    )
-  )
-    throw new InputError(
-      `Phone must contain ${country === "IN" ? "10" : "7"}–15 digits, optionally starting with +.`,
-    );
-  if (country === "IN" && !/^[1-9][0-9]{5}$/.test(result.pincode))
-    throw new InputError("Enter a six-digit Indian PIN code.");
-  if (country !== "IN" && !/^[\w -]{1,16}$/.test(result.pincode))
-    throw new InputError("Enter a valid international postal code.");
+  const error = contactError(country, result.phone, result.state, result.city, result.pincode);
+  if (error) throw new InputError(error);
   return result;
 }
 export function itemQuantity(value: unknown) {
@@ -336,8 +322,13 @@ export function customers(db: DatabaseSync, user: User) {
       `SELECT * FROM customers ${user.customer_id ? "WHERE id=?" : ""} ORDER BY name`,
     )
     .all(...(user.customer_id ? [user.customer_id] : []))
-    .map((r) => ({ ...r })) as Customer[];
+    .map((r) => ({ ...r, phone: storedPhone(String(r.phone)) })) as Customer[];
 }
+export function warehouseAddress(raw: string): Address {
+  const data = JSON.parse(raw);
+  return { ...data, phone: storedPhone(data.phone) };
+}
+
 export function warehouses(db: DatabaseSync, user: User) {
   return db
     .prepare(
@@ -346,7 +337,7 @@ export function warehouses(db: DatabaseSync, user: User) {
     .all(...(user.customer_id ? [user.customer_id] : []))
     .map((r) => ({
       ...r,
-      details: JSON.parse(String(r.details)),
+      details: warehouseAddress(String(r.details)),
     })) as Warehouse[];
 }
 function customerAccess(db: DatabaseSync, user: User, id: string) {
@@ -503,7 +494,7 @@ export function validateOrder(
     throw new InputError(
       "Choose an active pickup warehouse belonging to this customer.",
     );
-  address(JSON.parse(String(warehouse.details)));
+  address(warehouseAddress(String(warehouse.details)));
   const reference = text(v.reference, "Order reference", 60);
   if (!/^[\w.-]+$/.test(reference))
     throw new InputError("Reference accepts letters, digits, _, . and -.");
@@ -713,9 +704,9 @@ export function validateOrder(
       const street = [savedRto.line1, savedRto.line2, savedRto.line3]
         .filter(Boolean)
         .join(", ");
-      rto_address = {
+      rto_address = address({
         name: savedRto.contact_name,
-        phone: savedRto.phone,
+        phone: storedPhone(savedRto.phone),
         address: street,
         city: savedRto.city,
         state: savedRto.state,
@@ -723,7 +714,7 @@ export function validateOrder(
         ...(savedRto.company_name ? { company: savedRto.company_name } : {}),
         ...(savedRto.email ? { email: savedRto.email } : {}),
         ...(savedRto.tax_id ? { tax_id: savedRto.tax_id } : {}),
-      };
+      });
     }
   }
 
@@ -871,6 +862,13 @@ export function validateOrder(
   };
   return { data, total };
 }
+export function storedOrder(data: OrderData) {
+  if (data.recipient) data.recipient.phone = storedPhone(data.recipient.phone, data.shipping?.country);
+  if (data.seller_override) data.seller_override.phone = storedPhone(data.seller_override.phone);
+  if (data.rto_address) data.rto_address.phone = storedPhone(data.rto_address.phone);
+  return data;
+}
+
 export function getOrder(db: DatabaseSync, user: User, id: string): Order {
   const row = db
     .prepare(
@@ -878,7 +876,7 @@ export function getOrder(db: DatabaseSync, user: User, id: string): Order {
     )
     .get(id, ...(user.customer_id ? [user.customer_id] : []));
   if (!row) throw new InputError("Order not found.", 404);
-  const parsed = JSON.parse(String(row.details)) as OrderData;
+  const parsed = storedOrder(JSON.parse(String(row.details)));
   // Keep details.tags synchronized with the authoritative order_tags table.
   const liveTags = db
     .prepare("SELECT tag FROM order_tags WHERE order_id=? ORDER BY created_at ASC, tag ASC")
@@ -1624,7 +1622,7 @@ export function listOrders(
       }));
       return {
         ...r,
-        details: JSON.parse(String(r.details)),
+        details: storedOrder(JSON.parse(String(r.details))),
         tags,
         trips,
       };

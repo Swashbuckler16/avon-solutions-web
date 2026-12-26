@@ -1,4 +1,5 @@
 "use client";
+import { PhoneInput } from "./contact-fields";
 import { OperationNotice } from "./operation-notice";
 import { useState } from "react";
 import Link from "next/link";
@@ -850,7 +851,7 @@ export function WarehouseWorkbench({
                 warehouse (distinct from recipient appointment delivery).
                 Submitting a request never marks parcels collected automatically.
               </p>
-              <form onSubmit={runCreatePickup} className="drawer-section-stack">
+              <form data-entry onSubmit={runCreatePickup} className="drawer-section-stack">
                 <div className="op-grid three">
                   <label className="op-field">
                     Finalized manifest *
@@ -904,11 +905,7 @@ export function WarehouseWorkbench({
                   </label>
                   <label className="op-field">
                     Warehouse contact phone (optional)
-                    <input
-                      maxLength={16}
-                      value={pkuContactPhone}
-                      onChange={(e) => setPkuContactPhone(e.target.value)}
-                    />
+                    <PhoneInput optional value={pkuContactPhone} onChange={setPkuContactPhone} />
                   </label>
                 </div>
                 <label className="op-field">

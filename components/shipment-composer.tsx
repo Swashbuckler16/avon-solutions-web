@@ -1,4 +1,5 @@
 "use client";
+import { LocationFields, PhoneInput } from "./contact-fields";
 import { batchContractStorageKey, forgetBookedOrders } from "@/lib/order-selection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -940,7 +941,7 @@ export function ShipmentComposer({
         </div>
 
         {addNewOpen && (
-          <form className="card op-panel" onSubmit={handleAddAnotherShipment}>
+          <form data-entry className="card op-panel" onSubmit={handleAddAnotherShipment}>
             <h3>Create new draft order & add shipment card</h3>
             <div className="op-grid three">
               <label className="op-field">
@@ -1031,13 +1032,8 @@ export function ShipmentComposer({
               </label>
               <label className="op-field">
                 Recipient phone *
-                <input
-                  required
-                  value={newForm.recipient_phone}
-                  onChange={(e) =>
-                    setNewForm({ ...newForm, recipient_phone: e.target.value })
-                  }
-                />
+                <PhoneInput value={newForm.recipient_phone}
+                  onChange={recipient_phone => setNewForm({ ...newForm, recipient_phone })} />
               </label>
               <label className="op-field">
                 Street address *
@@ -1052,40 +1048,11 @@ export function ShipmentComposer({
                   }
                 />
               </label>
-              <label className="op-field">
-                City *
-                <input
-                  required
-                  value={newForm.recipient_city}
-                  onChange={(e) =>
-                    setNewForm({ ...newForm, recipient_city: e.target.value })
-                  }
-                />
-              </label>
-              <label className="op-field">
-                State *
-                <input
-                  required
-                  value={newForm.recipient_state}
-                  onChange={(e) =>
-                    setNewForm({ ...newForm, recipient_state: e.target.value })
-                  }
-                />
-              </label>
-              <label className="op-field">
-                PIN code *
-                <input
-                  required
-                  maxLength={6}
-                  value={newForm.recipient_pincode}
-                  onChange={(e) =>
-                    setNewForm({
-                      ...newForm,
-                      recipient_pincode: e.target.value,
-                    })
-                  }
-                />
-              </label>
+              <LocationFields
+                value={{state: newForm.recipient_state, city: newForm.recipient_city, pincode: newForm.recipient_pincode}}
+                onChange={({state, city, pincode}) => setNewForm({...newForm,
+                  recipient_state: state, recipient_city: city, recipient_pincode: pincode,
+                })} />
               <label className="op-field">
                 Product name *
                 <input
@@ -1679,7 +1646,7 @@ export function ShipmentComposer({
                   )}
 
                   {isEditing && (
-                    <div className="composer-edit-box">
+                    <div className="composer-edit-box" data-entry>
                       <div className="op-grid three">
                         <label className="op-field">
                           Pickup warehouse
@@ -1763,28 +1730,14 @@ export function ShipmentComposer({
                         </label>
                         <label className="op-field">
                           Recipient phone
-                          <input
-                            value={editDraft.recipient_phone}
-                            onChange={(e) =>
-                              setEditDraft({
-                                ...editDraft,
-                                recipient_phone: e.target.value,
-                              })
-                            }
-                          />
+                          <PhoneInput international={(card.details?.shipping?.country ?? "IN") !== "IN"} value={editDraft.recipient_phone}
+                            onChange={recipient_phone => setEditDraft({ ...editDraft, recipient_phone })} />
                         </label>
-                        <label className="op-field">
-                          Recipient PIN
-                          <input
-                            value={editDraft.recipient_pincode}
-                            onChange={(e) =>
-                              setEditDraft({
-                                ...editDraft,
-                                recipient_pincode: e.target.value,
-                              })
-                            }
-                          />
-                        </label>
+                        <LocationFields international={(card.details?.shipping?.country ?? "IN") !== "IN"}
+                          value={{state: editDraft.recipient_state, city: editDraft.recipient_city, pincode: editDraft.recipient_pincode}}
+                          onChange={({state, city, pincode}) => setEditDraft({...editDraft,
+                            recipient_state: state, recipient_city: city, recipient_pincode: pincode,
+                          })} />
                         <label className="op-field">
                           Weight (kg)
                           <input

@@ -1,4 +1,5 @@
 "use client";
+import { advanceField } from "./advance-field";
 import Link from "next/link";
 import { detailNavigation } from "@/lib/detail-navigation";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -505,6 +506,7 @@ export function Shell({
   return (
     <div
       data-theme={theme}
+      onKeyDown={advanceField}
       data-dark={isDark || undefined}
       data-density={settings.preferences.density}
       data-accent={settings.brand.accent}
