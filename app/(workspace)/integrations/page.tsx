@@ -62,10 +62,8 @@ export default async function Integrations() {
         </Link>
       </PageHeading>
       <p className="notice">
-        Carrier credentials saved here are encrypted locally (AES-256-GCM) and
-        kept out of source control. Live external courier calls remain paused
-        until the official carrier API adapter (starting with Blue Dart) is
-        connected and authorized.
+        {staff && "Open a new order to check Blue Dart shipping details before booking. "}
+        Carrier connections are disabled. Saved secrets are encrypted.
       </p>
 
       <CarrierIntegrations

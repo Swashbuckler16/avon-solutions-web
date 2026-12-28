@@ -43,6 +43,7 @@ type ReadinessResult = {
   carrier: string;
   environment: string;
   ready_for_adapter: boolean;
+  apigee_configured?: boolean;
   scope: string;
   enabled: boolean;
   key_mismatch?: boolean;
@@ -1125,7 +1126,7 @@ export function CarrierIntegrations({
           <div className="readiness-header">
             <div>
               <h3>
-                {readiness.ready_for_adapter
+                {(readiness.apigee_configured ?? readiness.ready_for_adapter)
                   ? "Profile complete · disconnected"
                   : readiness.key_mismatch
                     ? "Encryption key required"

@@ -1,3 +1,6 @@
+import { blueDartPreview } from "../lib/bluedart-preview.ts";
+import { prepareBlueDart } from "../lib/bluedart.ts";
+import { bookingDecision, waybillResult } from "../lib/bluedart-response.ts";
 import type { OfflineProvider } from "../lib/carrier-provider.ts";
 import test from "node:test";
 import { performance } from "../lib/performance.ts";
@@ -963,4 +966,44 @@ test("M06 expired unused quote diagnostic and dry-run/bounded maintenance preser
   } finally {
     x.db.close();
   }
+});
+
+test("Blue Dart admin order check is read-only, tenant safe and never returns payloads",()=>{
+  const {db,order,staff,user,other}=setup();
+  try {
+    const params={order_id:order, product:"Apex",day:"2099-03-10",time:"15:10"};
+    for(const denied of [user,other,{...staff,role:"operator" as const},{...staff,customer_id:user.customer_id}])
+      assert.throws(()=>blueDartPreview(db,denied,params),/administrator/);
+    const count=()=>db.prepare("SELECT total_changes() AS n").get()?.n;
+    const before=count();
+    const result=blueDartPreview(db,staff,params);
+    assert.deepEqual(result,{product:"A",payment:"P",pieces:1,kg:0.5,cod:0,estimates:[]});
+    assert.equal(count(),before);
+    assert.throws(()=>blueDartPreview(db,staff,{...params,product:"invalid"}),/product/);
+  } finally {db.close();}
+});
+test("Blue Dart draft uses the committed intent and recovers a lost response without rebooking",()=>{
+  const {db,user,quote,now}=setup();
+  try {
+    const q=quote();
+    let submissions=0;
+    const receipts=new Map<string,ReturnType<typeof bookingDecision>>();
+    const provider:OfflineProvider={
+      id:"bluedart-fixture",mode:"simulator",capabilities:["book","lookup"],
+      book(input) {
+        submissions++;
+        const draft=prepareBlueDart(input,{product:"Ground",customerCode:"000000",originArea:"TST",
+          registerPickup:true,day:"2099-01-02",time:"10:00"});
+        if(db.isTransaction || !draft.waybill.Services.CreditReferenceNo) throw Error("Invalid booking boundary");
+        const receipt=waybillResult(200,{IsError:false,AWBNo:"000000000001",IsErrorInPU:true},true);
+        receipts.set(input.booking_ref,bookingDecision(receipt,input.price_paise));
+        throw Error("Synthetic dropped response");
+      },
+      lookup(key) { return receipts.get(key) ?? {state:"unknown"}; },
+    };
+    const r={quote_id:q.id,request_key:"blue-dart-test"};
+    assert.equal(bookShipment(db,user,r,now,provider).state,"unknown");
+    assert.equal(bookShipment(db,user,r,now,provider).state,"booked");
+    assert.equal(submissions,1);
+  }finally{db.close();}
 });

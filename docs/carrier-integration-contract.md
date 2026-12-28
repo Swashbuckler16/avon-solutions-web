@@ -1,6 +1,28 @@
-# Carrier boundary and future Blue Dart integration
+# Carrier boundary and Blue Dart integration
 
-The user selected Blue Dart first, then explicitly requested **no external connection** because API documentation/access is not yet available. Stage 3 is therefore a local simulator release. There are no Blue Dart endpoints, credentials or network calls in the application. Carrier names on test services are labels, not verified products or rate cards.
+## Blue Dart Step 1 — offline
+
+An administrator can open a new, unbooked order and expand **Blue Dart · Check order details**. Pick a domestic product and future pickup time in India. The check validates the order and package mapping, shows the collection amount and lists manual rate cards for that route. It never sends a request or changes the order. The normal booking path is unchanged. Existing carrier services and prices in that path remain test data.
+
+**Settings → Integrations** checks saved profile fields separately from the portal ID and secret. Neither check authenticates with a carrier. The credential-free order preview uses placeholders for billing and origin. No saved overrides or URLs are trusted.
+
+| Module | What can be exercised without access |
+| --- | --- |
+| lib/bluedart.ts | Domestic request drafts from a frozen shipment, including COD, dimensions, returns, pickup, cancellation, instructions and e-waybill amendments |
+| lib/bluedart-session.ts | Injected token issuer and exchange. One instance per account, environment and credential revision. One refresh on read authentication failures. Writes never automatically retry. |
+| lib/bluedart-client.ts and lib/bluedart-response.ts | Normalized fixture operations, lane and transit checks, products, PIN changes, partial batches, independent pickup and label outcomes |
+| lib/bluedart-tracking.ts | Bounded domestic XML parsing, shipment matching, Indian timestamps, stable scan keys and review of unmapped codes |
+| tests/bluedart.test.ts and tests/shipping.test.ts | Synthetic replies, timeouts, tenant isolation and the existing durable intent and recovery boundary |
+
+Run **node --experimental-strip-types --test tests/bluedart.test.ts tests/carriers.test.ts tests/shipping.test.ts**. No portal access is needed.
+
+## Sandbox gates
+
+1. Obtain authorized non-production access and the subscribed schemas through a private channel. Keep manuals, exports, credentials and responses outside Git. Never put access keys in application logs or tracking links.
+2. Pin approved hosts server-side. Bind the selected account to its customer scope, product entitlements and verified origin. Supply the issuer and exchange privately. Map each envelope, profile, field casing, date format, response flag, time limit and batch reference against the subscribed versions. The draft shapes are internal contracts, not confirmed wire payloads.
+3. Confirm billing, rounding, service restrictions, pickup windows and rates. Confirm seller overrides, invoice and tax mappings, state codes, international customs requirements and return eligibility before enabling those routes. The preview does not establish serviceability.
+4. Run synthetic sandbox cases. Require reliable reference lookup before releasing unknown outcomes. Test failed pickup after AWB creation, partial batch success, stale credentials, duplicate events, refused cancellations, invalid labels and missing tracking codes. Do not infer delivery from free text. Do not display untrusted PDF bytes inline.
+5. Verify carrier replies before connecting any production queue. Keep tenant-scoped receipts, charges, audit events and private labels separate from test data. Blue Dart approval and a separate production decision are required for real shipping.
 
 ## Implemented boundaries
 
@@ -13,7 +35,7 @@ The user selected Blue Dart first, then explicitly requested **no external conne
 
 Snapshot data includes the sender, recipient, products, packages, customer-supplied invoice reference/date, payment mode and declared amount. Future carrier code should consume this snapshot rather than reread mutable customer addresses.
 
-## Contract to implement when access is supplied
+## Contract to verify when access is supplied
 
 Keep provider-specific request/response mapping outside the UI and domain authorization. Implement these operations using the provider's actual documented capabilities:
 

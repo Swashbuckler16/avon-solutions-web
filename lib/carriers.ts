@@ -703,8 +703,16 @@ export function checkCarrierReadiness(
   });
 
   const ready = checks.every((c) => c.ok);
+  if (slug === "bluedart") {
+    const portal = !!(vaultOk && secrets.client_secret && meta.client_id);
+    checks.push({label: "APIGEE authentication", ok: portal, detail: portal
+      ? "Portal ID and secret present. Access has not been verified."
+      : "Add both the portal client ID and client secret before sandbox testing."});
+  }
   const liveNote =
-    slug === "inhouse"
+    slug === "bluedart"
+      ? "Disconnected. Order checks are available. Sandbox approval and carrier verification are pending."
+      : slug === "inhouse"
       ? "In-house fleet requires no external API."
       : `Disconnected. Live use requires authorized ${spec.name} access, official API documentation, a tested adapter and verified carrier responses.`;
 
@@ -716,10 +724,13 @@ export function checkCarrierReadiness(
     scope: row.customer_id ? String(db.prepare("SELECT name FROM customers WHERE id=?").get(String(row.customer_id))?.name ?? "Customer") : "Workspace",
     enabled: Boolean(row.active),
     ready_for_adapter: ready,
+    ...(slug === "bluedart" ? { apigee_configured: checks.every(c => c.ok) } : {}),
     key_mismatch: !vaultOk,
     mode: "local_config_only",
     checks,
-    message: ready
+    message: ready && slug === "bluedart"
+      ? liveNote
+      : ready
       ? `${String(row.alias_name)} is complete and ready for the ${spec.name} adapter. ${liveNote}`
       : !vaultOk
         ? `${String(row.alias_name)} credentials are locked because the matching encryption key is missing or does not match. Provision the original AVON_CREDENTIAL_KEY (or original credential.key) and restart before retrying.`

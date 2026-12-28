@@ -1,3 +1,5 @@
+import { BlueDartPreview } from "@/components/bluedart-preview";
+import { businessDate } from "@/lib/order-format";
 import { shippingLabel, shipmentEventText } from "@/lib/shipment-display";
 import { CopyValue } from "@/components/copy-value";
 import { shipmentLabel } from "@/lib/shipment-display";
@@ -88,6 +90,9 @@ export default async function Detail({
         )}
       </PageHeading>
       {(await searchParams).saved === "1" && <p className="alert alert-success" role="status">Order saved successfully.</p>}
+      {user.role === "admin" && !user.customer_id && unbooked && !order.synthetic && order.status === "new" && (
+        <BlueDartPreview key={order.revision} orderId={id} tomorrow={businessDate(new Date(Date.now() + 86400000))} />
+      )}
       {editable && pendingBooking && (
         <PendingBookingNotice orderId={id} pending={pendingBooking} />
       )}

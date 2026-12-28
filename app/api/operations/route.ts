@@ -1,3 +1,4 @@
+import { blueDartPreview } from "@/lib/bluedart-preview";
 import { changeUpdates } from "@/lib/updates";
 import { demoMode } from "@/lib/runtime";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -207,6 +208,9 @@ export async function POST(request: Request) {
         break;
       case "carrier_delete":
         result = deleteCarrierIntegration(db, user, data);
+        break;
+      case "bluedart_preview":
+        result = blueDartPreview(db, user, data);
         break;
       case "carrier_check":
         result = checkCarrierReadiness(db, user, data);

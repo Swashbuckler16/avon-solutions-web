@@ -13,3 +13,8 @@ playwright-report/
 *.sqlite-*
 credential.key
 setup-credentials.txt
+
+# Private carrier onboarding material, including renamed versions
+*APIGEE*USER*MANUAL*.pdf
+*TSD*BlueDart*APIGEE*.docx
+/private-carrier-docs/

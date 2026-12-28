@@ -54,7 +54,7 @@ export const CARRIER_CATALOG: CarrierSpec[] = [
         label: "Customer Code",
         required: true,
         placeholder: "e.g. 405672",
-        help: "6-digit Blue Dart billing customer code mapped to your account.",
+        help: "Six-character Blue Dart billing customer code mapped to your account.",
         maxLength: 32,
       },
       {
@@ -119,14 +119,14 @@ export const CARRIER_CATALOG: CarrierSpec[] = [
         key: "base_url",
         label: "Custom API Base URL (optional)",
         placeholder: "https://apigateway-sandbox.bluedart.com/...",
-        help: "Override default sandbox/production gateway URL if specified in your Blue Dart API doc.",
+        help: "For reference only. This address is never used for requests.",
         maxLength: 240,
       },
     ],
     defaultEndpoints: {
-      sandbox: "Blue Dart Sandbox Gateway (configured once API doc is attached)",
+      sandbox: "Blue Dart sandbox · awaiting access",
       production:
-        "Blue Dart Production Gateway (configured once API doc is attached)",
+        "Blue Dart production · disconnected",
     },
   },
   {

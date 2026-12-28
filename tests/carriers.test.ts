@@ -188,6 +188,7 @@ test("Blue Dart carrier integration encrypts secrets, preserves on edit, enforce
     // Readiness check passes and reports local_config_only
     const check = checkCarrierReadiness(db, admin, { id: created.id });
     assert.equal(check.ready_for_adapter, true);
+    assert.equal(check.apigee_configured, true);
     assert.equal(check.mode, "local_config_only");
     assert.equal(check.scope, "Workspace");
     assert.equal(check.enabled, true);
@@ -247,6 +248,7 @@ test("Blue Dart carrier integration encrypts secrets, preserves on edit, enforce
     });
 
     const scopedCheck = checkCarrierReadiness(db, admin, { id: custScoped.id });
+    assert.equal(scopedCheck.apigee_configured, false);
     assert.notEqual(scopedCheck.scope, "Workspace");
     assert.equal(scopedCheck.connected, false);
     assert.throws(
