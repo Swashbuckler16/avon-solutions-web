@@ -1,3 +1,4 @@
+export const shipmentModes = ["DP", "Train", "Surface", "Cargo"] as const;
 export const carriers = [
   "No preference",
   "Blue Dart",
@@ -336,11 +337,11 @@ export function businessDate(now = new Date()) {
 }
 
 export function packageWeights(
-  packages: { weight: string; length: string; width: string; height: string }[],
+  packages: { weight: string; length: string; width: string; height: string; volumetric_kg?: string }[],
 ) {
   const toMilli = (raw: string) => {
     const n = Number(raw);
-    if (!Number.isFinite(n) || n <= 0) return 0n;
+    if (!Number.isFinite(n * 1000) || n <= 0) return 0n;
     return BigInt(Math.round(n * 1000));
   };
   let actualMilli = 0n;
@@ -353,9 +354,14 @@ export function packageWeights(
     const h = toMilli(p.height);
     actualMilli += w;
     const actualUnit = w * 5_000_000_000n;
-    const volumeUnit = l * wd * h;
+    const dimensionUnit = l * wd * h;
+    const volumeUnit = p.volumetric_kg
+      ? toMilli(p.volumetric_kg) * 5_000_000_000n
+      : dimensionUnit;
     volUnits += volumeUnit;
-    chargeableUnits += actualUnit > volumeUnit ? actualUnit : volumeUnit;
+    // A declared weight must never lower the measured shipping charge.
+    const measured = actualUnit > dimensionUnit ? actualUnit : dimensionUnit;
+    chargeableUnits += measured > volumeUnit ? measured : volumeUnit;
   }
   const halfKilo = 2_500_000_000_000n;
   const actualKg = Number(actualMilli) / 1000;

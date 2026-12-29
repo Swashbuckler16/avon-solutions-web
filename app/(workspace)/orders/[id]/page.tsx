@@ -1,5 +1,5 @@
 import { BlueDartPreview } from "@/components/bluedart-preview";
-import { businessDate } from "@/lib/order-format";
+import { businessDate, packageWeights } from "@/lib/order-format";
 import { shippingLabel, shipmentEventText } from "@/lib/shipment-display";
 import { CopyValue } from "@/components/copy-value";
 import { shipmentLabel } from "@/lib/shipment-display";
@@ -212,9 +212,10 @@ export default async function Detail({
               <dd>{order.payment_mode}</dd>
             </div>
             <div>
-              <dt>Shipment type & store</dt>
+              <dt>Shipment type, mode & store</dt>
               <dd>
                 {d.shipment_type === "document" ? "Document" : "Parcel"}
+                {d.shipment_mode && ` · ${d.shipment_mode}`}
                 {d.store_name ? ` · ${d.store_name}` : ""}
               </dd>
             </div>
@@ -266,7 +267,8 @@ export default async function Detail({
               <ul>
                 {d.packages.map((p, i) => (
                   <li key={i}>
-                    {p.weight} kg · {p.length} × {p.width} × {p.height} cm
+                    Box {p.box_no || i + 1} · Gross {p.weight} kg · {p.length} × {p.width} × {p.height} cm
+                    {" "}· Volumetric {packageWeights([p]).volumetricKg.toFixed(3)} kg
                   </li>
                 ))}
               </ul>

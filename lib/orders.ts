@@ -2,7 +2,7 @@ import { contactError, countries, storedPhone } from "./locations.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { can, type User } from "./auth-core.ts";
-import { businessDate, carriers, declaredCurrencies } from "./order-format.ts";
+import { businessDate, carriers, declaredCurrencies, shipmentModes } from "./order-format.ts";
 import { parseIdentifierList } from "./trips.ts";
 
 export class InputError extends Error {
@@ -55,6 +55,7 @@ export type Item = {
   description?: string;
 };
 export type Parcel = {
+  volumetric_kg?: string;
   weight: string;
   length: string;
   width: string;
@@ -83,6 +84,7 @@ export type OrderData = {
   parcel_reference?: string;
   store_name?: string;
   shipment_type?: "parcel" | "document";
+  shipment_mode?: (typeof shipmentModes)[number];
   ewaybill_no?: string;
   ewaybill_date?: string;
   external_awb?: string;
@@ -459,6 +461,12 @@ export function saveWarehouse(db: DatabaseSync, user: User, input: unknown) {
 }
 export function validateMeasurements(p: Record<string, unknown>) {
   const result = {} as Parcel;
+  if (p.volumetric_kg !== undefined) {
+    const kg = text(p.volumetric_kg, "Volumetric weight", 10);
+    if (!/^\d+(\.\d{1,3})?$/.test(kg) || Number(kg) <= 0 || Number(kg) > 25000)
+      throw new InputError("Volumetric weight must be 0.001–25,000 kg with up to three decimal places.");
+    result.volumetric_kg = kg;
+  }
   for (const key of ["weight", "length", "width", "height"] as const) {
     const val = text(p[key], `Package ${key}`, 10);
     if (
@@ -624,6 +632,10 @@ export function validateOrder(
   ).toLowerCase();
   if (!["parcel", "document"].includes(shipmentTypeRaw))
     throw new InputError("Shipment type must be parcel or document.");
+  const mode = text(v.shipment_mode ?? "", "Shipment mode", 20, false);
+  const shipment_mode = shipmentModes.find((m) => m.toLowerCase() === mode.toLowerCase());
+  if (mode && !shipment_mode)
+    throw new InputError("Shipment mode must be DP, Train, Surface or Cargo.");
 
   // Optional COD collection amount (distinct from order total / invoice total / declared value).
   const codAmountRaw = text(v.cod_amount ?? "", "COD collection amount", 15, false);
@@ -838,6 +850,7 @@ export function validateOrder(
     ...(order_source ? { order_source } : {}),
     ...(store_name ? { store_name } : {}),
     ...(shipmentTypeRaw === "document" ? { shipment_type: "document" } : {}),
+    ...(shipment_mode ? { shipment_mode } : {}),
     ...(ewaybill_no ? { ewaybill_no } : {}),
     ...(ewaybill_date ? { ewaybill_date } : {}),
     ...(external_awb ? { external_awb } : {}),

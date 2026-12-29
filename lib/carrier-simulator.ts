@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Decision, Dispatch, OfflineProvider } from "./carrier-provider.ts";
 import { simulatorCarriers } from "./shipping-format.ts";
+import { packageWeights } from "./order-format.ts";
 import type { Address, Parcel } from "./orders.ts";
 
 // Deliberately fictional service rules. Replace this boundary with a documented
@@ -11,16 +12,7 @@ export function simulatedServices(
   recipient: Address,
   packages: Parcel[],
 ) {
-  // Validated inputs have at most three decimals. Use exact integer units
-  // (1 / 5e12 kg) for both actual and volumetric weight before rounding.
-  const milli = (value: string) => BigInt(Math.round(Number(value) * 1000));
-  const units = packages.reduce((sum, p) => {
-    const actual = milli(p.weight) * 5_000_000_000n;
-    const volume = milli(p.length) * milli(p.width) * milli(p.height);
-    return sum + (actual > volume ? actual : volume);
-  }, 0n);
-  const halfKilo = 2_500_000_000_000n;
-  const kg = Number((units + halfKilo - 1n) / halfKilo) / 2;
+  const kg = packageWeights(packages).chargeableKg;
   const unavailable =
     recipient.pincode === "999999" || pickup.pincode === "999999" || kg > 100;
   return simulatorCarriers.flatMap((carrier, index) =>

@@ -1,4 +1,5 @@
-import { visibleOrderSelection } from "../lib/order-format.ts";
+import { packageWeights, shipmentModes, visibleOrderSelection } from "../lib/order-format.ts";
+import { simulatedServices } from "../lib/carrier-simulator.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openDatabase } from "../lib/db.ts";
@@ -157,6 +158,31 @@ export function fixture() {
   };
   return { db, a, b, wa, wb, userA, userB, data };
 }
+test("shipment mode and ten independent box weights survive saving and agree with quotes", () => {
+  const { db, data, userA } = fixture();
+  try {
+    for (const shipment_mode of shipmentModes)
+      assert.equal(validateOrder(db, userA, { ...data, shipment_mode }).data.shipment_mode, shipment_mode);
+    assert.throws(() => validateOrder(db, userA, { ...data, shipment_mode: "Unknown" }), /Shipment mode/);
+    const packages = Array.from({ length: 10 }, (_, i) => ({
+      ...data.packages[0], volumetric_kg: String(i + 1),
+    }));
+    const id = saveOrder(db, userA, { ...data, shipment_mode: "Train", packages });
+    const saved = getOrder(db, userA, id).details!;
+    assert.equal(saved.shipment_mode, "Train");
+    assert.deepEqual(saved.packages.map(p => p.volumetric_kg), packages.map(p => p.volumetric_kg));
+    assert.equal(saved.items[0].weight, undefined);
+    assert.deepEqual(packageWeights(saved.packages), { actualKg: 2, volumetricKg: 55, chargeableKg: 55 });
+    assert.equal(simulatedServices(contact, contact, saved.packages)[0].chargeable_kg, 55);
+    assert.equal(packageWeights(data.packages).volumetricKg, 0.336);
+    assert.equal(packageWeights([{ ...packages[0], length: "100", volumetric_kg: "0.01" }]).chargeableKg, 3.5);
+    for (const volumetric_kg of ["0", "-1", "1.2345", "25001", "abc"])
+      assert.throws(() => validateOrder(db, userA, {
+        ...data, packages: [...packages, { ...packages[0], volumetric_kg }],
+      }), /Volumetric weight/);
+  } finally { db.close(); }
+});
+
 test("order totals, revisions, audit, clone and status transitions", () => {
   const { db, data, userA } = fixture();
   try {

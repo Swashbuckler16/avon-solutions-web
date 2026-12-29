@@ -25,6 +25,7 @@ import {
   customerOptions,
   declaredCurrencies,
   packageWeights,
+  shipmentModes,
 } from "@/lib/order-format";
 import { postAccess, type IssuedAccessCode } from "@/lib/access-client";
 
@@ -65,6 +66,7 @@ export function Field({
   label: string;
   name?: string;
   list?: string;
+  placeholder?: string;
   value: string | number;
   onChange: (value: string) => void;
   type?: string;
@@ -937,6 +939,26 @@ export function OrderEditor({
               maxLength={80}
               required={false}
             />
+            <Field
+              label="Order tags (comma separated, optional)"
+              value={tagsText}
+              onChange={(v) => {
+                setConfirmed(false);
+                setTagsText(v);
+              }}
+              maxLength={160}
+              required={false}
+            />
+            <label className="op-field">
+              Shipment mode
+              <select
+                value={value.shipment_mode || ""}
+                onChange={(e) => set("shipment_mode", e.target.value || undefined)}
+              >
+                <option value="">Choose shipment mode</option>
+                {shipmentModes.map((mode) => <option key={mode}>{mode}</option>)}
+              </select>
+            </label>
             {value.payment_mode === "cod" && (
               <Field
                 label="COD collection amount (INR, optional override)"
@@ -948,16 +970,6 @@ export function OrderEditor({
                 required={false}
               />
             )}
-            <Field
-              label="Order tags (comma separated, optional)"
-              value={tagsText}
-              onChange={(v) => {
-                setConfirmed(false);
-                setTagsText(v);
-              }}
-              maxLength={160}
-              required={false}
-            />
           </div>
           <details className="filter-panel" open={useSellerOverride}>
             <summary
@@ -1350,6 +1362,34 @@ export function OrderEditor({
             + Add product
           </button>
 
+          <h3>Volumetric weight by box</h3>
+          <p>
+            Enter one weight per box, or leave it blank to use length × width × height
+            in cm ÷ 5,000. Add boxes and enter dimensions in Packages below.
+            Charges use the highest of gross, calculated and entered weight for each box.
+          </p>
+          <div className="op-grid three">
+            {value.packages.map((box, index) => {
+              const calculated = packageWeights([{ ...box, volumetric_kg: undefined }]).volumetricKg;
+              return (
+                <Field
+                  key={index}
+                  label={`Box ${index + 1}${box.box_no ? " (" + box.box_no + ")" : ""} · Volumetric weight (kg)`}
+                  type="number"
+                  min={0.001}
+                  max={25000}
+                  step="0.001"
+                  required={false}
+                  placeholder={calculated ? `Auto · ${calculated.toFixed(3)} kg` : "Auto from dimensions"}
+                  value={box.volumetric_kg ?? ""}
+                  onChange={(kg) => set("packages", value.packages.map((p, i) =>
+                    i === index ? { ...p, volumetric_kg: kg || undefined } : p,
+                  ))}
+                />
+              );
+            })}
+          </div>
+
           <h3>Invoices & e-waybills ({invoicesList.length})</h3>
           {invoicesList.map((inv, idx) => (
             <fieldset key={idx} className="line-item">
@@ -1737,11 +1777,12 @@ export function OrderEditor({
                 {totalWeight > 0 ? `${totalWeight.toFixed(3)} kg` : "pending"} ·
                 Vol {weights.volumetricKg.toFixed(3)} kg · Chargeable{" "}
                 {weights.chargeableKg.toFixed(1)} kg · {value.carrier}
+                {value.shipment_mode && ` · ${value.shipment_mode}`}
                 {value.packages.map((box, index) => (
                   <div key={index}>
                     Box {box.box_no || index + 1} · {box.weight || "—"} kg ·{" "}
                     {box.length || "—"} × {box.width || "—"} ×{" "}
-                    {box.height || "—"} cm
+                    {box.height || "—"} cm · Volumetric {packageWeights([box]).volumetricKg.toFixed(3)} kg
                   </div>
                 ))}
               </dd>
