@@ -18,6 +18,7 @@ import {
   importFields,
   extendedImportFields,
   bulkExcelPresetMapping,
+  bulkExcelHeaders,
   compactCsvPresetMapping,
   businessDate,
   customerOptions,
@@ -341,6 +342,12 @@ export function OrderImport({
               once. Enable “Combine rows” to group matching Order IDs anywhere in the file.
               When disabled, each row needs a unique Order ID.
             </p>
+            <p className="muted">
+              Use one Shipment Mode per order (DP, Train, Surface or Cargo).
+              Give each box a distinct Box No and enter its volumetric weight in kg,
+              or leave it blank to calculate from dimensions. Repeat the Box No for
+              products packed together.
+            </p>
           </div>
           <div className="op-actions">
             <a
@@ -458,7 +465,7 @@ export function OrderImport({
                 onChange={(e) => applyTemplateChoice(e.target.value)}
               >
                 <option value={PRESET_EXCEL}>
-                  Cloudhandz Bulk Excel Template (71 columns)
+                  Cloudhandz Bulk Excel Template ({bulkExcelHeaders.length} columns)
                 </option>
                 <option value={PRESET_COMPACT}>
                   Cloudhandz Compact CSV Template (20 columns)
@@ -717,7 +724,7 @@ export function OrderImport({
           <h2>2. Review column mapping</h2>
           <p className="muted">
             {sourceRows.length} rows loaded ({headers.length} columns). Core
-            order fields are shown below; optional 71-column Excel fields are
+            order fields are shown below; optional Excel fields are
             under Advanced fields.
           </p>
           <div className="op-grid">
@@ -788,7 +795,7 @@ export function OrderImport({
 
           <details>
             <summary>
-              Advanced 71-column Excel fields (Parcel Ref, E-Waybill, UOM, Box
+              Advanced Excel fields (Parcel Ref, E-Waybill, UOM, Box
               No, International, AWB)
             </summary>
             <div className="op-grid three">

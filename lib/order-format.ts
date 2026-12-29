@@ -73,6 +73,8 @@ export const extendedImportFields = [
   "ewaybill_no",
   "ewaybill_date",
   "shipment_type",
+  "shipment_mode",
+  "volumetric_kg",
   "courier_purpose",
   "parcel_contents",
   "currency",
@@ -163,6 +165,8 @@ export const bulkExcelHeaders = [
   "Parcel Width",
   "Parcel Height",
   "Box Type",
+  "Shipment Mode",
+  "Volumetric Weight (kg)",
 ] as const;
 
 export const bulkExcelPresetMapping: Record<string, string> = {
@@ -208,6 +212,8 @@ export const bulkExcelPresetMapping: Record<string, string> = {
   ewaybill_date: "eWaybill Date",
   payment_mode: "Is COD Order",
   shipment_type: "Shipment Type",
+  shipment_mode: "Shipment Mode",
+  volumetric_kg: "Volumetric Weight (kg)",
   courier_purpose: "Courier Purpose",
   parcel_contents: "Parcel Contents",
   currency: "Order Currency",
@@ -297,6 +303,8 @@ export function bulkTemplateSampleRow(today = businessDate()): (string | number)
     15,
     10,
     "Custom",
+    "Surface",
+    0.6,
   ];
 }
 

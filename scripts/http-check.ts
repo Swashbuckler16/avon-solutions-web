@@ -9,6 +9,7 @@ import { openDatabase } from "../lib/db.ts";
 import { seed } from "../lib/seed.ts";
 import sharp from "sharp";
 import { readSheet } from "read-excel-file/node";
+import { bulkExcelPresetMapping } from "../lib/order-format.ts";
 
 const directory = mkdtempSync(join(tmpdir(), "avon-http-"));
 const path = join(directory, "test.sqlite");
@@ -1107,14 +1108,42 @@ try {
       console.log(
         "PASS Phase 6 packing preview/apply, split/merge, batch booking retry, tracking import and customer isolation",
       );
-      // Verify 71-column Excel template download, unique order/parcel numbers, mapper delete, and 1-click barcode waybill.
+      // Verify Excel template download, unique order/parcel numbers, mapper delete, and 1-click barcode waybill.
       const templateRes = await customerGet("/api/orders/template", ca);
       assert.equal(templateRes.status, 200);
       const templateBuf = Buffer.from(await templateRes.arrayBuffer());
       const templateSheet = await readSheet(templateBuf);
-      assert.equal(templateSheet[0].length, 71);
+      assert.equal(templateSheet[0].length, 73);
+      assert.deepEqual(templateSheet[0].slice(71), ["Shipment Mode", "Volumetric Weight (kg)"]);
       assert.equal(templateSheet[0][1], "Order ID");
       assert.equal(templateSheet[0][17], "Parcel Reference No");
+      const sample = Object.fromEntries(templateSheet[0].map((key, i) =>
+        [String(key), String(templateSheet[1][i] ?? "")],
+      ));
+      const upload = {
+        customer_id: a, warehouse_id: warehouse, group_by_order: true,
+        mapping: bulkExcelPresetMapping,
+        rows: Array.from({ length: 10 }, (_, i) => ({
+          ...sample, "Order ID": "HTTP-BOXES", "Parcel Reference No": "HTTP-BOXES-P",
+          "Box No": String(i + 1), "Shipment Mode": "Cargo",
+          "Volumetric Weight (kg)": String(i + 1.125),
+        })),
+      };
+      const previewRows = await (await op("preview", upload, ca)).json();
+      assert.equal(previewRows.length, 10);
+      for (const row of previewRows) assert.equal(row.status, "ready", row.message);
+      const importedRows = await (await op("import", {
+        ...upload, preview_keys: previewRows.map((r: {preview_key: string}) => r.preview_key),
+      }, ca)).json();
+      assert.equal(importedRows.length, 10);
+      for (const row of importedRows) {
+        assert.equal(row.status, "imported", row.message);
+        assert.equal(row.id, importedRows[0].id);
+      }
+      const detail = await (await customerGet("/orders/" + importedRows[0].id, ca)).text();
+      assert.match(detail, /Cargo/);
+      for (const row of upload.rows) assert.ok(detail.includes(row["Volumetric Weight (kg)"]));
+      console.log("PASS downloaded Excel template, preview, import and ten saved box weights");
       const genNums = await (
         await op("order_numbers", { customer_id: a }, ca)
       ).json();
@@ -1169,7 +1198,7 @@ try {
       assert.match(orderPageHtml, new RegExp(wb.awb));
       assert.match(orderPageHtml, new RegExp(genNums.parcel_reference));
       console.log(
-        "PASS 71-column Excel template, Manage Mapper delete, unique references and 1-click barcode waybill generation",
+        "PASS 73-column Excel template, Manage Mapper delete, unique references and 1-click barcode waybill generation",
       );
       assert.equal(
         (

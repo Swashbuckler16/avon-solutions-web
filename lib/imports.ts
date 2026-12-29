@@ -13,6 +13,7 @@ import {
   writable,
   validateOrder,
   validateMeasurements,
+  parseShipmentMode,
   saveOrder,
   type Item,
   type OrderData,
@@ -252,6 +253,7 @@ function parseMappedRow(
   };
 
   const parcel: Parcel = {
+    ...(get("volumetric_kg") ? { volumetric_kg: get("volumetric_kg") } : {}),
     weight: rawParcelWeight,
     length,
     width,
@@ -345,6 +347,7 @@ function parseMappedRow(
         }
       : undefined;
   const data: OrderData = {
+    shipment_mode: parseShipmentMode(get("shipment_mode")),
     ...(shipping ? { shipping } : {}),
     ...(get("store_name") ? { store_name: get("store_name") } : {}),
     ...(shipmentType === "document" ? { shipment_type: "document" } : {}),
@@ -396,6 +399,7 @@ type Parsed = ReturnType<typeof parseMappedRow>;
 
 function orderFields({ data, contents }: Parsed) {
   const {
+    shipment_mode,
     items,
     packages,
     reference,
@@ -425,8 +429,12 @@ function combine(rows: Parsed[]) {
   let declared = "",
     parcel = "";
   let explicitInvoiceValues = false;
+  let mode: OrderData["shipment_mode"];
 
   for (const row of rows) {
+    if (mode && row.data.shipment_mode && mode !== row.data.shipment_mode)
+      throw new InputError("Conflicting shipment modes for one Order ID.");
+    mode ??= row.data.shipment_mode;
     if (!isDeepStrictEqual(fields, orderFields(row)))
       throw new InputError(
         "Conflicting recipient, payment, pickup, RTO or shipping details for one Order ID.",
@@ -449,6 +457,10 @@ function combine(rows: Parsed[]) {
     const previous = key && boxes.get(key);
     if (previous) {
       validateMeasurements(box);
+      if (previous.volumetric_kg && box.volumetric_kg &&
+          Number(previous.volumetric_kg) !== Number(box.volumetric_kg))
+        throw new InputError(`Conflicting volumetric weights for box ${box.box_no}.`);
+      previous.volumetric_kg ??= box.volumetric_kg;
       if (
         previous.box_type !== box.box_type ||
         (["weight", "length", "width", "height"] as const).some(
@@ -520,6 +532,7 @@ function combine(rows: Parsed[]) {
 
   const data: OrderData = {
     ...first.data,
+    shipment_mode: mode,
     items,
     packages,
     parcel_reference: parcel,

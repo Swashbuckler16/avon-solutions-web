@@ -25,7 +25,7 @@ import {
   bulkExcelPresetMapping,
   bulkTemplateSampleRow,
 } from "../lib/order-format.ts";
-import { excel } from "../lib/excel.ts";
+import { bulkOrderOptions, excel } from "../lib/excel.ts";
 import { readSheet } from "read-excel-file/node";
 import { overview } from "../lib/overview.ts";
 import { createSession, sessionUser, type User } from "../lib/auth-core.ts";
@@ -451,7 +451,7 @@ test("unique order & parcel references auto-generate and enforce customer-scoped
   }
 });
 
-test("71-column Excel bulk template round-trips with UOM conversion, COD boolean and multi-row Order ID grouping", async () => {
+test("Excel bulk template round-trips with UOM conversion, COD boolean and multi-row Order ID grouping", async () => {
   const { db, data, userA } = fixture();
   try {
     const sampleA = bulkTemplateSampleRow("2026-12-17");
@@ -468,6 +468,7 @@ test("71-column Excel bulk template round-trips with UOM conversion, COD boolean
     sampleA2[67] = 10;
     sampleA2[68] = 8;
     sampleA2[69] = 4;
+    sampleA2[72] = 1.75; // Always kg, even when Weight UOM is g.
     sampleA2[18] = "2"; // Box 2 -> adds a 2nd package
     sampleA2[20] = sampleA[20]; // Payment mode belongs to the whole order.
     const sampleB = bulkTemplateSampleRow("2026-12-17");
@@ -484,9 +485,9 @@ test("71-column Excel bulk template round-trips with UOM conversion, COD boolean
         name: "bulk_upload",
         rows: [Array.from(bulkExcelHeaders), sampleA, sampleA2, sampleB, blankRef, blankRef2],
       },
-    ]);
+    ], bulkOrderOptions);
     const table = await readSheet(buffer);
-    assert.equal(table[0].length, 71);
+    assert.deepEqual(table[0].slice(71), ["Shipment Mode", "Volumetric Weight (kg)"]);
     const headers = table[0].map((v) => String(v ?? "").trim());
     const rows = table.slice(1).map((r) =>
       Object.fromEntries(headers.map((h, i) => [h, String(r[i] ?? "")])),
@@ -523,6 +524,8 @@ test("71-column Excel bulk template round-trips with UOM conversion, COD boolean
     assert.equal(imported[0].id, imported[1].id);
     const combined = getOrder(db, userA, imported[0].id!);
     assert.equal(combined.parcel_reference, "PRC-1001");
+    assert.equal(combined.details?.shipment_mode, "Surface");
+    assert.deepEqual(combined.details?.packages.map(p => p.volumetric_kg), ["0.6", "1.75"]);
     assert.equal((combined.details as OrderData).items.length, 2);
     assert.equal((combined.details as OrderData).packages.length, 2);
     assert.equal((combined.details as OrderData).packages[1].weight, "0.6");
@@ -583,7 +586,44 @@ function groupedInput(data: OrderData, ...rows: Record<string, string>[]) {
   };
 }
 
+test("ten boxes import with one mode, shared box rows, and legacy Excel headers", async () => {
+  const {db, userA, data} = fixture();
+  try {
+    const rows = Array.from({length: 10}, (_, i) => bulkRow({
+      "Box No": String(i + 1), "Shipment Mode": i === 3 ? "train" : "",
+      "Volumetric Weight (kg)": String(i + 1),
+    }));
+    rows.unshift({...rows[0], "Volumetric Weight (kg)": ""});
+    const buffer = await excel([{name: "bulk_upload", rows: [
+      [...bulkExcelHeaders], ...rows.map(row => bulkExcelHeaders.map(h => row[h])),
+    ]}], bulkOrderOptions);
+    const [headers, ...lines] = await readSheet(buffer);
+    const input = groupedInput(data, ...lines.map(line => Object.fromEntries(
+      headers.map((h, i) => [String(h), String(line[i] ?? "")]),
+    )));
+    assert.ok(importOrders(db, userA, input).every(r => r.status === "ready"));
+    const saved = importOrders(db, userA, input, true);
+    assert.ok(saved.every(r => r.status === "imported" && r.id === saved[0].id));
+    const order = getOrder(db, userA, saved[0].id!).details!;
+    assert.equal(order.shipment_mode, "Train");
+    assert.equal(order.items.length, 11);
+    assert.deepEqual(order.packages.map(p => p.volumetric_kg), rows.slice(1).map(r => r["Volumetric Weight (kg)"]));
+    assert.equal(packageWeights(order.packages).volumetricKg, 55);
+
+    const old = bulkRow({"Order ID": "OLD-01", "Parcel Reference No": "OLD-PARCEL"});
+    const legacy = Object.fromEntries(bulkExcelHeaders.slice(0, 71).map(h => [h, old[h]]));
+    const [result] = importOrders(db, userA, groupedInput(data, legacy), true);
+    assert.equal(result.status, "imported", result.message);
+    const original = getOrder(db, userA, result.id!).details!;
+    assert.equal(original.shipment_mode, undefined);
+    assert.equal(packageWeights(original.packages).volumetricKg, 0.6);
+  } finally { db.close(); }
+});
+
 for (const field of [
+  ["Shipment Mode", "Train"], ["Shipment Mode", "invalid"],
+  ["Volumetric Weight (kg)", "1.25"], ["Volumetric Weight (kg)", "0"],
+  ["Volumetric Weight (kg)", "1.2345"],
   ["Receiver Street1", "Another street"], ["Parcel Weight", "2"],
   ["Weight UOM", "bad"], ["Is COD Order", "TRUE"], ["Order Total Amount", "1"],
   ["Quantity", "0x10"], ["Order Currency", "USD"], ["Product Currency", "USD"],

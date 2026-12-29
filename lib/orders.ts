@@ -482,6 +482,14 @@ export function validateMeasurements(p: Record<string, unknown>) {
   return result;
 }
 
+export function parseShipmentMode(value: unknown) {
+  const mode = text(value ?? "", "Shipment mode", 20, false);
+  const match = shipmentModes.find((m) => m.toLowerCase() === mode.toLowerCase());
+  if (mode && !match)
+    throw new InputError("Shipment mode must be DP, Train, Surface or Cargo.");
+  return match;
+}
+
 export function validateOrder(
   db: DatabaseSync,
   user: User,
@@ -632,10 +640,7 @@ export function validateOrder(
   ).toLowerCase();
   if (!["parcel", "document"].includes(shipmentTypeRaw))
     throw new InputError("Shipment type must be parcel or document.");
-  const mode = text(v.shipment_mode ?? "", "Shipment mode", 20, false);
-  const shipment_mode = shipmentModes.find((m) => m.toLowerCase() === mode.toLowerCase());
-  if (mode && !shipment_mode)
-    throw new InputError("Shipment mode must be DP, Train, Surface or Cargo.");
+  const shipment_mode = parseShipmentMode(v.shipment_mode);
 
   // Optional COD collection amount (distinct from order total / invoice total / declared value).
   const codAmountRaw = text(v.cod_amount ?? "", "COD collection amount", 15, false);
